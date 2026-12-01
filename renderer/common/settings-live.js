@@ -108,6 +108,10 @@ export const LIVE_ACTIONS = [
   // 注意不放进 LIVE_FIELDS：它们不是配置项，值应该由主进程的 update 状态推回来，
   // 而不是从界面上"读"一个值再存进 settings。
   '#upd-check', '#upd-download', '#upd-page',
+  // 「目录」卡片里的日志识别控件（用户 2026-12-01）：开关 / 重新读取 / 我转生了。
+  // 开关本身写的是 quest.ui.logSync（任务栏那份的同一份状态），不是 settings 里的字段，
+  // 所以只能登记成 action，不能进 LIVE_FIELDS。
+  '#set-log-sync', '#set-log-refresh', '#set-log-prestige',
 ];
 
 /** 一个控件该在哪个事件上即时生效 */

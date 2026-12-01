@@ -3447,8 +3447,29 @@ function resetQuestProgress(info) {
   } catch {}
 }
 
+/**
+ * 设置页「目录」卡片里那行状态：上次读取的时间 + 攒了多少条任务事件。
+ *
+ * 用户 2026-12-01 要求把日志识别的控件挪到目录卡片里，那"现在到底读没读到"
+ * 就得有个地方能看见 —— 不然开关亮着、日志目录填错，界面上一点提示都没有。
+ */
+function paintLogState() {
+  const el = $('#set-log-state');
+  if (!el) return;
+  const p = state.questLogProgress;
+  if (!p || !p.at) {
+    el.textContent = '还没读到日志。确认上面的日志目录填对了。';
+    return;
+  }
+  const t = new Date(p.at).toLocaleTimeString('zh-CN', { hour12: false });
+  const n = Number(p.count) || 0;
+  const off = quest.ui && quest.ui.logSync === false;
+  el.textContent = `${off ? '已暂停 · ' : ''}上次读取 ${t} · ${n} 条任务事件`;
+}
+
 function applyQuestLogProgress(data) {
   state.questLogProgress = data || null;
+  paintLogState();
   if (!data || !quest.dump || !quest.ui || quest.ui.logSync === false) return false;
   const mode = normMode(quest.progressMode || state.gameMode);
   const m = data.modes && data.modes[mode];
@@ -3604,42 +3625,55 @@ function checkPrestigeOnStartup() {
   }, 3500);
 }
 
-async function askPrestigeNotice() {
+/**
+ * 转生提示。
+ * @param {{force?:boolean}} [opts] force = 用户自己点「我转生了」，没自动检测到也照弹
+ * @returns {Promise<'cancel'|'keep'|'cutoff'|'delete'|'skip'>} skip = 没检测到转生 / 已经处理过
+ */
+async function askPrestigeNotice(opts = {}) {
+  const force = Boolean(opts && opts.force);
   const mode = normMode(quest.progressMode || state.gameMode);
   const prog = state.questLogProgress && state.questLogProgress.modes && state.questLogProgress.modes[mode];
-  const pres = prog && prog.prestige;
+  const pres = (prog && prog.prestige) || null;
   quest.pendingCutoff = null;
-  if (!pres || !pres.prestige || prog.cutoff) return 'skip';
+  const detected = Boolean(pres && pres.prestige);
+  // 自动检测没认出转生、但用户自己点了「我转生了」——照样让他设切点
+  if (!detected && !force) return 'skip';
+  if (detected && prog.cutoff && !force) return 'skip';
   // **同一个切点只弹一次**（用户 2026-11-28：原来每次点按钮刷新任务都会再弹一遍）。
   // 按"模式 + 切点时间戳"去重：用户处理过之后就不再骚扰，真又转生一次（时间戳变了）才重弹。
-  const presKey = `${mode}@${pres.at || 0}`;
-  if (prestigeDismissed.has(presKey)) return 'skip';
+  // 手动点「我转生了」不算打扰，不看这个账本。
+  const presKey = `${mode}@${(pres && pres.at) || 0}`;
+  if (!force && prestigeDismissed.has(presKey)) return 'skip';
   const dlg = $('#prestige-dialog');
   if (!dlg || typeof dlg.showModal !== 'function') return 'skip';
   if (dlg.open) return 'skip';
   // 一旦真的弹出来就记账：同一个切点不再重复打扰（用户 2026-11-28）
-  prestigeDismissed.add(presKey);
+  if (!force) prestigeDismissed.add(presKey);
 
   const label = mode === 'regular' ? 'PVP' : mode === 'pvps' ? 'PVPS' : 'PVE';
   const fmt = (ms) => (ms ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : '时间未知');
-  const hasAt = Number.isFinite(Number(pres.at)) && Number(pres.at) > 0;
+  const hasAt = Number.isFinite(Number(pres && pres.at)) && Number(pres.at) > 0;
 
   // 检测依据：用户 2026-11-22 放宽成"任何任务接取过两次"，所以把那个任务点名说出来
-  const rep = (pres.repeated || [])[0];
+  const rep = (pres && pres.repeated && pres.repeated[0]) || null;
   const why = rep
     ? `日志里「${rep.name}」被接取过 ${rep.count} 次`
     : '日志里有任务被重复接取过';
   // 切点能不能自动定，分三种情况说清楚（见 src/prestige.js 的注释）
-  const boundary = pres.source === 'starter'
+  const boundary = pres && pres.source === 'starter'
     ? `这一世按六个新手任务最近一批的时间算：${fmt(pres.at)}`
-    : pres.source === 'single'
+    : pres && pres.source === 'single'
       ? '只找到一批新手任务记录，分不清哪次才是转生 —— 请手动选择转生时间'
       : '日志里没有新手任务记录，请手动选择转生时间';
 
   const text = $('#prestige-text');
   if (text) {
-    text.textContent = `检测到你转生过（${label}）。${why}，说明上一世的通知还留在日志里 —— `
-      + `直接识别会把那些旧任务当成「还在做」，结果是错的。${boundary}。`;
+    text.textContent = detected
+      ? `检测到你转生过（${label}）。${why}，说明上一世的通知还留在日志里 —— `
+        + `直接识别会把那些旧任务当成「还在做」，结果是错的。${boundary}。`
+      : `你标记了转生（${label}）。选一个转生时间，软件就不再读那之前的任务通知 —— `
+        + `不然上一世的任务会被当成「还在做」。`;
   }
 
   // 手动选时间：有自动切点就预填它，没有就留空等用户填
@@ -3650,8 +3684,7 @@ async function askPrestigeNotice() {
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
-  if (timeInput) timeInput.value = hasAt ? toLocalInput(pres.at) : '';
-  if (manualBox) manualBox.hidden = hasAt;   // 没有自动切点就直接展开让人选
+  if (timeInput) timeInput.value = hasAt ? toLocalInput(pres.at) : '';  if (manualBox) manualBox.hidden = hasAt;   // 没有自动切点就直接展开让人选
 
   // 没有切点就不许"只读取"/"删除" —— 否则等于把整份日志都作废
   const cutoffBtn = dlg.querySelector('button[value="cutoff"]');
@@ -3743,30 +3776,71 @@ function initQuests() {
 
   // 日志识别任务：默认开；按钮只负责暂停/恢复。结果由主进程广播，按当前模式落地。
   const paintLogSync = () => {
+    const on = quest.ui.logSync !== false;
     const btn = $('#quest-log-sync');
-    if (btn) btn.classList.toggle('active', quest.ui.logSync !== false);
+    if (btn) btn.classList.toggle('active', on);
+    // 设置页「目录」里那份开关：文案跟着状态走，别让两处显示打架
+    const sbtn = $('#set-log-sync');
+    if (sbtn) {
+      sbtn.classList.toggle('active', on);
+      sbtn.textContent = on ? '日志识别任务：开' : '日志识别任务：关';
+    }
+    paintLogState();
   };
   const applyLogSync = () => {
     if (state.questLogProgress) applyQuestLogProgress(state.questLogProgress);
     api.questLogSync().then((data) => { if (data) applyQuestLogProgress(data); }).catch(() => {});
   };
+  /**
+   * 开 / 关。任务栏标题和设置页「目录」两个按钮共用这一份逻辑
+   * （用户 2026-12-01：控件在设置里也放一份，换目录时顺手就能开）。
+   */
+  const toggleLogSync = async () => {
+    const turningOn = quest.ui.logSync === false;
+    // 开启前先过一遍风险提示（转生过的账号 / 日志被清过，识别结果会错或不全）。
+    // 只有「开启」才拦：关掉是安全操作，没必要为它弹窗。
+    if (turningOn) {
+      // ① 先单独问转生（"一定出错"，和"可能出错"的通用风险提示分开，用户 2026-11-22）
+      const pres = await askPrestigeNotice();
+      if (pres === 'cancel') return;
+      await handlePrestigeResult(pres);
+    }
+    quest.ui.logSync = turningOn;
+    paintLogSync();
+    saveQuestCfg();
+    if (quest.ui.logSync) applyLogSync();
+  };
+
   paintLogSync();
   const logSyncBtn = $('#quest-log-sync');
-  if (logSyncBtn) {
-    logSyncBtn.addEventListener('click', async () => {
-      const turningOn = quest.ui.logSync === false;
-      // 开启前先过一遍风险提示（转生过的账号 / 日志被清过，识别结果会错或不全）。
-      // 只有「开启」才拦：关掉是安全操作，没必要为它弹窗。
-      if (turningOn) {
-        // ① 先单独问转生（"一定出错"，和"可能出错"的通用风险提示分开，用户 2026-11-22）
-        const pres = await askPrestigeNotice();
-        if (pres === 'cancel') return;
-        await handlePrestigeResult(pres);
+  if (logSyncBtn) logSyncBtn.addEventListener('click', toggleLogSync);
+  const setLogSyncBtn = $('#set-log-sync');
+  if (setLogSyncBtn) setLogSyncBtn.addEventListener('click', toggleLogSync);
+
+  // 「重新读取」：换过日志目录、或手动动过日志文件之后，立刻重扫一遍
+  const setLogRefresh = $('#set-log-refresh');
+  if (setLogRefresh) {
+    setLogRefresh.addEventListener('click', async () => {
+      const el = $('#set-log-state');
+      if (el) el.textContent = '正在重新读取日志…';
+      try {
+        const data = await api.questLogSync();
+        if (data) applyQuestLogProgress(data);
+        else paintLogState();
+      } catch {
+        if (el) el.textContent = '读取失败，看看 app.log 里的 [questlog] 行';
       }
-      quest.ui.logSync = turningOn;
-      paintLogSync();
-      saveQuestCfg();
-      if (quest.ui.logSync) applyLogSync();
+    });
+  }
+
+  // 「我转生了」：不等自动检测，用户自己说转生过就走一遍转生流程
+  const setLogPrestige = $('#set-log-prestige');
+  if (setLogPrestige) {
+    setLogPrestige.addEventListener('click', async () => {
+      const pres = await askPrestigeNotice({ force: true });
+      if (pres === 'cancel' || pres === 'skip') return;
+      await handlePrestigeResult(pres);
+      applyLogSync();
     });
   }
   // 「本图要带」标题栏：点一下收起/展开（清单长的时候给它腾地方，状态记在本机）

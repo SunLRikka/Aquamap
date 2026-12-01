@@ -573,6 +573,15 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 /* 目录选择：「选择文件夹…」/「打开文件夹」两个小按钮紧跟对应的输入框（设置页里的次要按钮） */
 .settings-form .dir-row { display: flex; gap: 6px; margin: -4px 0 8px; }
 .settings-form .dir-row button { padding: 2px 8px; font-size: 11px; }
+/* 「目录」卡片里的日志识别控件（用户 2026-12-01）：开关 / 重新读取 / 我转生了 */
+.settings-form .ql-ctl { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 6px; }
+.settings-form .ql-ctl button { padding: 3px 9px; font-size: 11px; }
+.settings-form .ql-ctl .ql-sync { color: var(--muted); }
+.settings-form .ql-ctl .ql-sync.active {
+  color: var(--accent); border-color: rgba(34, 211, 238, 0.55);
+  background: rgba(34, 211, 238, 0.10);
+}
+.settings-form #set-log-state { margin: 0 0 4px; }
 /* 中间区恢复可伸缩居中（2026-11-24 回退：margin-left:auto 会把按钮组挤重叠） */
 .topbar-center { flex: 0 0 auto; min-width: 0; }
 .topbar .controls { flex: 0 0 auto; }

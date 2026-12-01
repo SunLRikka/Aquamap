@@ -323,6 +323,17 @@
             <button type="button" id="set-shots-open" title="在资源管理器里打开这个目录">打开文件夹</button>
           </div>
           <div class="hint">日志目录用来识别进图与地图，截图目录用来读坐标。手输路径在<b>回车</b>或点到别处时生效。</div>
+
+          <!-- 日志识别任务（用户 2026-12-01 要求）：控件从任务栏挪一份到这里，
+               换目录的时候顺手就能开/关、重读、标记转生，不用再跑回任务栏。 -->
+          <hr class="sec-split" />
+          <div class="ql-ctl">
+            <button type="button" id="set-log-sync" class="ql-sync active" title="日志识别任务：自动读游戏日志里的任务通知来同步任务栏和任务线。点一下可暂停/恢复">日志识别任务：开</button>
+            <button type="button" id="set-log-refresh" title="立刻重新扫一遍日志（换过目录、改过文件后点这个）">重新读取</button>
+            <button type="button" id="set-log-prestige" title="你转生过：让软件不再读转生之前的任务通知">我转生了</button>
+          </div>
+          <div class="hint" id="set-log-state">正在读取…</div>
+          <div class="hint">识别是<b>增量</b>的：日志没新内容就一个字节都不读，接了/交了任务才读新增的那一小段。</div>
         </section>
 
         <section class="settings-card" data-sec="hotkeys">

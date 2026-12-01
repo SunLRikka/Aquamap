@@ -3936,7 +3936,8 @@ function rebuildQuestLogProgress() {
       cutoff: Number.isFinite(cut) && cut > 0 ? cut : null,
     };
   }
-  questLogProgress = { at: Date.now(), modes };
+  // count 给设置页「目录」那张卡用：重新读取后显示"上次读取 hh:mm:ss · N 条事件"
+  questLogProgress = { at: Date.now(), count: questLogEvents.length, modes };
   try { broadcast({ questLogProgress }); } catch {}
 }
 

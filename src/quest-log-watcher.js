@@ -20,6 +20,15 @@ const { sessionDirTime } = require('./log-watcher');
 /** 单次最多读日志尾部这么多字节（模组日志可能几百 MB，全读会 OOM） */
 const MAX_READ_BYTES = 4 * 1024 * 1024;
 
+/**
+ * 上一轮末尾留这么多字符，下一轮拼回去再解析。
+ *
+ * 增量读的代价是"读到半条"：日志是一段段写进去的，正好在两条通知中间切断时，
+ * 这一轮只能看到前半截。留一截重叠区，下一轮就能把整条拼出来；
+ * 重复的那部分靠 eventId 去重，不会重复计数。
+ */
+const CARRY_CHARS = 8 * 1024;
+
 const POLL_MS = 800;
 
 class QuestLogWatcher {
@@ -32,7 +41,9 @@ class QuestLogWatcher {
     this.timer = null;
     this.session = null;
     this.file = null;
-    this.signature = '';
+    this.offset = 0;      // 已经读到文件的哪个字节
+    this.mtimeMs = 0;     // 上次读的时候文件多大年纪（判断原地重写）
+    this.carry = '';      // 上一轮末尾的重叠区
     this.seen = new Set();
   }
 
@@ -52,7 +63,9 @@ class QuestLogWatcher {
     this.root = root;
     this.session = null;
     this.file = null;
-    this.signature = '';
+    this.offset = 0;
+    this.mtimeMs = 0;
+    this.carry = '';
     this.seen.clear();
     this.start();
   }
@@ -95,7 +108,9 @@ class QuestLogWatcher {
     if (ses.name !== this.session) {
       this.session = ses.name;
       this.file = null;
-      this.signature = '';
+      this.offset = 0;
+      this.mtimeMs = 0;
+      this.carry = '';
       this.seen.clear();
       this.onStatus({ state: 'watching', session: ses.name });
     }
@@ -105,37 +120,69 @@ class QuestLogWatcher {
     } catch { return; }
     if (!file) return;
     const full = path.join(ses.full, file);
+    if (full !== this.file) {   // 换文件了：从头（或尾部，见下）重新跟
+      this.file = full;
+      this.offset = 0;
+      this.mtimeMs = 0;
+      this.carry = '';
+    }
     let st;
     try { st = fs.statSync(full); } catch { return; }
-    const sig = `${full}:${st.size}:${st.mtimeMs}`;
-    if (sig === this.signature) return;
-    this.signature = sig;
-    // **只读文件尾部**（用户 2026-11-23：整合包/模组的日志能到几百 MB，
-    // 整个 readFileSync + 全量解析会把内存吃到 4500MB，直接起不来）。
-    // 任务通知只关心最近的，尾部 4MB 足够覆盖一局甚至几局。
-    let text = '';
+
+    /**
+     * **没有新内容就一个字节都不读。**
+     *
+     * 用户 2026-12-01：「日志识别任务不要一直读取，只在接取或完成任务的时候才读」。
+     * 原来只要 size/mtime 变了就把整个尾部 4MB 重读一遍再全量重解析 —— 一局打下来
+     * 几十条通知就是几十次 4MB 读 + 几十次全量正则，纯属白烧。
+     * 现在记住读到哪了，只读**新增的那一段**（通常几十~几百字节）；
+     * 文件没长就 return，连 open 都不做。statSync 仍然每轮一次，但那是纯元数据，不读盘内容。
+     */
+    const sameSize = st.size === this.offset;
+    if (sameSize && st.mtimeMs === this.mtimeMs) return;
+    // 变短 = 被轮转/清空；长度没变但 mtime 变了 = 原地重写。两种都得从头再来
+    if (st.size < this.offset || sameSize) {
+      this.offset = 0;
+      this.carry = '';
+    }
+
+    let from = this.offset;
+    if (st.size - from > MAX_READ_BYTES) {
+      // 积压太多（软件关了很久 / 日志疯长）：只追最后 4MB，前面的交给历史扫描
+      from = st.size - MAX_READ_BYTES;
+      this.carry = '';
+      this.log(`[questlog] 单次积压 ${((st.size - this.offset) / 1048576).toFixed(1)}MB 超过上限，`
+        + `只读最后 ${MAX_READ_BYTES / 1048576}MB`);
+    }
+    const want = st.size - from;
+    let chunk = '';
     try {
-      if (st.size > MAX_READ_BYTES) {
-        const fd = fs.openSync(full, 'r');
-        try {
-          const buf = Buffer.alloc(MAX_READ_BYTES);
-          fs.readSync(fd, buf, 0, MAX_READ_BYTES, st.size - MAX_READ_BYTES);
-          text = buf.toString('utf8');
-        } finally { try { fs.closeSync(fd); } catch {} }
-        // 第一行多半被截断了：从第一个换行之后开始，免得解析出半条记录
-        const nl = text.indexOf('\n');
-        if (nl > 0) text = text.slice(nl + 1);
-      } else {
-        text = fs.readFileSync(full, 'utf8');
-      }
+      const fd = fs.openSync(full, 'r');
+      try {
+        const buf = Buffer.alloc(want);
+        const got = fs.readSync(fd, buf, 0, want, from);
+        chunk = buf.toString('utf8', 0, got);
+      } finally { try { fs.closeSync(fd); } catch {} }
     } catch { return; }
+    // 先把偏移推上去：解析炸了也不能卡在原地每轮重读同一段
+    this.offset = st.size;
+    this.mtimeMs = st.mtimeMs;
+
+    const text = this.carry + chunk;
+    this.carry = text.length > CARRY_CHARS ? text.slice(-CARRY_CHARS) : text;
+
     const timeline = sessionModeTimeline(ses.full);
     const events = [];
-    for (const ev of parseQuestEvents(text, { log: (m) => this.log(m) })) {
-      if (ev.eventId && this.seen.has(ev.eventId)) continue;
-      if (ev.eventId) this.seen.add(ev.eventId);
-      if (this.seen.size > 100000) this.seen.clear();   // 防无限增长
-      events.push({ ...ev, mode: normalizeMode(modeAt(timeline, ev.dt)), session: ses.name });
+    try {
+      for (const ev of parseQuestEvents(text, { log: (m) => this.log(m) })) {
+        if (ev.eventId && this.seen.has(ev.eventId)) continue;
+        if (ev.eventId) this.seen.add(ev.eventId);
+        if (this.seen.size > 100000) this.seen.clear();   // 防无限增长
+        events.push({ ...ev, mode: normalizeMode(modeAt(timeline, ev.dt)), session: ses.name });
+      }
+    } catch (e) {
+      this.log(`[questlog] 解析新增日志失败（这段跳过）：${(e && e.message) || e}`);
+      return;
     }
     if (events.length) {
       // 回调（主进程里的合并/广播）出问题不能把这一轮扫描炸掉 —— scan() 是跑在

@@ -114,10 +114,13 @@ test('转生弹窗：五个按钮，含「手动选择转生时间」', () => {
   assert.match(html, /id="prestige-time"[^>]*type="datetime-local"|type="datetime-local"[^>]*id="prestige-time"/, '没有时间输入框');
   assert.ok(!html.includes('id="qls-prestige"'), '旧转生块还在');
   const js = read('renderer/map.js');
-  assert.match(js, /async function askPrestigeNotice\(\)/, '没有独立的转生弹窗函数');
+  assert.match(js, /async function askPrestigeNotice\(opts = \{\}\)/, '没有独立的转生弹窗函数');
   assert.match(js, /检测到你转生过（\$\{label\}）/, '正文没带上模式');
   assert.match(js, /被接取过 \$\{rep\.count\} 次/, '正文没说哪个任务重复了');
-  assert.match(js, /if \(!pres \|\| !pres\.prestige \|\| prog\.cutoff\) return 'skip';/, '没转生也会弹');
+  // 2026-12-01：用户可以在设置页点「我转生了」，那时自动检测多半是 false，
+  // 所以"没转生就不弹"这条守卫要允许 force 绕过 —— 但不能无条件放行。
+  assert.match(js, /if \(!detected && !force\) return 'skip';/, '没转生也会弹');
+  assert.match(js, /const force = Boolean\(opts && opts\.force\);/, 'force 没接住');
   // 手动时间接线
   assert.match(js, /function wirePrestigeManual\(\)/, '没有手动时间的接线函数');
   assert.match(js, /^wirePrestigeManual\(\);/m, '接线函数没被调用');
@@ -201,7 +204,7 @@ test('弹窗：没有自动切点时禁用「只读取 / 删除」，并展开�
   const js = read('renderer/map.js');
   const at = js.indexOf('async function askPrestigeNotice');
   const fn = js.slice(at, js.indexOf('\n}\n', at));
-  assert.match(fn, /const hasAt = Number\.isFinite\(Number\(pres\.at\)\) && Number\(pres\.at\) > 0;/, '没判断有没有自动切点');
+  assert.match(fn, /const hasAt = Number\.isFinite\(Number\(pres && pres\.at\)\) && Number\(pres\.at\) > 0;/, '没判断有没有自动切点');
   assert.match(fn, /cutoffBtn\.disabled = !hasAt;/, '没切点也能点「只读取」');
   assert.match(fn, /deleteBtn\.disabled = !hasAt;/, '没切点也能点「删除」');
   assert.match(fn, /manualBox\.hidden = hasAt;/, '没切点时应直接展开手动时间');
