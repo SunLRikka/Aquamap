@@ -4,7 +4,9 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![爱发电](https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-Water_miao-ff69b4?logo=ifdian&logoColor=white)](https://ifdian.net/a/Water_miao)
 
-> 📺 **介绍视频与使用教程**：<https://www.bilibili.com/video/BV1g7sA6REkU>
+> **介绍视频与使用教程**：<https://www.bilibili.com/video/BV1g7sA6REkU>
+
+> **疑难杂症与希望更新**：https://docs.qq.com/sheet/DSnpQcFdtZ1hiZW9M?tab=BB08J2
 
 基于 [tarkov-offline-map](https://github.com/NepPure/tarkov-offline-map) 二次开发，原作者为NepPure
 
