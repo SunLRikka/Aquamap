@@ -184,44 +184,83 @@ function scanLogTailChunked(file, opts = {}) {
   return { events, size, readBytes, truncated: size > maxBytes };
 }
 
-/** 从一段文本里抠出所有以 `{"type":"new_message"` 开头的 JSON（JSON 可以跨行） */
+/**
+ * 从 `start` 处的 `{` 开始做括号配平，返回对象结尾的下标（找不到返回 -1）。
+ * 字符串里的括号不算（`"text": "a{b"` 这种），转义符也跳过。
+ */
+function objectEndAt(text, start) {
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * 从一段文本里抠出所有含 `"type": "new_message"` 的 JSON 对象（JSON 可以跨行）。
+ *
+ * **踩过的坑（2026-12-01，离线整合包日志）**：
+ * 原来只往前找**最近的**一个 `{` 当对象开头。零售版日志里 `"type"` 排在对象最前面，
+ * 最近的那个 `{` 恰好就是外层对象，所以一直没事。但 SPT 服务端序列化顺序不同，
+ * 对象长这样：
+ *   { "dialogId": ..., "message": { ... "items": [ { "upd": { ... } } ] }, "type": "new_message" }
+ * `"type"` 在**最后**，往前最近的那个 `{` 是 `"upd": {`，它早在 `"type"` 之前就闭合了。
+ * 于是 `end` 落到了 `m.index` 前面，`needle.lastIndex = end` **往回跳** →
+ * 同一个匹配被反复取出 → 死循环 → `out` 数组一路涨到 4GB 被 OOM 杀掉。
+ * 那份日志只有 16KB，却把进程 84 秒撑到内存上限，表现就是"闪退"。
+ *
+ * 现在两点保证：
+ *   1. 往前找 `{` 时，只认**真正包住**这个匹配的那个（它的 `}` 必须在匹配之后）；
+ *   2. `lastIndex` 绝不回退，杜绝任何形式的死循环。
+ */
 function extractNewMessageObjects(text, stats) {
   const out = [];
   const needle = /"type"\s*:\s*"new_message"/g;
+  // 防御：日志被污染/格式怪时，别让 out 无限增长
+  const MAX_OBJECTS = 200000;
   let m;
   while ((m = needle.exec(text))) {
-    // 往前找这个对象开头的 {
-    let start = text.lastIndexOf('{', m.index);
-    if (start < 0) continue;
-    // 用括号计数找对象结尾，跳过字符串里的括号
-    let depth = 0;
-    let inStr = false;
-    let esc = false;
+    if (out.length >= MAX_OBJECTS) break;
+    const at = m.index;
+    // 往前找**包住**这个匹配的 `{`：最近的几个可能都是已经闭合的嵌套对象
+    let start = text.lastIndexOf('{', at);
     let end = -1;
-    for (let i = start; i < text.length; i++) {
-      const ch = text[i];
-      if (inStr) {
-        if (esc) esc = false;
-        else if (ch === '\\') esc = true;
-        else if (ch === '"') inStr = false;
-        continue;
-      }
-      if (ch === '"') { inStr = true; continue; }
-      if (ch === '{') depth++;
-      else if (ch === '}') {
-        depth--;
-        if (depth === 0) { end = i + 1; break; }
-      }
+    let tries = 0;
+    while (start >= 0 && tries++ < 256) {
+      end = objectEndAt(text, start);
+      if (end > at) break;             // 找到了：这个 { 一直包到 "type" 之后
+      end = -1;
+      start = text.lastIndexOf('{', start - 1);
     }
     // 找不到结尾 = 这条 JSON 在日志里是半截的（文件正在写、或者会话被切断了）。
     // 原来直接 continue，用户看到的就是"这条任务没识别到"，而且日志里一个字都没有。
-    if (end < 0) { if (stats) stats.truncated += 1; continue; }
+    if (end < 0 || start < 0) {
+      if (stats) stats.truncated += 1;
+      // 不要动 lastIndex：正则自己会往前走一格，保证有进展
+      if (needle.lastIndex <= at) needle.lastIndex = at + 1;
+      continue;
+    }
     const raw = text.slice(start, end);
     try { out.push(JSON.parse(raw)); } catch {
       // 括号配平了但 JSON 还是坏的（转义字符/编码问题）—— 记下来，别静默吞掉
       if (stats) stats.badJson += 1;
     }
-    needle.lastIndex = end;
+    // 只许前进，不许后退 —— 退一格就是死循环
+    needle.lastIndex = Math.max(needle.lastIndex, end);
   }
   return out;
 }

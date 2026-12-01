@@ -72,3 +72,65 @@ test('eventId 去重；合并后当前任务 = 接取 - 完成 - 失败', () => 
   assert.deepStrictEqual([...p.done], [ID1]);
   assert.deepStrictEqual([...p.failed], [ID3]);
 });
+
+/**
+ * 2026-12-01 离线整合包（SPT）用户日志：解析器死循环把进程撑到 4GB 被杀。
+ *
+ * 现场 `log_2026.12.01_16-22-08_1.1.5.0.47242` 的 push-notifications 只有 16KB，
+ * 却让主进程 84 秒涨到 4GB —— 表现就是"交完任务闪退"。
+ *
+ * 根因：SPT 服务端序列化顺序和零售版不同，`"type": "new_message"` 排在对象**最后**，
+ * 前面是 `"items": [ { "upd": { ... } } ]` 这种嵌套。旧代码只往前找最近的 `{`，
+ * 找到的是早就闭合的 `"upd": {`，`end` 落在 `m.index` 之前，
+ * `needle.lastIndex = end` 往回跳 → 同一条反复取出 → out 数组无限增长。
+ *
+ * 下面用真实结构钉死：type 在最后、前面有嵌套对象、以及多条连着来。
+ */
+function sptNotification(type, id, suffix, eventId) {
+  // 字段顺序照抄 SPT：type 必须排在 message 之后（JSON.stringify 保持插入顺序）
+  return JSON.stringify({
+    dialogId: '58330581ace78e27b8b10cee',
+    message: {
+      _id: `m-${eventId}`,
+      uid: '58330581ace78e27b8b10cee',
+      type,
+      dt: 1796115012,
+      templateId: `${id} ${suffix}`,
+      text: '',
+      hasRewards: true,
+      rewardCollected: false,
+      items: {
+        stash: 'stash-1',
+        data: [{
+          _id: 'item-1',
+          _tpl: '569668774bdc2da2298b4568',
+          parentId: 'stash-1',
+          slotId: 'main',
+          upd: { StackObjectsCount: 1078, FireMode: { FireMode: 0 } },
+        }],
+      },
+      maxStorageTime: 259200,
+    },
+    type: 'new_message',
+    eventId,
+  }, null, 2);
+}
+
+test('SPT 格式：type 排在对象最后（前面有嵌套对象）也要认出来', { timeout: 5000 }, () => {
+  const text = sptNotification(12, ID1, 'successMessageText', 's1');
+  const events = parseQuestEvents(text);
+  assert.strictEqual(events.length, 1, '这条必须解析出来，不是 0 条也不是几百条');
+  assert.strictEqual(events[0].status, 'completed');
+  assert.strictEqual(events[0].questId, ID1);
+});
+
+test('SPT 格式：多条连着来不会死循环，也不重复计数', { timeout: 10000 }, () => {
+  const items = [];
+  for (let i = 0; i < 40; i++) {
+    items.push(sptNotification(i % 2 ? 10 : 12, ID1, i % 2 ? 'description' : 'successMessageText', `s${i}`));
+  }
+  const text = items.join('\n');
+  const events = parseQuestEvents(text);
+  assert.strictEqual(events.length, 40, `应该正好 40 条，实际 ${events.length}（多了就是 lastIndex 往回跳）`);
+  assert.strictEqual(new Set(events.map((e) => e.eventId)).size, 40, 'eventId 不许重复');
+});
