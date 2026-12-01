@@ -36,7 +36,7 @@
 ## 上手三步
 
 1. 游戏图像设置改成**无边框**
-2. 游戏里把**截图键设为 F2**
+2. 游戏里把**截图键设为 F2 并截图**
 3. 第一次启动**以管理员身份运行**
 
 <img width="767" height="47" alt="image" src="https://github.com/user-attachments/assets/c68acf1e-3597-4381-b60b-3231dfe4f68f" />
@@ -68,7 +68,7 @@
 
 <img width="463" height="84" alt="image" src="https://github.com/user-attachments/assets/0bd6f9da-8feb-4041-a6f8-4fce0fe7366c" />
 
-读取日志内任务通知，当你在商人界面接受、完成任务时更新
+读取日志内任务通知，当你在商人界面接受、完成任务时更新，PVE/PVP/PVPS三个模式数据会分开存储
 
 包含转生识别
 
@@ -129,6 +129,24 @@ alt+滚轮，可以缩放小地图自身大小
 ---
 
 ## 常见问题
+
+首先看看软件下方状态栏是否与图片类似，如果不对，到设置里核对**游戏截图目录**和**日志目录**
+
+<img width="767" height="47" alt="image" src="https://github.com/user-attachments/assets/c68acf1e-3597-4381-b60b-3231dfe4f68f" />
+
+关于如何寻找这两个正确地址，见https://www.bilibili.com/video/BV1g7sA6REkU?t=58.2
+
+<img width="661" height="234" alt="image" src="https://github.com/user-attachments/assets/ab259978-6f90-4ec3-8d9f-37cc4ea2decf" />
+
+其他问题：
+
+没找到截图目录 或者 显示polling：去游戏内截个图
+
+截图后不更新位置：管理员模式打开试试
+
+自动截图无法启用：被火绒等安全管家拦截，自己去查查
+
+
 
 疑难杂症在线文档：https://docs.qq.com/sheet/DSnpQcFdtZ1hiZW9M?tab=BB08J2
 
