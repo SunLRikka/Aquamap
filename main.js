@@ -135,6 +135,7 @@ const { createHideoutLevelStore } = require('./src/hideout-level-store');
 const { recognizeHideoutBar, mergeHideoutCards } = require('./src/hideout-shot');
 const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, allTaskNeedRowsFor } = require('./src/quest-inventory');
 const { recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
+const { loadStashItemIcon } = require('./src/stash-shot-icons');
 const { requiresFirOnly } = require('./src/stash-shot-needs');
 const { QUEST_INVENTORY_FILENAME, IPC_QUEST_INVENTORY_QUEST, IPC_QUEST_INVENTORY_ADJUST,
   IPC_QUEST_INVENTORY_CHANGED, MODES: INVENTORY_MODES } = require('./src/quest-inventory-contract');
@@ -1404,6 +1405,12 @@ async function warmEconIndex(force = false) {
         econFetchedAt = msg.fetchedAt || null;
         econHash = msg.hash || null;
         econLoaded = true;
+        // 首次打开任务卡可能早于经济索引完成，报价就绪后重新读当前面板。
+        for (const win of [mainWin, bigmapWin]) {
+          if (win && !win.isDestroyed()) {
+            try { win.webContents.send('prices:updated', { at: lastPriceUpdateAt }); } catch {}
+          }
+        }
         appLog(`[econ] 索引已就绪：${msg.items} 件，${msg.ms}ms（worker，主进程未阻塞）`);
       });
     });
@@ -1699,8 +1706,19 @@ function readQuestInventory(e, request) {
   const tasks = ensureQuestTasks();
   if (!tasks.some(task => task.id === questId)) throw new Error('Unknown quest');
   if (!reqDump) throw new Error('Quest requirements unavailable');
-  return questInventoryFor({ dump: reqDump, tasks, mode, questId, doneIds: inventoryDoneIds(mode),
-    completedObjectives: inventoryCompletedObjectives(mode), inventory: questInventoryStore.read(), itemNameById: id => questItemNames?.[id] || econById?.get(id)?.name });
+  const { questPurchaseGroups } = require('./src/quest-purchases');
+  const lookup = id => econById?.get(id);
+  ensureEconIndex();
+  noteEconUsed();
+  const result = questInventoryFor({ dump: reqDump, tasks, mode, questId, doneIds: inventoryDoneIds(mode),
+    completedObjectives: inventoryCompletedObjectives(mode), inventory: questInventoryStore.read(), itemNameById: id => questItemNames?.[id] || lookup(id)?.name });
+  for (const row of result.items) {
+    const names = [lookup(row.itemId)?.icon, row.itemId + '-icon.webp', row.itemId + '.webp'];
+    row.icon = names.find(name => /^[a-zA-Z0-9_-]+\.webp$/.test(name || '')
+      && fs.existsSync(path.join(DATA_DIR, 'item-icons', name))) || null;
+  }
+  result.purchases = { groups: questPurchaseGroups(result.items, lookup, mode) };
+  return result;
 }
 
 function adjustQuestInventory(e, request) {
@@ -1770,7 +1788,7 @@ async function previewStashShot(e, request) {
           fs.copyFileSync(file, ocrFile);
         }
         result = await recognizeStashImage({ width, height, pixels: img.toBitmap(), roiMode,
-          byText: econByText, taskItems: table, ocrBox: box => runOcrFile(ocrFile, box) });
+          byText: econByText, taskItems: table, loadItemIcon: loadStashItemIcon, ocrBox: box => runOcrFile(ocrFile, box) });
       } finally {
         if (scratch) {
           try { fs.unlinkSync(ocrFile); } catch {}

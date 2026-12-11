@@ -1646,17 +1646,39 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 }
 .quest-inventory { margin: 5px 0 8px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .qi-title { color: var(--text); font-size: 12px; }
+.qi-filters { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.qi-search, .qi-filter {
+  min-width: 0; padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px;
+  background: var(--bg); color: var(--text); font: inherit; font-size: 11px;
+}
+.qi-search { flex: 1 1 105px; }
 .qi-list { max-height: min(32vh, 300px); overflow-y: auto; overscroll-behavior: contain; }
-.qi-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 6px; padding: 5px 0; }
-.qi-item + .qi-item { border-top: 1px solid var(--line); }
-.qi-name { grid-column: 1; font-size: 12px; overflow-wrap: anywhere; }
-.qi-counts, .qi-stock { grid-column: 1; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.qi-item { display: grid; gap: 3px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.qi-item:last-child { border-bottom: 0; }
+.qi-heading { display: flex; min-width: 0; align-items: center; gap: 5px; }
+.qi-icon { width: 24px; height: 24px; flex: none; object-fit: contain; }
+.qi-name { min-width: 0; font-size: 12px; overflow-wrap: anywhere; text-align: left; }
+.qi-progress { flex: none; margin-inline-start: auto; color: var(--muted); font-size: 10px; }
+.qi-counts, .qi-stock { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .qi-stock { color: var(--text); }
-.qi-complete .qi-stock { color: var(--green); }
-.qi-controls { grid-column: 2; grid-row: 1 / 4; display: flex; align-items: center; gap: 3px; }
+.qi-complete .qi-progress { color: var(--green); }
+.qi-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
+.qi-stepper { display: flex; align-items: center; gap: 2px; font-size: 11px; }
+.qi-stepper-label { margin-inline-end: 2px; color: var(--muted); }
+.qi-stepper-value { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
 .qi-adjust, .qi-retry { font: inherit; font-size: 12px; padding: 3px 5px; }
+.qi-adjust { min-width: 20px; min-height: 20px; padding: 0 3px; }
 .qi-adjust:disabled { opacity: .45; }
-.qi-status:not(:empty) { margin-top: 3px; color: var(--muted); font-size: 11px; }
+.qi-submit { display: inline-flex; gap: 3px; align-items: center; font-size: 11px; white-space: nowrap; }
+.qi-submitted { margin: 0; }
+.qi-filters[hidden], .qi-item[hidden], .qi-submit[hidden], .qi-icon[hidden], .qi-purchases[hidden] { display: none; }
+.qi-status:not(:empty), .qi-no-matches { margin-top: 3px; color: var(--muted); font-size: 11px; }
+.qi-purchases { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 11px; }
+.qi-purchase-title { color: var(--text); cursor: pointer; font-variant-numeric: tabular-nums; }
+.qi-purchase-list { margin: 4px 0 0; padding-inline-start: 17px; }
+.qi-purchase-group { margin-block: 3px; }
+.qi-purchase-total { color: var(--text); margin-inline-end: 5px; font-variant-numeric: tabular-nums; }
+.qi-purchase-options { color: var(--muted); overflow-wrap: anywhere; }
 .quest-detail { padding: 0 8px 6px 26px; }
 /* 展开明细**左下角**的「不想做/失败」：看完目标发现不做了，就地把它从列表里摘掉。
    左对齐（justify-content: flex-start），虚线灰边表示"放弃"而不是"完成"。 */

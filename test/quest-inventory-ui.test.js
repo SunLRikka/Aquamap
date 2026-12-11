@@ -30,8 +30,10 @@ class Element {
   replaceChildren(...nodes) { for (const node of [...this.children]) node.remove(); this.append(...nodes); }
   remove() { if (this.parent) { this.parent.children = this.parent.children.filter((n) => n !== this); this.parent = null; } }
   setAttribute(name, value) { this.attributes.set(name, value); }
+  removeAttribute(name) { this.attributes.delete(name); if (name === 'src') delete this.src; }
   addEventListener(type, cb) { this.listeners.set(type, cb); }
-  click() { if (!this.disabled) this.listeners.get('click')?.({ stopPropagation() {} }); }
+  dispatch(type) { this.listeners.get(type)?.({ stopPropagation() {} }); }
+  click() { if (!this.disabled) this.dispatch('click'); }
   querySelectorAll(selector) {
     return this.children.flatMap((node) => [
       ...(node.className.split(' ').includes(selector.slice(1)) ? [node] : []),
@@ -57,7 +59,7 @@ function parts(panel) {
   const [minus, plus, firMinus, firPlus] = panel.querySelectorAll('.qi-adjust');
   return { minus, plus, firMinus, firPlus, name: get('qi-name'), status: get('qi-status'), stock: get('qi-stock'), counts: get('qi-counts'), retry: get('qi-retry') };
 }
-async function fixture(overrides = {}) {
+async function fixture(overrides = {}, options) {
   const { createQuestInventory } = await import('../renderer/common/quest-inventory.js');
   const doc = document();
   let listener;
@@ -69,8 +71,8 @@ async function fixture(overrides = {}) {
     onQuestInventoryChanged: (cb) => { listener = cb; return () => { listener = null; }; },
     ...overrides,
   };
-  const inventory = createQuestInventory(doc, api);
-  const mount = (id = 'collector') => { const panel = inventory.create(id); doc.body.append(panel); return panel; };
+  const inventory = createQuestInventory(doc, api, options);
+  const mount = (id = 'collector', panelOptions) => { const panel = inventory.create(id, panelOptions); doc.body.append(panel); return panel; };
   return { inventory, mount, calls, stock, emit: (message) => listener?.(message), hasListener: () => !!listener };
 }
 
@@ -226,8 +228,13 @@ test('preload uses exact shared contract channels and removes changed listener',
 
 test('map wiring mounts inventory in both existing task entry points', () => {
   const map = fs.readFileSync(path.join(root, 'renderer/map.js'), 'utf8');
-  assert.match(map, /function showQuestCard\([^)]*\)\s*\{[\s\S]*?const inventoryPanel = questInventory\.create\(task\.id\);[\s\S]*?inventoryAnchor\.before\(inventoryPanel\)/);
-  assert.match(map, /function questDetail\([^)]*\)\s*\{[\s\S]*?wrap\.appendChild\(questInventory\.create\(task\.id\)\)/);
+  const card = map.slice(map.indexOf('function showQuestCard('), map.indexOf('function openReferenceImage('));
+  const detail = map.slice(map.indexOf('function questDetail('));
+  for (const entry of [card, detail]) {
+    assert.match(entry, /const inventoryPanel = questInventory\.create\(task\.id,\s*\{\s*onRows/);
+  }
+  assert.match(card, /(?:inventoryAnchor\.before|focus\.container\.after)\(inventoryPanel\)/);
+  assert.match(detail, /wrap\.appendChild\(inventoryPanel\)/);
   assert.match(map, /async function applyMainState\(s\)[\s\S]*?if \(s\.gameMode !== undefined\) questInventory\.setMode\(s\.gameMode\)/);
 });
 
@@ -365,6 +372,8 @@ test('actual preload and registered main handlers persist only the sidecar and r
   const event = { sender, senderFrame };
   const win = { isDestroyed: () => false, webContents: sender };
   const context = vm.createContext({
+    require: require('node:module').createRequire(path.resolve(__dirname, '../main.js')),
+    fs, path, DATA_DIR: path.resolve(__dirname, '../data'), ensureEconIndex() {},
     URL, Set, ...contract, INVENTORY_MODES: contract.MODES, questSlice, hideoutSlice, recipeMode, isMode,
     questInventoryFor, taskNeedSummaryFor, taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds,
     appLog() {}, noteEconUsed() {}, ensureNeedsIndex() {}, hideoutNeedIndex: null, hideoutLevelStore: { read: () => ({ byMode: {} }) }, hideoutName: id => id,
@@ -412,4 +421,175 @@ test('actual preload and registered main handlers persist only the sidecar and r
   for (const [name, bytes] of Object.entries(original)) assert.equal(fs.readFileSync(path.join(dir, name), 'utf8'), bytes);
   assert.ok(calls.every(channel => handlers.has(channel)));
   ui.dispose();
+});
+
+test('filters and steps keyed requirement rows while duplicate item IDs refresh together', async () => {
+  let reads = 0;
+  let held = 0;
+  const f = await fixture({
+    questInventoryQuest: async ({ mode, questId }) => {
+      reads++;
+      return { mode, questId, items: [
+        { ...item(held), key: 'normal', objectiveId: 'a', name: '主控芯片', ready: held > 0, icon: 'chip.webp' },
+        { ...item(held), key: 'fir', objectiveId: 'b', name: '主控芯片', firOnly: true, ready: false, icon: '../bad.png' },
+        { ...item(0), itemId: 'tool', key: 'submitted', objectiveId: 'c', name: '备用工具', submitted: true },
+      ] };
+    },
+    questInventoryAdjust: async message => { held += message.delta; return changed(message.mode, held); },
+  });
+  f.inventory.setMode('pve');
+  const panel = f.mount();
+  await tick();
+  const rows = panel.querySelectorAll('.qi-item');
+  assert.equal(rows.length, 3);
+  const [valid, unsafe] = panel.querySelectorAll('.qi-icon');
+  assert.equal(valid.src, 'app://data/item-icons/chip.webp');
+  assert.equal(unsafe.hidden, true);
+  assert.equal(unsafe.src, undefined);
+  valid.dispatch('error');
+  assert.equal(valid.hidden, true);
+  assert.match(parts(rows[1]).counts.textContent, /本任务需 2（带√）/);
+  const [search] = panel.querySelectorAll('.qi-search');
+  const [filter] = panel.querySelectorAll('.qi-filter');
+  const [empty] = panel.querySelectorAll('.qi-no-matches');
+  filter.value = 'submitted';
+  filter.dispatch('change');
+  assert.deepEqual(rows.map(row => row.hidden), [true, true, false]);
+  search.value = 'ＴＯＯＬ';
+  search.dispatch('input');
+  assert.deepEqual(rows.map(row => row.hidden), [true, true, false]);
+  search.value = '芯片';
+  search.dispatch('input');
+  assert.equal(empty.hidden, false);
+  filter.value = 'collecting';
+  filter.dispatch('change');
+  assert.equal(empty.hidden, true);
+  assert.deepEqual(rows.map(row => row.hidden), [false, false, true]);
+  assert.equal(reads, 1);
+  const plus = parts(rows[0]).plus;
+  plus.click();
+  await tick();
+  assert.equal(parts(rows[0]).plus, plus);
+  assert.deepEqual(rows.map(row => row.hidden), [true, false, true]);
+  for (const row of rows.slice(0, 2)) {
+    assert.match(parts(row).stock.textContent, /持有 1/);
+    assert.deepEqual(row.querySelectorAll('.qi-stepper-value').map(el => el.textContent), ['1', '0']);
+  }
+});
+
+test('submission uses the objective ID, respects permissions, and refreshes all mounted copies', async () => {
+  let submitted = false;
+  let result = deferred();
+  const writes = [];
+  const f = await fixture({
+    questInventoryQuest: async ({ mode, questId }) => ({ mode, questId, items: [
+      { ...item(0), key: 'objective', objectiveId: 'goal-a', submitted, ready: false },
+      { ...item(0), key: 'generic', objectiveId: null, submitted: false, ready: false },
+    ] }),
+  }, {
+    canSubmit: questId => questId === 'active',
+    setSubmitted: async (questId, objectiveId, checked) => {
+      writes.push({ questId, objectiveId, checked });
+      await result.promise;
+      submitted = checked;
+    },
+  });
+  f.inventory.setMode('pve');
+  const first = f.mount('active');
+  const copy = f.mount('active');
+  const readonly = f.mount('other');
+  await tick();
+  const [box, generic] = first.querySelectorAll('.qi-submitted');
+  const [other] = copy.querySelectorAll('.qi-submitted');
+  assert.equal(first.querySelectorAll('.qi-submit')[1].hidden, true);
+  assert.equal(generic.disabled, true);
+  assert.equal(readonly.querySelectorAll('.qi-submitted')[0].disabled, true);
+  assert.equal(box.disabled, false);
+  box.checked = true;
+  box.dispatch('change');
+  await tick();
+  assert.deepEqual(writes, [{ questId: 'active', objectiveId: 'goal-a', checked: true }]);
+  assert.equal(box.disabled, true);
+  assert.equal(other.disabled, true);
+  result.resolve();
+  await tick();
+  assert.equal(other.checked, true);
+  assert.equal(other.disabled, false);
+  result = deferred();
+  other.checked = false;
+  other.dispatch('change');
+  await tick();
+  result.reject(Error('rejected'));
+  await tick();
+  assert.equal(writes[1].checked, false);
+  assert.equal(other.checked, true);
+  assert.match(parts(copy).status.textContent, /已交状态修改未确认/);
+});
+
+test('refresh reads mounted panels and publishes coverage only after successful rendering', async () => {
+  const requests = [];
+  const scopes = [];
+  let fail = false, empty = false;
+  const f = await fixture({ questInventoryQuest: async ({ mode, questId }) => {
+    requests.push(questId);
+    if (fail) throw Error('read');
+    return { mode, questId, items: empty ? [] : [{ ...item(1), key: 'row', objectiveId: 'goal-a' }] };
+  } });
+  f.inventory.setMode('pve');
+  const panel = f.mount('current', { onRows(rows) {
+    assert.equal(panel.querySelectorAll('.qi-item').length, rows.length);
+    scopes.push(rows.map(row => row.objectiveId));
+  } });
+  const old = f.mount('old');
+  old.remove();
+  await tick();
+  assert.deepEqual(scopes, [['goal-a']]);
+  fail = true;
+  f.inventory.refresh();
+  await tick();
+  assert.deepEqual(scopes, [['goal-a']]);
+  assert.equal(panel.querySelectorAll('.qi-item').length, 1);
+  fail = false;
+  empty = true;
+  f.inventory.refresh();
+  await tick();
+  assert.deepEqual(scopes, [['goal-a'], []]);
+  assert.deepEqual(requests, ['current', 'current', 'current']);
+  assert.equal(panel.hidden, true);
+});
+
+test('market value groups pick the lowest quoted substitute and disclose missing quotes', async () => {
+  const groups = [
+    { count: 2, options: [{ itemId: 'a', name: '高价零件', unitPrice: 4000 }, { itemId: 'b', name: '替代零件', unitPrice: 1500 },
+      { itemId: 'u', name: '缺价替代', unitPrice: null }] },
+    { count: 1, options: [{ itemId: 'c', name: '工具', unitPrice: 2000 }] },
+    { count: 3, options: [{ itemId: 'd', name: '<无报价>', unitPrice: null }] },
+  ];
+  let purchases = { groups };
+  const f = await fixture({ questInventoryQuest: async ({ mode, questId }) => ({ mode, questId, items: [], purchases }) });
+  f.inventory.setMode('pve');
+  const panel = f.mount();
+  await tick();
+  const [section] = panel.querySelectorAll('.qi-purchases');
+  const [title] = panel.querySelectorAll('.qi-purchase-title');
+  const prices = panel.querySelectorAll('.qi-purchase-total').map(el => el.textContent);
+  assert.equal(panel.hidden, false);
+  assert.equal(section.tagName, 'details');
+  assert.equal(section.hidden, false);
+  assert.match(title.textContent, /₽5,000（另有 1 组未报价）/);
+  assert.deepEqual(prices, ['×2 · ₽3,000', '×1 · ₽2,000', '×3 · 暂无报价']);
+  const options = panel.querySelectorAll('.qi-purchase-options').map(el => el.textContent);
+  assert.match(options[0], /高价零件.*替代零件.*缺价替代（单价未知）/);
+  assert.equal(options[2], '<无报价>（单价未知）');
+  section.open = true;
+  purchases = { groups: [groups[2]] };
+  f.inventory.refresh();
+  await tick();
+  assert.equal(section.open, true);
+  assert.match(title.textContent, /暂无报价/);
+  purchases = { groups: [] };
+  f.inventory.refresh();
+  await tick();
+  assert.equal(section.hidden, true);
+  assert.equal(panel.hidden, true);
 });

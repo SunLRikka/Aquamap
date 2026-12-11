@@ -382,7 +382,7 @@ test('实际攻略接线将命中图文与图片移到库存面板之前，列�
   const guide = { map: 'mapA', guideHtml: '<p>攻略</p>', sections: [{ title: '物品收集', html: '<p>需求</p>' }] };
   const { doc, ctx, task, view, useRealGuideWire } = await objectiveHarness(guide);
   useRealGuideWire();
-  let photo, otherPhoto, demand;
+  let photo, otherPhoto, demand, demandBlock;
   doc.card.renderGuide = card => {
     const wrap = doc.createElement('div'); wrap.className = 'qg-wrap'; wrap.scrollTop = 150;
     const rich = doc.createElement('div'); rich.className = 'qg-rich qg-guide';
@@ -392,7 +392,10 @@ test('实际攻略接线将命中图文与图片移到库存面板之前，列�
     otherPhoto = doc.createElement('img'); otherPhoto.setAttribute('data-shot', 'other-reference');
     rich.append(paragraph, photo, other, otherPhoto);
     demand = doc.createElement('div'); demand.setAttribute('data-quest-demands', '');
-    wrap.append(rich, demand); card.append(wrap);
+    demandBlock = doc.createElement('div'); demandBlock.className = 'qg-block';
+    demandBlock.append(demand);
+    Object.defineProperty(demand, 'parentElement', { get: () => demandBlock });
+    wrap.append(rich, demandBlock); card.append(wrap);
   };
   const hit = task.objectives[0].spots[0];
   view.onQuestClick({ id: task.id, spots: [hit] }, hit);
@@ -408,7 +411,7 @@ test('实际攻略接线将命中图文与图片移到库存面板之前，列�
   ctx.showQuestCard({ id: task.id }, null);
   assert.equal(doc.card.querySelector('.quest-point-focus'), null);
   assert.ok(photo.closest('.quest-guide-map-group').open);
-  assert.equal(demand.parent.children[demand.parent.children.indexOf(demand) - 2], doc.card.querySelector('.test-inventory-panel'));
+  assert.equal(demandBlock.parent.children[demandBlock.parent.children.indexOf(demandBlock) - 2], doc.card.querySelector('.test-inventory-panel'));
   const detail = ctx.questDetail(task, 'mapA');
   assert.ok(detail.querySelector('.test-inventory-panel'));
   assert.deepEqual(objectiveLabels(detail), ['本图与两张外图的混合目标', '本图文字目标']);

@@ -1,13 +1,17 @@
 'use strict';
 const { foldText } = require('./search-fold');
 const { stashScrollEvidence, mergeStashResults } = require('./stash-shot-scroll');
+const { matchStashItemIcon } = require('./stash-shot-icons');
 
 const CURRENCY = new Set(['Roubles', 'Dollars', 'Euros']);
 const isCurrency = item => CURRENCY.has(item.nameEn) || ['卢布', '美元', '欧元'].includes(item.name);
 // The requested pantry/gunpowder inventory includes craft ingredients which
 // are absent from the quest/hideout-upgrade lookup in the current dump.
 const extraInventory = new Set(['Gunpowder "Kite"', 'Gunpowder "Eagle"', 'Gunpowder "Hawk"', 'Can of beef stew (Large)', 'Can of beef stew (Small)', 'Can of humpback salmon']);
-const isRelevant = (item, taskItems) => !isCurrency(item) && (Object.hasOwn(taskItems, item.id) || extraInventory.has(item.nameEn));
+const isQuestItem = item => item.questItem === true || item.isQuestItem === true || item.taskItem === true
+  || item.types?.some(type => /^(?:quest|task)(?:[-_ ]?item)?$/i.test(type));
+const isRelevant = (item, taskItems) => !isCurrency(item) && !isQuestItem(item)
+  && (Object.hasOwn(taskItems, item.id) || extraInventory.has(item.nameEn));
 
 // In-game short names sometimes differ from the localized economy dump. Only
 // explicit, observed aliases are added; no fuzzy matching of arbitrary tags.
@@ -38,6 +42,8 @@ function recognizeStashText(text, byText, taskItems) {
         count = Number(suffix[2]);
       }
     }
+    if (items.length && items.every(isQuestItem)) continue;
+    items = items.filter(item => !isQuestItem(item));
     if (items.length !== 1 || count < 1) {
       unresolved.push({ text: label, reason: items.length > 1 ? '重名' : '未识别' });
       continue;
@@ -51,7 +57,7 @@ function recognizeStashText(text, byText, taskItems) {
   }
   return { matched: [...matched.values()], unresolved };
 }
-module.exports = { recognizeStashText, itemsForLabel, slotBackground, beefCan, needsStackQuantity };
+module.exports = { recognizeStashText, itemsForLabel, slotBackground, beefCan, needsStackQuantity, isRelevant };
 
 const { detectStashRegions, detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 
@@ -119,8 +125,10 @@ function needsStackQuantity(item) {
 
 /** Read only the label strip of each verified item rectangle. OCR receives
  * integer coordinates in the original screenshot. It may return plain text or
- * positioned lines, but the crop itself establishes which item owns the label. */
-async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', byText, taskItems, ocrBox }) {
+ * positioned lines, but the crop itself establishes which item owns the label.
+ * Optional loadItemIcon(item) decodes local art to {width,height,pixels: BGRA}.
+ * Visual matching is limited to same-label candidates with the same footprint. */
+async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', byText, taskItems, ocrBox, loadItemIcon }) {
   const image = { width, height, pixels, roiMode };
   const regions = detectStashRegions(image);
   const matched = new Map(), unresolved = [], occurrences = [], unidentified = [];
@@ -169,7 +177,7 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
         if (!candidates.length && slot.cols === 1 && slot.rows === 1) unidentified.push({ ...slot, cell: region.cell });
         continue;
       }
-      let fits = candidates.filter(item => Number.isInteger(item.w) && Number.isInteger(item.h)
+      let fits = candidates.filter(item => !isQuestItem(item) && Number.isInteger(item.w) && Number.isInteger(item.h)
         && ((item.w === slot.cols && item.h === slot.rows) || (item.h === slot.cols && item.w === slot.rows)));
       if (fits.length > 1 && fits.every(item => ['blue', 'green', 'red', 'black'].includes(item.bg)) && new Set(fits.map(item => item.bg)).size === fits.length) {
         const bg = slotBackground(image, slot, region.cell);
@@ -179,6 +187,10 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       if (fits.length > 1) {
         const beef = beefCan(image, slot, fits);
         if (beef) fits = [beef];
+      }
+      if (fits.length > 1) {
+        const visual = await matchStashItemIcon(image, slot, fits, loadItemIcon);
+        if (visual) fits = [visual];
       }
       if (fits.length !== 1 || count < 1) {
         const partialIds = !fits.length ? candidates.filter(item => isRelevant(item, taskItems) && item.w >= slot.cols && item.h >= slot.rows && (item.w > slot.cols || item.h > slot.rows)).map(item => item.id) : [];

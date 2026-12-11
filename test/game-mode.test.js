@@ -121,16 +121,17 @@ test('资料库：顶栏三个模式按钮 + 只有两套的表都走 recipeMode
   assert.match(js, /api\.libraryCollectionState\(\)/, '收集页未读取当前模式的主进程任务需求');
 });
 
-test('地图窗口：设置里有 PVPS 档，价格索引按 9 个数取值', () => {
+test('地图窗口：设置里有 PVPS 档，任务采购价确实使用 PVPS 模式', () => {
   const html = src('renderer/map.html');
   assert.match(html, /<option value="pvps">/, '设置里没有 PVPS 选项');
 
   const js = src('renderer/map.js');
   assert.match(js, /'auto', 'regular', 'pve', 'pvps'/, '设置回填不认 pvps');
-  // price-index 一行 9 个数：PVP 0-2 / PVE 3-5 / PVPS 6-8
-  assert.match(js, /const OFF = \{ regular: 0, pve: 3, pvps: 6 \}/, '价格索引偏移表不对');
-  // 旧快照（只有 6 个数）要退回 PVP，否则赛季模式整块"无跳蚤价"
-  assert.match(js, /off \+ 2 >= rec\.length \? 0 : off/, '旧价格索引没有回退');
+  const { questPurchaseGroups } = require('../src/quest-purchases');
+  const rows = [{ itemId: 'a', name: '道具', objectiveId: 'test', questCount: 1 }];
+  const lookup = () => ({ p: { regular: { last: 100 }, pve: { last: 200 }, pvps: { last: 300 } } });
+  assert.equal(questPurchaseGroups(rows, lookup, 'pvps')[0].options[0].unitPrice, 300);
+  assert.equal(questPurchaseGroups(rows, () => ({ p: { regular: { last: 100 } } }), 'pvps')[0].options[0].unitPrice, 100);
   // 状态栏/合计文案不能再硬编码 PVE/PVP 二选一
   assert.doesNotMatch(js, /mode === 'pve' \? 'PVE' : 'PVP'/, '还有地方按二选一显示模式名');
 });
@@ -222,7 +223,6 @@ test('用户要求：日志识别 PVP / PVE / PVPS，认不出才默认 PVE', ()
   assert.match(main, /if \(wasMigrated && merged\.gameMode === 'pve'\) merged\.gameMode = 'auto'/, '被搬成 pve 的老存档没改回 auto');
   // 渲染层兜底必须是 pve（别让"第一次广播前"闪一帧 PVP 价）
   const js = src('renderer/map.js');
-  assert.match(js, /const off = OFF\[state\.gameMode\] \?\? 3/, '任务卡价格索引没按默认 PVE 回退');
   assert.match(js, /const mode = s\.gameMode \|\| 'pve'/, '状态栏没兜底到 PVE');
   assert.match(src('renderer/library.js'), /mode: 'pve',/, '资料库初始模式不是 PVE');
   // 设置页「自动」要说清兜底是 PVE

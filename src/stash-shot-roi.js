@@ -127,13 +127,21 @@ function detectStashSlots(image, region) {
     const margin = Math.max(3, Math.round(cell * .07));
     const error = Math.max(2, Math.round(cell * .035));
     let total = 0, hits = 0;
+    // A divider should form a straight line. Scattered item-art pixels can
+    // satisfy the legacy any-offset rule even across the middle of a bottle.
+    const straightSamples = region.kind === 'stash' ? Array(2 * error + 1).fill(0) : null;
     for (let p = Math.round(start + margin); p < start + cell - margin; p += 2) {
       total++;
+      let pixelHit = false;
       for (let d = -error; d <= error; d++) {
-        if (vertical ? color(fixed + d, p) : color(p, fixed + d)) { hits++; break; }
+        if (!(vertical ? color(fixed + d, p) : color(p, fixed + d))) continue;
+        pixelHit = true;
+        if (!straightSamples) break;
+        straightSamples[d + error]++;
       }
+      if (pixelHit) hits++;
     }
-    return hits / total >= .60;
+    return hits / total >= .60 && (!straightSamples || Math.max(...straightSamples) / total >= .50);
   };
   // A label can belong to an item only when the surrounding rectangle is
   // bounded by observed dividers (outer image edges and cropped rows excluded).

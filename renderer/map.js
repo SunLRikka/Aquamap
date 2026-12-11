@@ -33,7 +33,10 @@ const BIGMAP = new URLSearchParams(location.search).has('bigmap');
 if (BIGMAP) document.body.classList.add('bigmap');
 
 const api = window.api;
-const questInventory = createQuestInventory(document, api);
+const questInventory = createQuestInventory(document, api, {
+  canSubmit: questId => quest.checked.has(questId) && !questLine.done.has(questId),
+  setSubmitted: setQuestItemSubmitted,
+});
 window.addEventListener('unload', questInventory.dispose, { once: true });
 
 // 设置页「更改延迟」的兜底值；正常以主进程 settings.fitnessMacroDelays 为准
@@ -492,12 +495,7 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
     // 只有当前图已经是目标图时才立刻聚焦，否则等状态推送把图装好（applyMainState 1b）。
     if (state.detail && state.detail.id === f.mapId) applyPendingFocus();
   });
-  // 跳蚤价格后台刷新（每 10 分钟）：任务卡上"要交的物资值多少钱"是按价格索引算的，
-  // 作废后下次展开任务重新读 price-index.json 就是新价（不重画整个界面，免得打断看地图）。
-  api.onPricesUpdated(() => {
-    quest.priceIndex = null;
-    quest.priceIndexLoading = null;
-  });
+  api.onPricesUpdated(() => questInventory.refresh());
   await applyMainState(state.applyState);
 }
 
@@ -2821,7 +2819,6 @@ function showQuestCard(item, zone) {
     ${rows.join('\n')}
     ${obj ? '<section id="qc-focus" class="quest-point-focus"></section>' : ''}
     ${questGuideHtml(guide)}
-    ${questValueHtml(guide)}
     <div class="info-actions">
       <button id="qc-wiki">中文 Wiki</button>
       ${task.wiki ? '<button id="qc-wiki-en">英文 Wiki</button>' : ''}
@@ -2830,15 +2827,21 @@ function showQuestCard(item, zone) {
     <div class="row muted qg-src">任务来自 tarkov.dev · 攻略与截图来自 <a href="${zhUrl}" id="qc-src">逃离塔科夫中文Wiki</a>${guide && guide.updatedAt ? `（更新于 ${escapeHtml(guide.updatedAt)}）` : ''}${guide ? '' : '（本任务暂无 Wiki 页）'}</div>`;
   card.classList.remove('hidden');
 
-  // 收藏家的物品在攻略「物品收集」中。缺攻略/价格或从地图点进来也可按任务 ID 查需求。
-  const inventoryPanel = questInventory.create(task.id);
+  const inventoryPanel = questInventory.create(task.id, { onRows(items) {
+    objectives.coverCollection?.(items);
+    const coveredItems = new Set(items.map(row => row.itemId));
+    for (const section of card.querySelectorAll('[data-quest-demands]')) {
+      const itemLinks = [...section.querySelectorAll('[data-item]')];
+      section.parentElement.hidden = itemLinks.length > 0 && itemLinks.every(link => coveredItems.has(link.dataset.item));
+    }
+  } });
   const focus = hit ? { index: hit.entry.index, mapId, point: zone,
     container: card.querySelector('#qc-focus') } : null;
   if (focus) {
     // 点位重点文字和图片完整占据元数据下的首个区块，库存紧随其后。
     focus.container.after(inventoryPanel);
   } else {
-    const inventoryAnchor = card.querySelector('[data-quest-demands]') || card.querySelector('.qv-block') || card.querySelector('.info-actions');
+    const inventoryAnchor = card.querySelector('[data-quest-demands]')?.parentElement || card.querySelector('.info-actions');
     inventoryAnchor.before(inventoryPanel);
   }
   const objectives = questObjectives(task, mapId, focus);
@@ -2856,8 +2859,8 @@ function showQuestCard(item, zone) {
   card.scrollTop = 0;
   for (const wrap of card.querySelectorAll('.qg-wrap')) wrap.scrollTop = 0;
   // 攻略快照是后台预取的：点开时若还没到位，加载完再补一次渲染（卡片仍停在这个任务上才补）
-  if (!quest.guides || !quest.priceIndex) {
-    Promise.all([ensureGuideData(), ensurePriceIndex()]).then(() => {
+  if (!quest.guides) {
+    ensureGuideData().then(() => {
       if (inventoryPanel.isConnected && !card.classList.contains('hidden')) showQuestCard(item, zone);
     });
   }
@@ -3486,8 +3489,6 @@ const quest = {
   guides: null,          // data/task-guides.json（eftarkov 中文 Wiki 离线快照）
   guidesLoading: null,
   guideMeta: null,
-  priceIndex: null,      // data/price-index.json（只有价格，~0.3MB）：算"任务要交的物资值多少钱"
-  priceIndexLoading: null,
   saveTimer: null,
   searchTimer: null,
 };
@@ -4080,7 +4081,6 @@ function initQuests() {
     refreshQuests();
   }).catch(() => refreshQuests());
   ensureGuideData().then(() => { if (quest.dump) refreshQuests({ listOnly: true }); });
-  ensurePriceIndex(); // 0.3MB，后台预取，任务卡打开时就能算总价
 }
 
 /**
@@ -7079,70 +7079,8 @@ function guideOf(taskId) {
   return (quest.guides && quest.guides[taskId]) || null;
 }
 
-/**
- * 载入轻量价格索引（data/price-index.json，fetch-economy 产出）。
- * 主窗口不读 8MB 的 economy-dump —— 这里只为了给任务卡算个总价。
- */
-function ensurePriceIndex() {
-  if (quest.priceIndex) return Promise.resolve(quest.priceIndex);
-  if (quest.priceIndexLoading) return quest.priceIndexLoading;
-  quest.priceIndexLoading = (async () => {
-    try {
-      const res = await fetch('app://data/price-index.json');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      quest.priceIndex = await res.json();
-    } catch (e) {
-      console.warn('价格索引缺失', e);
-      quest.priceIndex = { data: {} };
-    }
-    return quest.priceIndex;
-  })();
-  return quest.priceIndexLoading;
-}
-
 const fmtRub = (n) => (n == null ? '—' : Math.round(n).toLocaleString('zh-CN') + ' ₽');
 
-/**
- * 「任务要交的物资值多少钱」：拿 wiki 任务页里的物品需求（物品 id + 数量）乘当前价。
- * PVP/PVE/PVPS 用同一个生效模式（日志判定或设置里锁定），所以数字和资料库里看到的一致。
- */
-function questValueHtml(guide) {
-  const idx = quest.priceIndex && quest.priceIndex.data;
-  const reqs = (guide && guide.itemRequirements) || [];
-  if (!idx || !reqs.length) return '';
-  // price-index 一行 9 个数：[PVP 当前/24h均价/商人收购] [PVE …] [PVPS …]（tools/fetch-economy.js 产出）。
-  // 旧快照只有前 6 个（没有 PVPS），那种情况退回 PVP，别让赛季模式显示成"全都没有跳蚤价"。
-  // 认不出模式时按**默认 PVE**（3）取价，和 main.js 的 DEFAULT_MODE 保持一致。
-  const OFF = { regular: 0, pve: 3, pvps: 6 };
-  const off = OFF[state.gameMode] ?? 3;
-  const pick = (rec) => {
-    if (!rec) return null;
-    const o = off + 2 >= rec.length ? 0 : off;
-    return rec[o] ?? rec[o + 1] ?? rec[o + 2] ?? null;
-  };
-  const lines = [];
-  let total = 0;
-  let counted = 0;
-  let unknown = 0;
-  for (const r of reqs) {
-    if (!r.itemId) continue;
-    const unit = pick(idx[r.itemId]);
-    const cnt = Number(r.count) || 1;
-    const name = r.name ? String(r.name).replace(/\s*[Xx×]\s*\d+$/, '') : questItemName(r.itemId);
-    if (unit == null) { unknown++; lines.push(`<div class="row qv-line">${questItemLink(r.itemId, name)} ×${cnt} · <span class="qv-na">无跳蚤价</span></div>`); continue; }
-    total += unit * cnt;
-    counted++;
-    lines.push(`<div class="row qv-line">${questItemLink(r.itemId, name)} ×${cnt} · <b>${fmtRub(unit * cnt)}</b></div>`);
-  }
-  if (!counted && !unknown) return '';
-  const head = counted
-    ? `需求物资 ${counted} 项 · 合计约 <b>${fmtRub(total)}</b>（${modeLabel(state.gameMode)} 当前价）`
-    : '需求物资（均无跳蚤价）';
-  const tail = unknown && counted ? ` · 另有 ${unknown} 项无跳蚤价未计入` : '';
-  return `<div class="qg-block qv-block"><div class="qg-title">需求物资市值</div><div class="row qv-head">${head}${tail}</div>${lines.join('')}</div>`;
-}
-
-/** 展示哪几个 wiki 版块（任务目标我们自己的数据更全，不重复贴） */
 const GUIDE_SECTIONS = ['物品收集', '物品需求', '钥匙需求', '任务完成对话', '任务失败对话'];
 
 /** 任务攻略块（内容来自 eftarkov 中文 Wiki 离线快照，构建期已白名单清洗） */
@@ -7301,6 +7239,33 @@ function saveQuestCfg(immediate = false) {
   };
   if (immediate) return persist();
   quest.saveTimer = setTimeout(() => persist().catch(() => {}), 400);
+}
+
+let questItemSubmission = Promise.resolve();
+
+function setQuestItemSubmitted(questId, objectiveId, checked) {
+  const progress = quest.completedObjectives;
+  const operation = questItemSubmission.then(async () => {
+    if (quest.completedObjectives !== progress || !quest.checked.has(questId) || questLine.done.has(questId)) {
+      throw new Error('任务状态已变化');
+    }
+    const previous = progress.has(objectiveId);
+    if (checked) progress.add(objectiveId);
+    else progress.delete(objectiveId);
+    try {
+      await saveQuestCfg(true);
+    } catch (error) {
+      if (previous) progress.add(objectiveId);
+      else progress.delete(objectiveId);
+      throw error;
+    }
+    syncQuestLayer();
+    renderQuestCarry();
+    renderTaskRoute();
+    for (const objectives of document.querySelectorAll('.quest-objectives')) objectives.refreshGroups?.();
+  });
+  questItemSubmission = operation.catch(() => {});
+  return operation;
 }
 
 function questSuppressedObjectives() {
@@ -8122,6 +8087,7 @@ function questObjectives(task, mapId, focus = null) {
   panel.append(toolbar, list);
   const complete = entry => questLine.done?.has(task.id) || quest.completedObjectives?.has(entry.objective.id);
   const groupNodes = [];
+  let covered = new Set();
   const focusedEntry = focus && model.entries.find(entry => entry.index === focus.index);
   const focusedRows = focusedEntry && document.createElement('div');
   if (focusedRows) focus.container.appendChild(focusedRows);
@@ -8271,7 +8237,9 @@ function questObjectives(task, mapId, focus = null) {
     }
   }
   function render() {
-    const groups = objectiveMapGroups(model, mapId, complete, focusedEntry?.index);
+    const visibleModel = { ...model, entries: model.entries.filter(entry => !covered.has(entry.index)) };
+    const groups = objectiveMapGroups(visibleModel, mapId, complete, focusedEntry?.index);
+    panel.hidden = covered.size > 0 && !visibleModel.entries.length;
     if (focusedRows) {
       focusedRows.replaceChildren();
       renderEntry(focusedEntry, mapId, focusedRows, focus.point);
@@ -8335,6 +8303,22 @@ function questObjectives(task, mapId, focus = null) {
     updateToggle();
   });
   panel.refreshGroups = render;
+  panel.coverCollection = items => {
+    const coveredIds = new Set(items.map(row => row.objectiveId).filter(Boolean));
+    const handIns = general.filter(({ objective }) => objective.type === 'giveItem' && coveredIds.has(objective.id));
+    const next = new Set(handIns.map(entry => entry.index));
+    for (const { objective, index } of general) {
+      if (objective.type !== 'findItem' || !objective.itemIds?.length) continue;
+      if (handIns.some(({ objective: handIn }) => handIn.count === objective.count
+        && handIn.itemIds?.length === objective.itemIds.length
+        && objective.itemIds.every(id => handIn.itemIds.includes(id)))) next.add(index);
+    }
+    if (next.size === covered.size && [...next].every(index => covered.has(index))) return;
+    covered = next;
+    for (const button of menu.querySelectorAll('[data-collection-index]')) button.hidden = covered.has(Number(button.dataset.collectionIndex));
+    if (generalGroup) generalGroup.hidden = general.every(entry => covered.has(entry.index));
+    render();
+  };
   panel.revealObjective = revealObjective;
   render();
 
@@ -8385,17 +8369,20 @@ function questObjectives(task, mapId, focus = null) {
     menu.appendChild(group);
   }
   const general = model.entries.filter(entry => !entry.maps.length);
+  let generalGroup = null;
   if (general.length) {
     const group = document.createElement('div');
     group.className = 'quest-objective-nav-group';
     const title = document.createElement('strong');
     title.textContent = '通用 / 未指定地图';
+    generalGroup = group;
     group.appendChild(title);
     for (const entry of general) {
       const go = document.createElement('button');
       go.type = 'button';
       go.className = 'quest-obj-go quest-objective-text-go';
       go.textContent = `${entry.index + 1}. ${entry.objective.text || typeLabel(entry.objective.type)}`;
+      go.dataset.collectionIndex = String(entry.index);
       go.addEventListener('click', () => revealObjective(entry));
       group.appendChild(go);
     }
@@ -8418,7 +8405,8 @@ function questDetail(task, mapId) {
   // 最上面先给「进图要带」：钥匙 / 要带进图放置·使用的物品（黄色高亮，一眼能看到）
   const bring = questCarryForTask(task, mapId);
   if (!bring.empty) wrap.appendChild(questBringBox(bring));
-  wrap.appendChild(questInventory.create(task.id));
+  const inventoryPanel = questInventory.create(task.id, { onRows: items => objectives.coverCollection?.(items) });
+  wrap.appendChild(inventoryPanel);
   // 谁勾选的（自己 + 队友，房间共享了勾选才有队友）——展开就能看到具体是谁
   const owners = questOwnersOf(task.id);
   if (owners.size) {
@@ -8433,7 +8421,8 @@ function questDetail(task, mapId) {
     row.append(tag, txt);
     wrap.appendChild(row);
   }
-  wrap.appendChild(questObjectives(task, mapId));
+  const objectives = questObjectives(task, mapId);
+  wrap.appendChild(objectives);
 
   // 左下角「不想做/失败」：看完目标发现不打算做了，就地把它从列表里摘掉，不用再去翻筛选。
   // 点下去会**顺手取消勾选**（地图上不再画它的地点、「本图要带」里也不再算它的钥匙/物品）。

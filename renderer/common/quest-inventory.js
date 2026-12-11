@@ -1,16 +1,23 @@
 import { QUEST_MODES } from './quest-progress.js';
 
 const labels = { regular: 'PVP', pve: 'PVE', pvps: 'PVPS' };
+const progressLabels = { all: '全部进度', collecting: '待收集', ready: '可提交', submitted: '已交' };
+const rubles = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
 const isCount = (n) => Number.isSafeInteger(n) && n >= 0;
 const isStock = (v) => v && isCount(v.total) && isCount(v.fir) && v.fir <= v.total;
+const isPrice = value => Number.isFinite(value) && value >= 0;
+const isIcon = value => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]*\.(?:webp|png|jpe?g)$/i.test(value);
+const rowKey = item => typeof item.key === 'string' && item.key ? item.key : item.itemId;
+const searchText = value => value.normalize('NFKC').toLowerCase();
 
-// 主地图和独立大地图各有一份。只从专用 IPC 取库存，另一窗口的修改也由主进程确认。
-export function createQuestInventory(doc, api) {
+// 主地图和独立大地图各有一份。库存改动由主进程确认。
+export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {}) {
   let mode = null;
   let generation = 0;
   let disposed = false;
   const panels = new WeakMap();
-  const writes = new Map(); // 每个 mode/itemId 的最后一笔操作；保留连击顺序
+  const writes = new Map(); // 每个 mode/itemId 的最后一笔操作，保留连击顺序。
+  const submissions = new Map();
 
   function el(tag, cls, text) {
     const node = doc.createElement(tag);
@@ -20,20 +27,43 @@ export function createQuestInventory(doc, api) {
   }
 
   function mountedPanels() {
-    return Array.from(doc.querySelectorAll('.quest-inventory'), (host) => panels.get(host)).filter(Boolean);
+    return Array.from(doc.querySelectorAll('.quest-inventory'), host => panels.get(host)).filter(Boolean);
   }
 
-  function create(questId) {
+  function create(questId, { onRows } = {}) {
     const host = el('section', 'quest-inventory');
     const title = el('h5', 'qi-title');
-    const list = el('div', 'qi-list');
     const status = el('div', 'qi-status');
     status.setAttribute('role', 'status');
     const retry = el('button', 'qi-retry', '重新读取');
     retry.type = 'button';
-    const p = { host, questId, title, list, status, retry, rows: new Map(), request: 0, queued: false };
-    retry.addEventListener('click', (e) => { e.stopPropagation(); readSoon(p); });
-    host.append(title, status, retry, list);
+    const filters = el('div', 'qi-filters');
+    const search = el('input', 'qi-search');
+    search.type = 'search';
+    search.placeholder = '搜索物品';
+    search.setAttribute('aria-label', '搜索需求物品');
+    const filter = el('select', 'qi-filter');
+    filter.setAttribute('aria-label', '按需求进度筛选');
+    for (const [value, label] of Object.entries(progressLabels)) {
+      const option = el('option', '', label);
+      option.value = value;
+      filter.append(option);
+    }
+    filter.value = 'all';
+    filters.append(search, filter);
+    const list = el('div', 'qi-list');
+    const noMatches = el('p', 'qi-no-matches', '没有符合筛选条件的物品');
+    const purchases = el('details', 'qi-purchases');
+    const purchaseTitle = el('summary', 'qi-purchase-title');
+    const purchaseList = el('ul', 'qi-purchase-list');
+    purchases.append(purchaseTitle, purchaseList);
+
+    const p = { host, questId, onRows, title, status, retry, filters, search, filter, list, noMatches,
+      purchases, purchaseTitle, purchaseList, rows: new Map(), request: 0, queued: false };
+    retry.addEventListener('click', e => { e.stopPropagation(); readSoon(p); });
+    search.addEventListener('input', () => applyFilters(p));
+    filter.addEventListener('change', () => applyFilters(p));
+    host.append(title, status, retry, filters, list, noMatches, purchases);
     panels.set(host, p);
     reset(p);
     return host;
@@ -42,6 +72,8 @@ export function createQuestInventory(doc, api) {
   function reset(p) {
     p.rows.clear();
     p.list.replaceChildren();
+    p.purchaseList.replaceChildren();
+    p.purchases.hidden = p.filters.hidden = p.noMatches.hidden = true;
     p.loaded = false;
     p.readFailed = false;
     p.writeError = '';
@@ -60,57 +92,148 @@ export function createQuestInventory(doc, api) {
     mountedPanels().forEach(reset);
   }
 
+  function refresh() {
+    if (!disposed) mountedPanels().forEach(readSoon);
+  }
+
   function addRow(p, item) {
     const row = el('div', 'qi-item');
+    const heading = el('div', 'qi-heading');
+    const icon = el('img', 'qi-icon');
+    icon.alt = '';
+    icon.loading = 'lazy';
+    icon.addEventListener('error', () => { icon.hidden = true; });
     const name = el('button', 'qi-name quest-item-link');
     name.type = 'button';
     name.title = '在物品资料库打开';
     name.addEventListener('click', e => { e.stopPropagation(); api.openLibrary?.({ tab: 'items', id: item.itemId }); });
+    const progress = el('span', 'qi-progress');
+    heading.append(icon, name, progress);
     const counts = el('span', 'qi-counts');
     const stock = el('span', 'qi-stock');
     const controls = el('div', 'qi-controls');
-    function button(delta, basis, label) {
-      const btn = el('button', 'qi-adjust', label);
-      btn.type = 'button';
-      btn.setAttribute('aria-label', `${item.name} ${label}`);
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (btn.isConnected && !btn.disabled) adjust(p, item.itemId, delta, basis);
-      });
-      return btn;
+
+    function stepper(basis, label) {
+      const group = el('div', 'qi-stepper');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', `${item.name} · ${label}`);
+      function button(delta, symbol) {
+        const btn = el('button', 'qi-adjust', symbol);
+        btn.type = 'button';
+        btn.setAttribute('aria-label', `${item.name} · ${label} ${symbol}1`);
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          if (btn.isConnected && !btn.disabled) adjust(p, item.itemId, delta, basis);
+        });
+        return btn;
+      }
+      const minus = button(-1, '−');
+      const plus = button(1, '+');
+      const value = el('span', 'qi-stepper-value');
+      group.append(el('span', 'qi-stepper-label', label), minus, value, plus);
+      controls.append(group);
+      return { minus, plus, value };
     }
-    const minus = button(-1, 'total', '总−1');
-    const plus = button(1, 'total', '总+1');
-    const firMinus = button(-1, 'fir', '√−1');
-    const firPlus = button(1, 'fir', '√+1');
-    controls.setAttribute('style', 'display:grid;grid-template-columns:repeat(2,auto)');
-    controls.append(minus, plus, firMinus, firPlus);
-    row.append(name, counts, stock, controls);
-    return { row, name, counts, stock, minus, plus, firMinus, firPlus };
+    const total = stepper('total', '持有');
+    const fir = stepper('fir', '带√');
+    const submitLabel = el('label', 'qi-submit');
+    const checkbox = el('input', 'qi-submitted');
+    checkbox.type = 'checkbox';
+    submitLabel.append(checkbox, el('span', '', '已交'));
+    controls.append(submitLabel);
+    row.append(heading, counts, stock, controls);
+    const r = { row, name, icon, counts, stock, progress, submitLabel, checkbox, item, iconFile: undefined,
+      minus: total.minus, plus: total.plus, totalValue: total.value,
+      firMinus: fir.minus, firPlus: fir.plus, firValue: fir.value };
+    checkbox.addEventListener('change', e => { e.stopPropagation(); void submit(p, r, checkbox.checked); });
+    return r;
   }
 
-  function render(p, items) {
+  function applyFilters(p) {
+    const query = searchText(p.search.value || '').trim();
+    let visible = 0;
+    for (const r of p.rows.values()) {
+      const item = r.item;
+      const searchMatch = !query || searchText(item.name).includes(query) || searchText(item.itemId).includes(query);
+      r.row.hidden = !searchMatch || (p.filter.value !== 'all' && r.state !== p.filter.value);
+      if (!r.row.hidden) visible++;
+    }
+    p.filters.hidden = p.rows.size === 0;
+    p.noMatches.hidden = p.rows.size === 0 || visible > 0;
+  }
+
+  function renderPurchases(p, purchases) {
+    const groups = Array.isArray(purchases?.groups) ? purchases.groups.filter(group =>
+      isCount(group?.count) && group.count > 0 && Array.isArray(group.options) && group.options.length) : [];
+    p.purchases.hidden = groups.length === 0;
+    const nodes = [];
+    let total = 0;
+    let quoted = 0;
+    for (const { count, options } of groups) {
+      const row = el('li', 'qi-purchase-group');
+      let best = Infinity;
+      const alternatives = options.map(option => {
+        const label = option?.name || option?.itemId || '物品';
+        if (!isPrice(option?.unitPrice)) return `${label}（单价未知）`;
+        best = Math.min(best, option.unitPrice);
+        return `${label}（₽${rubles.format(option.unitPrice)}/件）`;
+      });
+      const subtotal = best * count;
+      const priceText = isPrice(subtotal) ? `₽${rubles.format(subtotal)}` : '暂无报价';
+      row.append(el('span', 'qi-purchase-total', `×${count} · ${priceText}`),
+        el('span', 'qi-purchase-options', alternatives.join(' / ')));
+      nodes.push(row);
+      if (isPrice(subtotal)) {
+        total += subtotal;
+        quoted++;
+      }
+    }
+    const unknown = groups.length - quoted;
+    const estimate = quoted ? `₽${rubles.format(total)}` : '暂无报价';
+    p.purchaseTitle.textContent = `需求物资市值 · ${estimate}${quoted && unknown ? `（另有 ${unknown} 组未报价）` : ''}`;
+    p.purchaseList.replaceChildren(...nodes);
+  }
+
+  function render(p, items, purchases) {
     const rows = new Map();
     for (const item of items) {
-      const r = p.rows.get(item.itemId) || addRow(p, item);
+      const key = rowKey(item);
+      const previous = p.rows.get(key);
+      const r = previous?.item.itemId === item.itemId ? previous : addRow(p, item);
+      r.item = item;
       r.name.textContent = item.name;
-      r.counts.textContent = `本任务需 ${item.questCount} · 总需 ${item.totalRequired} · 带√需 ${item.firRequired}`;
+      const iconFile = isIcon(item.icon) ? item.icon : null;
+      if (r.iconFile !== iconFile) {
+        r.iconFile = iconFile;
+        r.icon.hidden = !iconFile;
+        if (iconFile) r.icon.src = `app://data/item-icons/${iconFile}`;
+        else r.icon.removeAttribute('src');
+      }
+      r.counts.textContent = `本任务需 ${item.questCount}${item.firOnly ? '（带√）' : ''} · 总需 ${item.totalRequired} · 带√需 ${item.firRequired}`;
       r.stock.textContent = `持有 ${item.total} · 带√ ${item.fir} · 还缺 ${item.remaining}（√ ${item.firRemaining}）${item.remaining === 0 ? ' · 已集齐' : ''}`;
-      r.row.classList.toggle('qi-complete', item.remaining === 0);
+      const ready = item.ready ?? (item.remaining === 0);
+      r.state = item.submitted === true ? 'submitted' : ready ? 'ready' : 'collecting';
+      r.progress.textContent = progressLabels[r.state];
+      r.row.classList.toggle('qi-complete', r.state !== 'collecting');
+      r.totalValue.textContent = String(item.total);
+      r.firValue.textContent = String(item.fir);
       r.plus.disabled = r.firPlus.disabled = false;
       r.minus.disabled = item.total === 0 && !writes.has(`${mode}:${item.itemId}`);
       r.firMinus.disabled = item.fir === 0 && !writes.has(`${mode}:${item.itemId}`);
-      rows.set(item.itemId, r);
+      rows.set(key, r);
     }
-    // 同一批物品调数量时保留原按钮、键盘焦点和滚动位置（收藏家有几十行）。
-    const nodes = Array.from(rows.values(), (r) => r.row);
+    // 同一批物品调数量时保留原按钮、键盘焦点和滚动位置。
+    const nodes = Array.from(rows.values(), r => r.row);
     if (p.list.children.length !== nodes.length || nodes.some((node, i) => node !== p.list.children[i])) {
       p.list.replaceChildren(...nodes);
     }
     p.rows = rows;
     p.loaded = true;
     p.readFailed = false;
-    p.host.hidden = rows.size === 0;
+    applyFilters(p);
+    renderPurchases(p, purchases);
+    updateSubmissionControls(p);
+    p.host.hidden = rows.size === 0 && p.purchases.hidden;
     p.status.textContent = p.writeError;
     p.retry.hidden = true;
   }
@@ -126,29 +249,84 @@ export function createQuestInventory(doc, api) {
       const readMode = mode;
       const at = generation;
       const current = () => !disposed && p.host.isConnected && p.request === request && generation === at;
+      let data;
       try {
-        const data = await api.questInventoryQuest({ mode: readMode, questId: p.questId });
+        data = await api.questInventoryQuest({ mode: readMode, questId: p.questId });
         if (!current()) return;
         if (data?.mode !== readMode || data.questId !== p.questId || !Array.isArray(data.items) ||
-            !data.items.every((i) => i && typeof i.itemId === 'string' && typeof i.name === 'string' &&
+            !data.items.every(i => i && typeof i.itemId === 'string' && typeof i.name === 'string' &&
               isStock(i) && [i.questCount, i.totalRequired, i.firRequired, i.remaining, i.firRemaining].every(isCount))) throw new Error('invalid inventory');
-        render(p, data.items);
+        if (new Set(data.items.map(rowKey)).size !== data.items.length) throw new Error('duplicate requirement key');
+        render(p, data.items, data.purchases);
       } catch {
         if (!current()) return;
         p.host.hidden = false;
         p.readFailed = true;
-        // 上次读到的数值可能已经失效，恢复权威库存后再允许修改。
+        // 恢复权威库存后再允许修改，保留已渲染的行和覆盖范围。
         for (const row of p.rows.values()) row.minus.disabled = row.plus.disabled = row.firMinus.disabled = row.firPlus.disabled = true;
+        updateSubmissionControls(p);
         p.status.textContent = [p.writeError, '库存读取失败，请重新读取。'].filter(Boolean).join(' ');
         p.retry.hidden = false;
+        return;
+      }
+      try {
+        p.onRows?.(data.items);
+      } catch (error) {
+        console.warn('同步任务物品需求行失败', error);
       }
     });
   }
 
-  // changed 与 adjust 应答都可能到达。协议没有修订号，以最新查询为准，旧应答不会倒灌持有量。
+  function panelsForItem(itemId) {
+    return mountedPanels().filter(p => !p.loaded || [...p.rows.values()].some(row => row.item.itemId === itemId));
+  }
+
+  function submissionKey(p, item) {
+    return JSON.stringify([generation, p.questId, item.objectiveId]);
+  }
+
+  function updateSubmissionControls(p) {
+    const editable = typeof setSubmitted === 'function' && canSubmit?.(p.questId) === true;
+    for (const r of p.rows.values()) {
+      const tracked = typeof r.item.objectiveId === 'string' && r.item.objectiveId.length > 0;
+      const pending = submissions.get(submissionKey(p, r.item));
+      r.submitLabel.hidden = !tracked;
+      r.checkbox.checked = pending?.checked ?? (r.item.submitted === true);
+      r.checkbox.disabled = !tracked || !editable || p.readFailed || Boolean(pending);
+      r.checkbox.setAttribute('aria-label', `${r.item.name} · 已交`);
+    }
+  }
+
+  async function submit(p, r, checked) {
+    const { objectiveId, submitted } = r.item;
+    if (disposed || !mode || !r.row.isConnected || r.checkbox.disabled || checked === Boolean(submitted)) return;
+    const key = submissionKey(p, r.item);
+    const at = generation;
+    submissions.set(key, { checked });
+    p.writeError = '';
+    p.status.textContent = '';
+    mountedPanels().forEach(updateSubmissionControls);
+    try {
+      // 同一目标可有多行库存，先等这些物品已排队的数量修改落定。
+      const itemIds = new Set([...p.rows.values()].filter(row => row.item.objectiveId === objectiveId).map(row => row.item.itemId));
+      await Promise.all([...itemIds].map(itemId => writes.get(`${mode}:${itemId}`)));
+      if (disposed || generation !== at) return;
+      if (await setSubmitted(p.questId, objectiveId, checked) === false) throw new Error('submission rejected');
+    } catch {
+      if (!disposed && generation === at && p.host.isConnected) {
+        p.writeError = '已交状态修改未确认，请重新核对。';
+        p.status.textContent = p.writeError;
+      }
+    } finally {
+      submissions.delete(key);
+      if (!disposed && generation === at) refresh();
+    }
+  }
+
+  // changed 和 adjust 应答都可能到达。以最新查询为准，旧应答不会倒灌持有量。
   function changed(message) {
     if (!message || message.mode !== mode || typeof message.itemId !== 'string' || !isStock(message)) return;
-    for (const p of mountedPanels()) if (!p.loaded || p.rows.has(message.itemId)) readSoon(p);
+    panelsForItem(message.itemId).forEach(readSoon);
   }
 
   function adjust(p, itemId, delta, basis) {
@@ -171,24 +349,23 @@ export function createQuestInventory(doc, api) {
             p.writeError = '库存修改未确认，请核对数量后重试。';
             p.status.textContent = p.writeError;
           }
-          // 操作没有自动重试。重新读取权威数量也涵盖应答途中断开的情形。
-          for (const panel of mountedPanels()) if (!panel.loaded || panel.rows.has(itemId)) readSoon(panel);
+          panelsForItem(itemId).forEach(readSoon);
         }
       } finally {
         if (writes.get(key) === operation) {
           writes.delete(key);
-          if (!disposed && mode === writeMode) {
-            for (const panel of mountedPanels()) if (!panel.loaded || panel.rows.has(itemId)) readSoon(panel);
-          }
+          if (!disposed && mode === writeMode) panelsForItem(itemId).forEach(readSoon);
         }
       }
     });
     writes.set(key, operation);
-    // 允许持有量为零时连续点 +1、−1；主进程会按序处理。
+    // 允许持有量为零时连续点 +1、−1，主进程会按序处理。
     if (delta === 1) {
-      const row = p.rows.get(itemId);
-      row.minus.disabled = false;
-      if (basis === 'fir') row.firMinus.disabled = false;
+      for (const panel of panelsForItem(itemId)) for (const row of panel.rows.values()) {
+        if (panel.readFailed || row.item.itemId !== itemId) continue;
+        row.minus.disabled = false;
+        if (basis === 'fir') row.firMinus.disabled = false;
+      }
     }
   }
 
@@ -198,5 +375,5 @@ export function createQuestInventory(doc, api) {
     generation++;
     unsubscribe();
   }
-  return { create, setMode, dispose };
+  return { create, setMode, refresh, dispose };
 }

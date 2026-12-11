@@ -47,8 +47,11 @@ test('real Collector snapshot: 1/1, FIR retained in raw summary, no remaining ro
   assert.deepEqual(full, { rows: initial.rows, totalRequired: 1, firRequired: 1, total: 1, fir: 1, held: 1, remaining: 0, firRemaining: 0 });
   assert.deepEqual(remainingTaskNeedsFor(opts), []);
   const detail = questInventoryFor({ ...opts, questId: collector.id, itemNameById: (id) => quests.items[id] });
-  assert.deepEqual(detail.items.find((r) => r.itemId === itemId), {
+  const { key, ...line } = detail.items.find((r) => r.itemId === itemId);
+  assert.ok(key);
+  assert.deepEqual(line, {
     itemId, name: quests.items[itemId], questCount: 1, totalRequired: 1, firRequired: 1, total: 1, fir: 1, held: 1, remaining: 0, firRemaining: 0,
+    objectiveId: collector.objectives[0].id, submitted: false, ready: true, firOnly: true,
   });
   assert.deepEqual(taskNeedSummaryFor({ ...opts, doneIds: [collector.id] }), {
     rows: [], totalRequired: 0, firRequired: 0, total: 1, fir: 1, held: 1, remaining: 0, firRemaining: 0,
@@ -518,11 +521,92 @@ test('手动提交目标扣除对应收集需求，撤销恢复且批量/F3/卡�
   assert.equal(taskNeedSummaryFor(opts).totalRequired,3);
   assert.equal(taskNeedSummaryFor(opts).firRequired,3);
   assert.equal(remainingTaskNeedsFor(opts)[0].count,3);
-  assert.equal(questInventoryFor({...opts,questId:'q'}).items[0].questCount,3);
+  const detail = questInventoryFor({ ...opts, questId: 'q' }).items.filter(line => line.itemId === 'a');
+  assert.deepEqual(detail.map(line => [line.objectiveId, line.questCount, line.submitted, line.totalRequired]), [
+    ['first', 2, true, 3], ['second', 3, false, 3],
+  ]);
+  assert.equal(new Set(detail.map(line => line.key)).size, 2);
+  const undone = questInventoryFor({ ...opts, questId: 'q', completedObjectives: [] }).items.filter(line => line.itemId === 'a');
+  assert.deepEqual(detail.map(line => line.key), undone.map(line => line.key));
+  assert.ok(undone.every(line => !line.submitted && line.totalRequired === 5));
+  const finished = questInventoryFor({ ...opts, questId: 'q', doneIds: ['q'] }).items;
+  assert.ok(finished.every(line => line.submitted && !line.ready && line.totalRequired === 0));
   assert.deepEqual(allTaskNeedRowsFor(opts), {
     a:taskNeedSummaryFor(opts).rows, b:taskNeedSummaryFor({...opts,itemId:'b'}).rows,
   });
   assert.equal(taskNeedSummaryFor({...opts,completedObjectives:[]}).totalRequired,5);
   assert.equal(taskNeedSummaryFor({...opts,completedObjectives:['first','second']}).totalRequired,0);
   assert.equal(taskNeedSummaryFor({...opts,doneIds:['q']}).totalRequired,0);
+});
+
+
+test('同一物品的普通与带√目标各有稳定的行，提交只扣对应全局需求', () => {
+  const tasks = [{ id: 'q', name: '混合', objectives: [
+    { id: 'fir', type: 'giveItem', itemIds: ['a'], count: 2, foundInRaid: true },
+    { id: 'plain', type: 'giveItem', itemIds: ['a'], count: 2 },
+  ] }];
+  const table = makeDump({ a: [row('混合', 2, false, 'q'), row('混合', 2, true, 'q')] });
+  const inventory = emptyQuestInventory();
+  inventory.byMode.regular.a = { total: 3, fir: 1 };
+  const opts = projection(table, tasks, inventory, { questId: 'q' });
+  const lines = questInventoryFor(opts).items;
+  assert.equal(lines.length, 2);
+  assert.equal(new Set(lines.map(line => line.key)).size, 2);
+  const byObjective = new Map(lines.map(line => [line.objectiveId, line]));
+  assert.equal(byObjective.get('fir').firOnly, true);
+  assert.equal(byObjective.get('fir').ready, false);
+  assert.equal(byObjective.get('plain').ready, true);
+  const after = { ...opts, completedObjectives: ['plain'] };
+  const summary = taskNeedSummaryFor(after);
+  assert.equal(summary.totalRequired, 2);
+  assert.equal(summary.firRemaining, 1);
+  assert.equal(summary.remaining, 1);
+  assert.deepEqual(questInventoryFor(after).items.map(line => line.key), lines.map(line => line.key));
+  assert.equal(questInventoryFor(after).items.find(line => line.objectiveId === 'plain').submitted, true);
+});
+
+test('替代品共用一个提交目标，带√的可用库存可跨替代品累计', () => {
+  const tasks = [{ id: 'q', name: '替代', objectives: [
+    { id: 'pick-two', type: 'giveItem', itemIds: ['a', 'b', 'c'], count: 2 },
+  ] }];
+  const table = makeDump({ a: [row('替代', 2, true, 'q')], b: [row('替代', 2, true, 'q')] });
+  const inventory = emptyQuestInventory();
+  inventory.byMode.regular.a = { total: 3, fir: 1 };
+  inventory.byMode.regular.b = { total: 3, fir: 0 };
+  const opts = projection(table, tasks, inventory, { questId: 'q' });
+  assert.ok(questInventoryFor(opts).items.every(line => !line.ready));
+  inventory.byMode.regular.c = { total: 1, fir: 1 };
+  const open = questInventoryFor(opts).items;
+  assert.deepEqual(open.map(line => [line.itemId, line.objectiveId, line.questCount, line.ready]), [
+    ['a', 'pick-two', 2, true], ['b', 'pick-two', 2, true],
+  ]);
+  const submitted = questInventoryFor({ ...opts, completedObjectives: ['pick-two'] }).items;
+  assert.deepEqual(submitted.map(line => line.key), open.map(line => line.key));
+  assert.ok(submitted.every(line => line.submitted && !line.ready && line.totalRequired === 0));
+});
+
+test('缺少目标 ID 的旧库存需求仍可计算就绪状态', () => {
+  const inventory = emptyQuestInventory();
+  inventory.byMode.regular.a = { total: 2, fir: 0 };
+  const opts = projection(makeDump({ a: [row('旧任务', 2)] }), [makeTask('q', '旧任务', 'a', 2)], inventory, { questId: 'q' });
+  const [line] = questInventoryFor(opts).items;
+  assert.equal(line.objectiveId, null);
+  assert.equal(line.ready, true);
+  assert.equal(line.firOnly, false);
+  const [done] = questInventoryFor({ ...opts, doneIds: ['q'] }).items;
+  assert.equal(done.key, line.key);
+  assert.ok(done.submitted && !done.ready);
+});
+
+test('旧目标缺 ID 时仍保留数量并计入同物品其余目标的已提交情况', () => {
+  const tasks = [{ id: 'q', name: '旧任务', objectives: [
+    { type: 'giveItem', itemIds: ['a'], count: 3 },
+    { id: 'known', type: 'giveItem', itemIds: ['a'], count: 2 },
+  ] }];
+  const table = makeDump({ a: [row('旧任务', 5, false, 'q')] });
+  const opts = projection(table, tasks, undefined, { questId: 'q', completedObjectives: ['known'] });
+  assert.deepEqual(questInventoryFor(opts).items.map(line => [line.objectiveId, line.questCount, line.submitted]), [
+    ['known', 2, true], [null, 3, false],
+  ]);
+  assert.equal(taskNeedSummaryFor(opts).totalRequired, 3);
 });

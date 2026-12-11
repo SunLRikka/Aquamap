@@ -409,30 +409,61 @@ function doneSet(doneIds) {
   return doneIds instanceof Set ? doneIds : new Set(Array.isArray(doneIds) ? doneIds : []);
 }
 
-/** 收集与提交通常是同一物品需求，只认已提交的目标，且仅在数量能明确归属时扣除。 */
-function submittedCount(task, itemId, rowCount, completed) {
-  const objectives = matchingObjectives(task || {}, itemId).filter(o => ['giveItem', 'giveQuestItem'].includes(o.type)
-    && validCount(o.count) && o.count > 0 && o.optional !== true
-    && (!Array.isArray(o.itemIds) || o.itemIds.length <= 1));
-  if (!objectives.length) return 0;
-  const total = objectives.reduce((sum, o) => sum + o.count, 0);
-  if (total !== rowCount) return 0;
-  return objectives.reduce((sum, o) => sum + (completed.has(o.id) ? o.count : 0), 0);
+function handInObjectives(task, itemId) {
+  return matchingObjectives(task || {}, itemId).filter(objective => ['giveItem', 'giveQuestItem'].includes(objective.type)
+    && validCount(objective.count) && objective.count > 0 && objective.optional !== true);
 }
 
-/** 对同一任务/物品仅有明确的一行需求时才应用子目标完成数。
- * 同名任务的歧义行，仅在每个候选都能证明相同数量已交时扣除。 */
+const objectiveFir = objective => objective.foundInRaid === true || objective.fir === true
+  || /战局中|战局内|found\s+in\s+raid|\bFIR\b/i.test(String(objective.text || ''));
+
+// A find/give pair is one need. Split an aggregate row only when the hand-in objectives account for it.
+// With multiple source rows, signatures that have the same count and FIR are interchangeable.
+function attributeHandIns(task, itemId, entries) {
+  const objectives = handInObjectives(task, itemId);
+  if (!entries.length || !objectives.length) return new Map();
+  if (entries.length === 1) {
+    const [entry] = entries;
+    if (objectives.reduce((sum, objective) => sum + objective.count, 0) === entry.display.count
+        && (entry.display.fir || !objectives.some(objectiveFir))) return new Map([[entry, objectives]]);
+    return new Map();
+  }
+  if (entries.length !== objectives.length) return new Map();
+  const attributed = new Map();
+  const unassigned = new Set(entries);
+  const order = objectives.slice().sort((a, b) => Number(objectiveFir(b)) - Number(objectiveFir(a)));
+  for (const objective of order) {
+    const compatible = [...unassigned].filter(({ display }) => display.count === objective.count
+      && (!objectiveFir(objective) || display.fir));
+    if (!compatible.length || compatible.some(entry => entry.display.fir !== compatible[0].display.fir)) return new Map();
+    const [entry] = compatible;
+    attributed.set(entry, [objective]);
+    unassigned.delete(entry);
+  }
+  return attributed;
+}
+
+/** Ambiguous legacy rows receive credit only if every candidate proves it. */
 function subtractCompletedObjectives(resolved, itemId, index, completedObjectives, done = new Set()) {
   const completed = doneSet(completedObjectives);
   if (!completed.size) return resolved;
-  const { byId } = index;
-  const rowCounts = new Map();
-  for (const { candidates } of resolved) for (const id of candidates) rowCounts.set(id, (rowCounts.get(id) || 0) + 1);
+  const entriesByTask = new Map();
+  for (const entry of resolved) for (const id of entry.candidates) {
+    if (!entriesByTask.has(id)) entriesByTask.set(id, []);
+    entriesByTask.get(id).push(entry);
+  }
+  const attribution = new Map();
+  for (const [id, entries] of entriesByTask) {
+    const task = index.byId.get(id);
+    if (!done.has(id) && task?.objectives?.some(objective => completed.has(objective?.id))) {
+      attribution.set(id, attributeHandIns(task, itemId, entries));
+    }
+  }
   return resolved.map(entry => {
     const { candidates, display } = entry;
     if (!candidates.length) return entry;
-    const credit = Math.min(...candidates.map(id => done.has(id) ? display.count : rowCounts.get(id) === 1
-      ? submittedCount(byId.get(id), itemId, display.count, completed) : 0));
+    const credit = Math.min(...candidates.map(id => done.has(id) ? display.count :
+      (attribution.get(id)?.get(entry) || []).reduce((count, objective) => validId(objective.id) && completed.has(objective.id) ? count + objective.count : count, 0)));
     return credit ? { ...entry, display: { ...display, count: display.count - credit } } : entry;
   });
 }
@@ -489,21 +520,50 @@ function questInventoryFor({ dump, tasks, mode, questId, doneIds, completedObjec
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
   const index = taskIndex(tasks);
   const done = doneSet(doneIds);
+  const completed = doneSet(completedObjectives);
+  const task = index.byId.get(questId);
   const items = [];
   for (const itemId of Object.keys(table)) {
     const resolved = resolvedRows(table, itemId, index);
-    const matching = subtractCompletedObjectives(resolved, itemId, index, completedObjectives)
-      .filter(({ candidates }) => candidates.includes(questId));
-    const assigned = matching.filter(({ display }) => display.questId === questId)
-      .reduce((total, { display }) => total + display.count, 0);
-    // An incomplete set proves a possible item requirement, but not the ownership of every row.
-    const possible = matching.filter(({ display }) => !display.questId)
-      .reduce((count, { display }) => Math.max(count, display.count), 0);
-    const questCount = assigned || possible;
-    if (questCount === 0) continue;
-    const { rows, ...summary } = summarizeResolved(resolved, itemId, done, slice, index, completedObjectives);
+    const matching = resolved.filter(({ candidates }) => candidates.includes(questId));
+    if (!matching.length) continue;
+    const { rows, ...summary } = summarizeResolved(resolved, itemId, done, slice, index, completed);
     const name = (typeof itemNameById === 'function' && itemNameById(itemId)) || itemId;
-    items.push({ itemId, name, questCount, ...summary });
+    const add = (questCount, firOnly, objective = null) => {
+      const objectiveId = objective?.id ?? null;
+      const submitted = done.has(questId) || (objectiveId !== null && completed.has(objectiveId));
+      const alternatives = Array.isArray(objective?.itemIds) ? objective.itemIds : [];
+      const itemIds = new Set([itemId, ...alternatives.filter(validId)]);
+      const available = [...itemIds].reduce((count, id) => {
+        const stock = stockAt(slice, id);
+        return count + (firOnly ? stock.fir : stock.total);
+      }, 0);
+      items.push({
+        itemId, name, questCount, ...summary,
+        key: JSON.stringify([questId, itemId, objectiveId, objectiveId === null ? firOnly : null]),
+        objectiveId, submitted, ready: !submitted && available >= questCount, firOnly,
+      });
+    };
+    const assigned = matching.filter(({ display }) => display.questId === questId);
+    // Only the largest legacy candidate proves a need when source rows cannot be assigned to a task.
+    const possible = matching.reduce((best, entry) => !best || entry.display.count > best.display.count
+      || (entry.display.count === best.display.count && entry.display.fir) ? entry : best, null);
+    const cardEntries = assigned.length ? assigned : [possible];
+    const attributed = attributeHandIns(task, itemId, cardEntries);
+    const unmatched = new Map();
+    for (const entry of cardEntries) {
+      const objectives = attributed.get(entry);
+      const { count, fir } = entry.display;
+      if (!objectives?.length) {
+        unmatched.set(fir, (unmatched.get(fir) || 0) + count);
+        continue;
+      }
+      for (const objective of objectives) {
+        if (validId(objective.id)) add(objective.count, fir, objective);
+        else unmatched.set(fir, (unmatched.get(fir) || 0) + objective.count);
+      }
+    }
+    for (const [fir, count] of unmatched) add(count, fir);
   }
   return { mode, questId, items };
 }

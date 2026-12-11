@@ -1,84 +1,193 @@
 'use strict';
-// Real screenshot regression, requires locally installed Pillow and the existing
-// offline ONNX or PaddleOCR helper. No fixture images or generated data are committed.
-const { spawn, spawnSync } = require('node:child_process');
+// Offline regression. Pillow and the installed ONNX helper read screenshots in place.
+const { spawn, spawnSync, execFileSync } = require('node:child_process');
+const { createInterface } = require('node:readline');
+const Module = require('node:module');
+const assert = require('node:assert/strict');
+const { buildEconIndex } = require('../src/econ-index');
+const current = require('../src/stash-shot');
+const { iconScore, loadStashItemIcon } = require('../src/stash-shot-icons');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createInterface } = require('node:readline');
-const { buildEconIndex } = require('../src/econ-index');
-const { recognizeStashImage, mergeStashResults } = require('../src/stash-shot');
-const { detectStashSlots, detectFoundInRaid } = require('../src/stash-shot-roi');
 const { byText } = buildEconIndex(require('../data/economy-dump.json'));
-const taskItems = { ...require('../data/requirements-dump.json').modes.pve };
+const modes = require('../data/requirements-dump.json').modes;
+const taskItems = { ...modes.pve };
+const allTaskItems = Object.assign({}, ...Object.values(modes));
 const { buildHideoutIndex } = require('../src/ocr-needs');
-const hideout = require('../data/market-dump.json').hideout;
-for (const itemId of buildHideoutIndex(hideout.modules).keys()) if (!Object.hasOwn(taskItems, itemId)) taskItems[itemId] = [];
-const [exe, ...files] = process.argv.slice(2);
-if (!exe || !files.length) throw new Error('Usage: node tools/stash-shot-regression.js <ocr-helper.exe> <screenshot> ...');
-const helper = spawn(exe, [], { windowsHide: true, env: { ...process.env, PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True' } });
-const lines = createInterface({ input: helper.stdout });
-let handle, ready = false, failure;
-const initialize = new Promise((resolve, reject) => {
-  const err = createInterface({ input: helper.stderr });
-  err.on('line', line => {
-    if (line.trim() === 'ready') { ready = true; resolve(); }
-    if (line.includes('MODEL_LOAD_FAIL')) reject(new Error(line));
-  });
-  helper.on('error', reject);
-  helper.on('exit', code => { failure = new Error('OCR exited ' + code); if (!ready) reject(failure); if (handle) handle(failure); });
-});
-let output = [];
-lines.on('line', line => {
-  if (line === '__OCR_END__') { const text = output.join('\n'); output = []; const done = handle; handle = null; if (done) done(null, text); }
-  else output.push(line);
-});
-function ocr(file, box) {
-  if (failure) throw failure;
-  return new Promise((resolve, reject) => {
-    handle = (err, text) => err ? reject(err) : text.startsWith('OCR_ERROR') ? reject(new Error(text)) : resolve(text);
-    helper.stdin.write(`f "${file}" ${box.x} ${box.y} ${box.w} ${box.h}\n`);
-  });
+for (const itemId of buildHideoutIndex(require('../data/market-dump.json').hideout.modules).keys()) {
+  if (!Object.hasOwn(taskItems, itemId)) taskItems[itemId] = [];
+  if (!Object.hasOwn(allTaskItems, itemId)) allTaskItems[itemId] = [];
 }
-async function run() {
-  await initialize;
-  const artifacts = path.join(__dirname, '..', 'test-artifacts');
-  fs.mkdirSync(artifacts, { recursive: true });
-  const scratch = fs.mkdtempSync(path.join(artifacts, 'stash-regression-'));
+
+function readImplementation(revision) {
+  if (!/^[a-f0-9]{7,40}$/i.test(revision)) throw new Error('Baseline must be a Git commit hash');
+  // Resolve the stash modules from the same revision to compare geometry as well as recognition.
+  const loaded = new Map();
+  function load(filename) {
+    if (loaded.has(filename)) return loaded.get(filename).exports;
+    const module = new Module(require.resolve(`../src/${filename}`));
+    module.paths = require.main.paths;
+    const source = execFileSync('git', ['show', `${revision}:src/${filename}`], { cwd: __dirname, encoding: 'utf8' });
+    const requireLocal = Module.createRequire(module.id);
+    module.require = name => /^\.\/stash-shot(?:-[a-z]+)?(?:\.js)?$/.test(name)
+      ? load(name.slice(2).replace(/(?:\.js)?$/, '.js')) : requireLocal(name);
+    loaded.set(filename, module);
+    module._compile(source, module.id);
+    return module.exports;
+  }
+  return load('stash-shot.js');
+}
+
+function startHelper(exe) {
+  const child = spawn(exe, [], { windowsHide: true });
+  const closed = new Promise(resolve => child.once('close', resolve));
+  let waiter, failure, ready = false, lines = [];
+  const fail = error => {
+    failure = error;
+    waiter?.(error);
+  };
+  child.on('error', fail);
+  child.stdin.on('error', fail);
+  child.on('exit', code => fail(new Error(`OCR exited (${code})`)));
+  createInterface({ input: child.stderr }).on('line', line => {
+    if (line.trim() === 'ready' && !ready) {
+      ready = true;
+      waiter?.(null);
+    }
+    if (line.includes('MODEL_LOAD_FAIL')) fail(new Error('OCR model could not load'));
+  });
+  createInterface({ input: child.stdout }).on('line', line => {
+    if (line !== '__OCR_END__') { lines.push(line); return; }
+    const text = lines.join('\n');
+    lines = [];
+    try {
+      if (text.startsWith('OCR_ERROR')) throw new Error('OCR rejected screenshot crop');
+      const response = JSON.parse(text);
+      waiter?.(null, response);
+    } catch (error) { fail(error); }
+  });
+  function waitForReply(send) {
+    if (failure) throw failure;
+    assert.equal(waiter, undefined);
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        fail(new Error('OCR request timed out'));
+        child.kill();
+      }, 30_000);
+      waiter = (error, value) => {
+        clearTimeout(timeout);
+        waiter = undefined;
+        if (error) reject(error); else resolve(value);
+      };
+      send?.();
+    });
+  }
+  return {
+    ready: waitForReply(),
+    read(file, { x, y, w, h }) {
+      return waitForReply(() => child.stdin.write(JSON.stringify({ file, box: [x, y, w, h] }) + '\n'));
+    },
+    async close() { child.stdin.end('quit\n'); await closed; },
+  };
+}
+
+function decode(file) {
+  const program = 'from PIL import Image;import sys,struct;im=Image.open(sys.argv[1]).convert("RGBA");sys.stdout.buffer.write(struct.pack("<II",*im.size)+im.tobytes("raw","BGRA"))';
+  const decoded = spawnSync('python', ['-c', program, file], { maxBuffer: 150 * 1024 * 1024, windowsHide: true });
+  if (decoded.status !== 0 || decoded.stdout?.length < 8) throw new Error('Pillow could not read screenshot');
+  return { width: decoded.stdout.readUInt32LE(), height: decoded.stdout.readUInt32LE(4), pixels: decoded.stdout.subarray(8) };
+}
+
+// Regenerate only from bundled public art. Pillow is a development tool;
+// the app reads the compact BGRA templates through the normal ASAR loader.
+function generateIconIndex() {
+  const items = new Map();
+  for (const candidates of byText.values()) {
+    const footprints = Object.groupBy(candidates, item => [item.w, item.h].sort((a, b) => a - b).join('x'));
+    for (const entries of Object.values(footprints)) {
+      const group = [...new Map(entries.map(item => [item.id, item])).values()];
+      if (group.length < 2 || group.length > 12 || !group.some(item => current.isRelevant(item, allTaskItems))) continue;
+      for (const item of group) items.set(item.id, item);
+    }
+  }
+  const lists = [...items].sort(([a], [b]) => a.localeCompare(b)).map(([id, item]) => [id,
+    [...new Set([item.grid, `${id}_grid.webp`, `${id}-grid.webp`, item.icon])]
+      .filter(name => typeof name === 'string' && /^[\w-]+\.webp$/i.test(name))]);
+  const program = `
+import base64, json, pathlib, sys, zlib
+from PIL import Image
+root = pathlib.Path(sys.argv[1])
+index = {}
+for item_id, candidates in json.load(sys.stdin):
+    for name in candidates:
+        try:
+            with Image.open(root / name) as asset:
+                image = asset.convert("RGBA")
+        except OSError:
+            continue
+        image.thumbnail((48, 48), Image.Resampling.LANCZOS)
+        data = base64.b64encode(zlib.compress(image.tobytes("raw", "BGRA"), 9)).decode("ascii")
+        index[item_id] = [*image.size, data]
+        break
+print(json.dumps(index, indent=None, separators=(",", ":")))
+`;
+  const assets = path.join(__dirname, '..', 'data', 'item-icons');
+  const generated = spawnSync('python', ['-c', program, assets], {
+    input: JSON.stringify(lists), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+  });
+  if (generated.status !== 0) throw new Error((generated.stderr || 'Could not generate icon index').trim());
+  const index = JSON.parse(generated.stdout);
+  const rows = Object.entries(index).map(([id, value]) => `  ${JSON.stringify(id)}: ${JSON.stringify(value)}`);
+  const content = `{\n${rows.join(',\n')}\n}\n`;
+  fs.writeFileSync(path.join(__dirname, '..', 'src', 'stash-shot-icon-index.json'), content);
+  console.log('ICON_INDEX', rows.length, Buffer.byteLength(content));
+}
+
+function totals(result) {
+  return [result.matched.length, result.matched.reduce((n, row) => n + row.count, 0),
+    result.matched.reduce((n, row) => n + row.foundInRaidCount, 0), result.unresolved.length];
+}
+
+async function main() {
+  const [exe, ...args] = process.argv.slice(2);
+  if (exe === '--write-icon-index') { generateIconIndex(); return; }
+  const files = args.filter(arg => !arg.startsWith('--'));
+  if (!exe || !files.length) throw new Error('Usage: node tools/stash-shot-regression.js <AquamapOcr.exe> <screenshots...> [--baseline=commit] [--expect=types,count,fir,review] [--details] [--positioned]');
+  const baseline = args.find(arg => arg.startsWith('--baseline='))?.slice(11);
+  const expect = args.find(arg => arg.startsWith('--expect='))?.slice(9);
+  if (expect && !/^\d+,\d+,\d+,\d+$/.test(expect)) throw new Error('Expected four comma-separated counts');
+  const implementations = baseline ? [[baseline, readImplementation(baseline)], ['current', current]] : [['current', current]];
+  const helper = startHelper(exe);
   try {
-    const results = [];
-    for (const [index, original] of files.entries()) {
-      const file = path.join(scratch, `shot-${index}${path.extname(original)}`);
-      fs.copyFileSync(original, file);
-      try {
-        results.push(await analyze(file, original));
-      } finally { fs.unlinkSync(file); }
+    await helper.ready;
+    for (const [name, { recognizeStashImage, mergeStashResults }] of implementations) {
+      const results = [];
+      for (const [index, file] of files.entries()) {
+        const image = decode(file);
+        const start = performance.now();
+        let calls = 0;
+        const result = await recognizeStashImage({ ...image, byText, taskItems, ocrBox: async crop => {
+          calls++;
+          const reply = await helper.read(file, crop);
+          if (process.env.STASH_OCR_TRACE) console.log('CROP', name, index + 1, crop, reply.text);
+          return args.includes('--positioned') ? reply.lines : reply.text;
+        } });
+        results.push(result);
+        console.log('SHOT', name, index + 1, JSON.stringify({ counts: totals(result), calls, ms: Math.round(performance.now() - start) }));
+        if (args.includes('--details')) {
+          for (const row of result.occurrences || []) console.log('SLOT', name, index + 1, row.name, row.box, row.foundInRaid);
+          for (const row of result.unresolved) {
+            console.log('REVIEW', name, index + 1, row.text, row.reason, row.box);
+            if (!row.box) continue;
+            const candidates = require('../src/stash-shot').itemsForLabel(byText, row.text);
+            if (candidates.length) console.log('SCORES', candidates.map(item => [item.name, iconScore(image, row.box, loadStashItemIcon(item))]));
+          }
+        }
+      }
+      const merged = mergeStashResults(results);
+      console.log('MERGED', name, JSON.stringify(totals(merged)));
+      if (name === 'current' && expect) assert.deepEqual(totals(merged), expect.split(',').map(Number));
     }
-    const merged = mergeStashResults(results);
-    for (const row of merged.matched) console.log('MERGED', row.itemId, row.name, row.count, 'FIR', row.foundInRaidCount);
-    for (const row of merged.unresolved) console.log('MERGED_REVIEW', row.text, row.reason);
-    console.log(`MERGED_SUMMARY ${merged.matched.length} items, ${merged.matched.reduce((n, row) => n + row.count, 0)} count, ${merged.matched.reduce((n, row) => n + row.foundInRaidCount, 0)} FIR, ${merged.unresolved.length} review`);
-    const { scrollShift } = require('../src/stash-shot-scroll');
-    for (let i = 1; i < results.length; i++) console.log('SHIFT', i - 1, i, scrollShift(results[i - 1].scroll, results[i].scroll));
-  } finally { fs.rmdirSync(scratch); }
+  } finally { await helper.close(); }
 }
-async function analyze(file, original) {
-    const decoded = spawnSync('python', ['-c', 'from PIL import Image;import sys,struct;im=Image.open(sys.argv[1]).convert("RGBA");sys.stdout.buffer.write(struct.pack("<II",*im.size)+im.tobytes("raw","BGRA"))', file], { maxBuffer: 150 * 1024 * 1024, windowsHide: true });
-    if (decoded.status !== 0) throw new Error(String(decoded.stderr));
-    const width = decoded.stdout.readUInt32LE(), height = decoded.stdout.readUInt32LE(4), pixels = decoded.stdout.subarray(8);
-    let calls = 0;
-    const start = Date.now();
-    const result = await recognizeStashImage({ width, height, pixels, byText, taskItems, ocrBox: async box => { calls++; const text = await ocr(file, box); if (process.env.STASH_OCR_TRACE) console.log('CROP', box.x, box.y, box.w, box.h, text.trim()); return text; } });
-    console.log(original, `(${calls} crops, ${Date.now() - start}ms)`);
-    for (const region of result.regions) {
-      console.log('ROI', region.kind, region.x, region.y, region.w, region.h, `${region.cols}x${region.rows}`);
-      const image = { width, height, pixels };
-      const slots = detectStashSlots(image, region);
-      for (const slot of slots) console.log('BADGE', slot.x, slot.y, slot.cols, slot.rows, detectFoundInRaid(image, slot, region.cell) ? 'FIR' : 'NO_FIR');
-    }
-    for (const row of result.matched) console.log('MATCH', row.itemId, row.name, row.count, 'FIR', row.foundInRaidCount, [...new Set(row.labels)].join('/'));
-    for (const occurrence of result.occurrences || []) console.log('SLOT', occurrence.box.x, occurrence.box.y, occurrence.box.cols, occurrence.box.rows, occurrence.name, occurrence.count, occurrence.foundInRaid ? 'FIR' : 'NO_FIR');
-    for (const row of result.unresolved) console.log('REVIEW', row.text, row.reason);
-    console.log(`SUMMARY ${result.matched.length} items, ${result.matched.reduce((n,r)=>n+r.count,0)} count, ${result.matched.reduce((n,r)=>n+r.foundInRaidCount,0)} FIR, ${result.unresolved.length} review`);
-    return result;
-}
-run().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { helper.stdin.end('quit\n'); });
+main().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -10,6 +10,7 @@ const { recognizeStashText, recognizeStashImage, mergeStashResults } = require('
 const { detectStashRegions, detectStashSlots, detectFoundInRaid } = require('../src/stash-shot-roi');
 const { createQuestInventoryStore, taskNeedSummaryFor } = require('../src/quest-inventory');
 const { requiresFirOnly } = require('../src/stash-shot-needs');
+const { loadStashItemIcon } = require('../src/stash-shot-icons');
 const { filterHideoutNeeds, hideoutNeedsFor } = require('../src/ocr-needs');
 const { recipeMode } = require('../src/game-mode');
 const repo = path.join(__dirname, '..');
@@ -105,7 +106,7 @@ function fixture(t) {
     runOcrFile: async (file, box) => { calls.push({ file, box }); return mockOCR(image, box, file === 'other.png' ? { '0,0': '气体分析仪', '2,0': '电源线×4' } : sampleLabels); }, recognizeStashImage, mergeStashResults,
     questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
     inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
-    taskNeedSummaryFor, requiresFirOnly, filterHideoutNeeds, hideoutNeedsFor,
+    taskNeedSummaryFor, requiresFirOnly, filterHideoutNeeds, hideoutNeedsFor, loadStashItemIcon,
   });
   vm.runInContext(main.slice(main.indexOf('function inventoryRequest('), main.indexOf('function readQuestInventory(')), context);
   vm.runInContext(main.slice(main.indexOf('let stashPreview = null;'), main.indexOf('function reconcileQuestInventoryProgress(')), context);
@@ -542,4 +543,50 @@ test('对齐相邻截图的完整威士忌格只清理同一物品和位置的�
   assert.deepEqual(merged.matched.map(row => [row.itemId, row.count, row.foundInRaidCount]), [['whisky', 1, 1]]);
   assert.deepEqual(new Set(merged.unresolved), new Set([other, ambiguous]));
   assert.equal(mergeStashResults([second]).unresolved.length, 3);
+});
+
+test('仓库物品图案的错位蓝灰像素不切断两格物品，相邻真分隔线仍有效', () => {
+  const image = gridImage();
+  const { x, y, cell, cols, rows, width, pixels } = image;
+  const itemLeft = x + 2 * cell;
+  const rowLine = y + cell;
+  for (let i = 7; i < cell - 7; i++) {
+    const yy = rowLine - 3 + i % 7;
+    const start = (yy * width + itemLeft + i) * 4;
+    pixels.set([84, 81, 73, 255], start);
+  }
+  const region = { kind: 'stash', x, y, cell, cols, rows, viewTop: y, viewBottom: y + rows * cell };
+  const slots = detectStashSlots(image, region);
+  assert.deepEqual(slots.filter(s => s.x === itemLeft).map(({ y, cols, rows }) => [y, cols, rows]), [[y, 1, 2]]);
+  assert.equal(slots.filter(s => s.x === x + cell).length, 2);
+});
+
+test('图标索引区分同名同格候选，缺少判别证据时仍需人工核对', async () => {
+  const { matchStashItemIcon } = require('../src/stash-shot-icons');
+  const candidates = [{ id: '5913877a86f774432f15d444' }, { id: '62987e26a77ec735f90a2995' }];
+  const source = loadStashItemIcon(candidates[0]);
+  assert.equal(source.pixels.length, source.width * source.height * 4);
+  assert.equal(loadStashItemIcon({ id: 'missing' }), null);
+  const slot = { x: 0, y: 0, w: source.width, h: source.height };
+  assert.equal(await matchStashItemIcon(source, slot, candidates), candidates[0]);
+  assert.equal(await matchStashItemIcon(source, slot, candidates, () => source), null);
+  assert.equal(await matchStashItemIcon(source, slot, candidates, ({ id }) => id === candidates[0].id ? source : null), null);
+  const gunpowder = loadStashItemIcon({ id: '590c5a7286f7747884343aea' });
+  assert.equal(gunpowder.height / gunpowder.width, 2);
+});
+
+test('任务专用 questItem 不进入仓库数量或同名候选', async () => {
+  const marked = { id: 'quest-flag', name: '任务专用甲', questItem: true, w: 1, h: 1 };
+  const typed = { id: 'quest-type', name: '任务专用乙', types: ['questItem'], w: 1, h: 1 };
+  const normal = { id: 'normal', name: '普通物品', w: 1, h: 1 };
+  const taskItems = Object.fromEntries([marked, typed, normal].map(item => [item.id, []]));
+  const index = new Map([[marked.name, [marked]], [typed.name, [typed]], [normal.name, [normal]], ['同名', [normal, marked]]]);
+  const text = recognizeStashText([marked.name, typed.name, normal.name, '同名'].join('\n'), index, taskItems);
+  assert.deepEqual(text.matched.map(row => [row.itemId, row.count]), [[normal.id, 2]]);
+  assert.deepEqual(text.unresolved, []);
+  const image = gridImage();
+  const labels = { '0,0': marked.name, '1,0': typed.name, '3,0': normal.name, '0,1': '同名' };
+  const result = await recognizeStashImage({ ...image, byText: index, taskItems, ocrBox: box => mockOCR(image, box, labels) });
+  assert.deepEqual(result.matched.map(row => [row.itemId, row.count]), [[normal.id, 2]]);
+  assert.deepEqual(result.unresolved, []);
 });

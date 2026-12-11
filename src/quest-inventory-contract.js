@@ -22,8 +22,14 @@
  * It returns {backupDir: string | null}; failure must stop dependent writes.
  * read() returns normalized v2 in memory without rewriting v1; the next successful
  * mutation persists v2 atomically. Missing file means empty stock, malformed file throws.
- * questInventoryFor({dump,tasks,mode,questId,doneIds,inventory,itemNameById}) is the
- * per-quest projection. taskNeedSummaryFor({dump,tasks,mode,itemId,doneIds,inventory})
+ * questInventoryFor({dump,tasks,mode,questId,doneIds,completedObjectives,inventory,itemNameById}) is the
+ * per-quest projection. items[] retains the item-level stock and global shortage
+ * fields. key is an opaque stable row ID and itemId may repeat. questCount is the
+ * original count on that row. objectiveId is a hand-in target or null for legacy
+ * data. submitted covers completed objectives and whole tasks. ready means the
+ * row is still open and recorded stock covers questCount using the firOnly basis.
+ * For an alternative-item target, readiness may use any accepted item in its pool.
+ * taskNeedSummaryFor({dump,tasks,mode,itemId,doneIds,inventory})
  * provides all unfinished task needs. PVPS reuses regular requirements but keeps
  * its independently stored inventory. remainingTaskNeedsFor allocates FIR first.
  */
