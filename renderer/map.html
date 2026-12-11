@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="map.css" />
   <link rel="stylesheet" href="common/stash-shot-ui.css" />
   <link rel="stylesheet" href="common/ocr-scan-jobs.css" />
+  <link rel="stylesheet" href="common/quest-requirements.css" />
 </head>
 <body>
   <!-- 启动兜底（用户 2026-11-25 报「打开就黑」）：主进程首次扫日志目录可能同步卡几十秒，
@@ -316,10 +317,25 @@
         <label class="row"><input type="checkbox" id="set-backpack-close-tab" /> 按 Tab 关闭估值 HUD</label>
         <label class="row"><input type="checkbox" id="set-backpack-grid" /> 在背包格子上显示低价与保护标记</label>
         <label class="row"><input type="checkbox" id="set-backpack-hud" /> 显示右下角估值 HUD</label>
-        <label class="row"><input type="checkbox" id="set-backpack-equipment" /> 估值包含主武器、枪套与刀鞘</label>
+        <fieldset class="backpack-slot-settings">
+          <legend>勾选不检查的装备槽</legend>
+          <label><input type="checkbox" id="set-backpack-exclude-earpiece" /> 耳机</label>
+          <label><input type="checkbox" id="set-backpack-exclude-headwear" /> 头部装备</label>
+          <label><input type="checkbox" id="set-backpack-exclude-face-cover" /> 面罩</label>
+          <label><input type="checkbox" id="set-backpack-exclude-armband" /> 臂带</label>
+          <label><input type="checkbox" id="set-backpack-exclude-armor" /> 身体护甲</label>
+          <label><input type="checkbox" id="set-backpack-exclude-eyewear" /> 眼部装备</label>
+          <label><input type="checkbox" id="set-backpack-exclude-dogtag" /> 狗牌</label>
+          <label><input type="checkbox" id="set-backpack-exclude-primary" /> 主武器（吊索）</label>
+          <label><input type="checkbox" id="set-backpack-exclude-secondary" /> 主武器（背部）</label>
+          <label><input type="checkbox" id="set-backpack-exclude-holster" /> 枪套</label>
+          <label><input type="checkbox" id="set-backpack-exclude-scabbard" /> 刀鞘</label>
+        </fieldset>
+        <label class="row"><input type="checkbox" id="set-backpack-protect-fir" /> 保护尚有任务或藏身处缺口的带√物品</label>
+        <label class="row"><input type="checkbox" id="set-backpack-protect-non-fir" /> 同时保护接受不带√物品的缺口</label>
         <label class="row">估值 HUD 缩放 <input type="range" id="set-backpack-scale" min="0.75" max="1.5" step="0.05" /></label>
         <div class="hint">HUD 显示列</div>
-        <label class="row"><input type="checkbox" id="set-backpack-unit" /> 单格估值</label>
+        <label class="row"><input type="checkbox" id="set-backpack-unit" /> 物品单价</label>
         <label class="row"><input type="checkbox" id="set-backpack-total" /> 物品总价</label>
         <label class="row"><input type="checkbox" id="set-backpack-source" /> 价格来源</label>
         <label class="row"><input type="checkbox" id="set-backpack-needs" /> 任务与藏身处需求</label>

@@ -1,6 +1,6 @@
 import './player-state.js';
 
-const { TRADER_IDS, missingUnlocks } = globalThis.AquaPlayerState;
+const { TRADER_IDS, missingUnlocks, hasKnownTaskUnlock } = globalThis.AquaPlayerState;
 
 export function unlockContext(context, modules = []) {
   const hideoutLevels = { ...context?.hideoutLevels };
@@ -17,12 +17,18 @@ export function traderIdFor(value) {
 
 export function offerMissingUnlocks(kind, row, context) {
   if (!context) return [{ type: 'progress-unknown' }];
-  if (kind === 'craft') return missingUnlocks(row, context);
+  if (kind === 'craft') {
+    const missing = missingUnlocks(row, context);
+    if (!row.stationId || !Number.isInteger(row.level) || row.level < 1 || !hasKnownTaskUnlock(row)) {
+      missing.unshift({ type: 'offer-unknown' });
+    }
+    return missing;
+  }
   const traderId = traderIdFor(kind === 'barter' ? row.traderId || row.trader : row.t);
   const level = row.level;
   const validLevel = Number.isInteger(level) && level >= 1 && level <= 4;
   const missing = missingUnlocks({ traderId, level: validLevel ? level : undefined, taskUnlock: row.taskUnlock }, context);
-  if (!traderId || !validLevel || (kind === 'cash' && !Object.hasOwn(row, 'taskUnlock'))) {
+  if (!traderId || !validLevel || !hasKnownTaskUnlock(row)) {
     missing.unshift({ type: 'offer-unknown' });
   }
   return missing;

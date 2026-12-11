@@ -42,7 +42,7 @@ test('商人显示名按开关在用户俗称和原名之间切换', async () =>
   assert.strictEqual(m.traderDisplayName({ slug: 'therapist', name: '医生' }), '大妈');
   assert.strictEqual(m.traderDisplayName({ slug: 'therapist', name: '医生' }, false), 'Therapist');
   assert.strictEqual(m.traderDisplayName({ slug: 'fence', name: '商人' }, false), 'Fence');
-  assert.strictEqual(m.traderDisplayName({ slug: 'taran', name: '塔兰' }, false), '塔兰');
+  assert.strictEqual(m.traderDisplayName({ slug: 'taran', name: '塔兰' }, false), 'Taran');
   assert.strictEqual(m.traderDisplayName(null), '');
 });
 

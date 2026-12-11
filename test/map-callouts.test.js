@@ -74,3 +74,43 @@ test('房主自动分享本地报点，只写当前房间，切换连接后立�
     delay: async () => { room.calloutScope = 'room2'; } });
   assert.deepEqual(messages, [[scope, { op: 'set', callout: { id: 'new' } }]]);
 });
+
+test('街区同名地标的限定词、Wiki ID 与本地标识不随排序或交叉数据改变', async () => {
+  const { mapLandmarkKey } = await common;
+  const upstream = require('../data/maps-dump.json').maps.find(map => map.detail.id === STREETS).detail.labels;
+  const extract = rows => Object.fromEntries(names.landmarkLabels(STREETS, rows)
+    .filter(row => row.wikiMarkerId)
+    .map(row => [row.wikiMarkerId, [row.displayName, mapLandmarkKey(row)]]));
+  const registered = extract(upstream);
+  assert.equal(Object.keys(registered).length, 21);
+  assert.deepEqual(extract(upstream.slice().reverse()), registered);
+  assert.equal(new Set(Object.values(registered).map(([, key]) => key)).size, 21);
+  const repeatGroups = names.landmarkLabels(STREETS, upstream).filter(row => ['药店', '超市', '银行'].includes(row.wikiTitle));
+  assert.equal(repeatGroups.length, 9);
+  assert.equal(new Set(repeatGroups.map(row => row.displayName)).size, 9);
+  assert.ok(names.landmarkLabels(STREETS, upstream).filter(row => row.wikiOnly).every(row => row.wikiFloorLayer === '__base__'));
+  assert.equal(names.traderName('mr-kerman', '克尔曼'), '克尔曼');
+  assert.equal(names.traderName('mr-kerman', '克尔曼', false), 'Mr. Kerman');
+  assert.equal(names.traderName('radio-station', '无线电台', false), 'Radio Station');
+});
+
+test('报点拒绝非当前楼层区域，整图楼层与无楼层老报点兼容', async () => {
+  const { mapCalloutPoint } = await import('../renderer/common/map-view.js');
+  const { calloutFloor } = await common;
+  const detail = { id: STREETS, bounds: [[-40, -30], [40, 30]] };
+  const ground = 'Ground_Level';
+  const upper = 'Second_Floor';
+  const basement = 'Underground_Level';
+  const layers = [
+    { svgLayer: upper, extents: [{ bounds: [[[-5, -5], [5, 5]]], height: [3, 5] }] },
+    { svgLayer: basement, extents: [{ height: [-5, -1] }] },
+  ];
+  assert.deepEqual(mapCalloutPoint(detail, ground, upper, layers, { x: 0, z: 3 }), { map: STREETS, x: 0, y: 4, z: 3, floor: upper });
+  assert.equal(mapCalloutPoint(detail, ground, upper, layers, { x: 8, z: 3 }), null);
+  assert.equal(mapCalloutPoint(detail, ground, ground, layers, { x: 41, z: 3 }), null);
+  assert.equal(mapCalloutPoint(detail, ground, basement, layers, { x: 8, z: 3 }).y, -3);
+  assert.equal(calloutFloor({ floor: upper }, ground, layers), upper);
+  assert.equal(calloutFloor({ floor: '__base__' }, ground, layers), ground);
+  assert.equal(calloutFloor({ floor: 'OldFloorName' }, ground, layers), null);
+  assert.equal(calloutFloor({}, ground, layers), null);
+});

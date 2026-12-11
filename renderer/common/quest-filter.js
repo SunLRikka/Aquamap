@@ -435,7 +435,7 @@ export function matchesQuery(task, query, trader) {
     const stage = ["", "一", "二", "三", "四", "五", "六"][task.prestigeStage] || task.prestigeStage;
     hay.push(`${stage}转`, `${task.prestigeStage}转`, `转生${task.prestigeStage}`, `新起点${task.prestigeStage}转`, `${stage}转新起点`, `新起点（${stage}转）`);
   }
-  if (trader) hay.push(trader.name, trader.nickname, trader.slug);
+  if (trader) hay.push(trader.name, trader.nickname, trader.slug, traderDisplayName(trader, true), traderDisplayName(trader, false));
   for (const o of task.objectives || []) hay.push(o.text, typeLabel(o.type));
   const text = norm(hay.join('\n'));
   return q.split(/\s+/).every((tok) => text.includes(tok));

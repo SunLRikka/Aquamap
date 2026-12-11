@@ -203,7 +203,7 @@ function createQuestInventoryStore(userDataDir) {
   function read() { return readInventory(dir); }
   function applyDelta({ mode, itemId, delta, basis = 'total' }) {
     checkMode(mode);
-    if (!validId(itemId) || !Number.isSafeInteger(delta) || !['total', 'fir'].includes(basis)) throw new Error('Invalid quest inventory adjustment');
+    if (!validId(itemId) || !Number.isSafeInteger(delta) || !['total', 'fir', 'nonFir'].includes(basis)) throw new Error('Invalid quest inventory adjustment');
     prepare();
     const value = read();
     const slice = value.byMode[mode];
@@ -212,6 +212,9 @@ function createQuestInventoryStore(userDataDir) {
     if (basis === 'fir') {
       const fir = Math.max(0, current.fir + delta);
       next = { total: current.total + (fir - current.fir), fir };
+    } else if (basis === 'nonFir') {
+      const nonFir = Math.max(0, current.total - current.fir + delta);
+      next = { total: current.fir + nonFir, fir: current.fir };
     } else {
       const total = Math.max(0, current.total + delta);
       next = { total, fir: Math.min(current.fir, total) };

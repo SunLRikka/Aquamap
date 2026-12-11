@@ -14,6 +14,12 @@
     ['656f0f98d80a697f855d34b1', 'btr-driver', 'BTR 司机', 'BTR Driver'],
     ['638f541a29ffd1183d187f57', 'lightkeeper', '灯塔商人', 'Lightkeeper'],
     ['6617beeaa9cfa777ca915b7c', 'ref', '裁判', 'Ref'],
+    // These entries use the stock display name until a distinct community name is established.
+    ['68fe15910f29ba3fdbba9d54', 'taran', null, 'Taran'],
+    ['68fe15990f29ba3fdbba9d55', 'radio-station', null, 'Radio Station'],
+    ['688246518448b05efd61d461', 'mr-kerman', null, 'Mr. Kerman'],
+    ['688246958448b05efd61d462', 'voevoda', null, 'Voevoda'],
+    ['69e0d6cc77b63940375b9173', 'survivor', null, 'Survivor'],
   ];
   const byKey = new Map();
   for (const [id, slug, community, original] of traders) {
@@ -23,52 +29,57 @@
   }
 
   const streetsId = '5714dc692459777137212e12';
-  // https://www.eftarkov.com/map/5714dc692459777137212e12 (地图标注). The existing
-  // Concordia label sits at 小康科迪亚. 大康科迪亚 is a separate surveyed building.
+  // Wiki map-config, category 地图标注, floor 1. Keep each name tied to its source ID.
+  // The bulk map already identifies these landmarks. Keep its coordinates and raw names
+  // so saved custom aliases continue to use the same mapLandmarkKey.
   const streetsAliases = new Map([
-    ['Lexos 车行', '4S店'], ['Pinewood 酒店', '松木酒店'], ['Concordia 公寓', '小康科迪亚'],
-    ['Kilmov 购物中心', 'Klimov商场'], ['Beluga 饭店', '白鲸餐厅'], ['建筑工地', '工地'],
-    ['剧院', '电影院'], ['金融办', '金融办公室'], ['Prestigio 咖啡', '咖啡店（Prestigio）'],
-    ['药店 #1', '药店'], ['药店 #2', '药店'], ['药店 #3', '药店'],
-    ['Sparja 杂货店', '超市'], ['Cardinal 银行', '银行'], ['Tar银行', '银行'],
+    ['Lexos 车行', ['4S店', '6ac266ee71e8ad83597b5b01']],
+    ['Pinewood 酒店', ['松木酒店', '6ac263984a45322a7a3b7301']],
+    ['Concordia 公寓', ['小康科迪亚', '6ac2677f9301feb6a7351601']],
+    ['Kilmov 购物中心', ['Klimov商场', '6ac263b9a05a6d0d26e2ab01']],
+    ['Beluga 饭店', ['白鲸餐厅', '6ac263a5ed0640690f44d901']],
+    ['建筑工地', ['工地', '6ac263e62c93035a1deb2301']],
+    ['剧院', ['电影院', '6ac264d9c62522ec64bfee01']],
+    ['金融办', ['金融办公室', '6ac266728917ebb1baae9601']],
+    ['Prestigio 咖啡', ['咖啡店', '6ac2644a204363a534cd8701', '咖啡店（Prestigio）']],
+    ['药店 #1', ['药店', '6ac26388ee41d4f30d7e2a01', '药店 #1']],
+    ['药店 #2', ['药店', '6ac263813587c3f8a4e4b801', '药店 #2']],
+    ['药店 #3', ['药店', '6ac2637cd3c1b5ec27f84b01', '药店 #3']],
+    ['Sparja 杂货店', ['超市', '6ac264be3dbfb3149d36f001', '超市（Sparja 杂货店）']],
+    ['Cardinal 银行', ['银行', '6ac263d3c311d4dccb841a01', '银行（Cardinal 银行）']],
+    ['Tar银行', ['银行', '6ac263da604f3da178675e01', '银行（Tar银行）']],
   ]);
-  // New labels only where the Wiki and tarkov.dev refer to distinct places. Point coordinates
-  // are checked against existing map locks (Negotiation Room and Concordia) or transformed
-  // from the Wiki's ground-floor SVG using matched landmarks (the Yellow Building and stores).
+  // Only distinct locations without an upstream label need their own markers. World
+  // positions use the Negotiation Room door or a fit between the two map drawings.
   const streetsExtra = [
-    { text: '调解室', position: [165.19, 165.05], bottom: 1.81, top: 1.81 },
-    { text: '小黄楼', position: [64.1, 345.5] },
-    { text: '大康科迪亚', position: [229.5, 406.3] },
-    { text: '超市', qualifier: '松木酒店南', position: [-41.1, 154.2] },
-    { text: '超市', qualifier: '内务部南', position: [-200.6, 182.6] },
-    { text: '超市', qualifier: '大康科迪亚西', position: [274.4, 385.3] },
+    { text: '调解室', wikiMarkerId: '6ac2672e4749ed5ce3a43901', position: [165.19, 165.05], bottom: 1.81, top: 1.81 },
+    { text: '小黄楼', wikiMarkerId: '6ac267172b3877d14a55af01', position: [64.1, 345.5] },
+    { text: '大康科迪亚', wikiMarkerId: '6ac26417a755ac8ab3da1701', position: [229.5, 406.3] },
+    { text: '超市', wikiMarkerId: '6ac264af38b935d158783101', qualifier: '松木酒店南', position: [-41.1, 154.2] },
+    { text: '超市', wikiMarkerId: '6ac264b7db548fb1e48b3201', qualifier: '内务部南', position: [-200.6, 182.6] },
+    { text: '超市', wikiMarkerId: '6ac264c44e50a4accb4a2b01', qualifier: '大康科迪亚西', position: [274.4, 385.3] },
   ];
 
   function traderName(traderIdOrSlug, fallback, communityNames = true) {
     const key = typeof traderIdOrSlug === 'string' ? traderIdOrSlug.trim().toLowerCase() : '';
     const names = byKey.get(key);
-    return (communityNames === false ? names?.original : names?.community) || fallback || '';
+    return (communityNames === false ? names?.original : names?.community) || fallback || names?.original || '';
   }
 
   function landmarkLabels(mapId, upstream, communityNames = true) {
     if (mapId !== streetsId || communityNames === false) return upstream;
-    const candidates = upstream.map(label => ({ label, alias: streetsAliases.get(label.text) }));
-    for (const label of streetsExtra) candidates.push({ label, alias: label.text, extra: true });
-    const counts = new Map();
-    for (const { alias, label } of candidates) {
-      const name = alias || label.text;
-      counts.set(name, (counts.get(name) || 0) + 1);
-    }
-    const seen = new Map();
-    return candidates.map(({ label, alias, extra }) => {
-      if (!alias) return label;
-      if (counts.get(alias) === 1) return { ...label, displayName: alias, wikiOnly: !!extra };
-      const ordinal = (seen.get(alias) || 0) + 1;
-      seen.set(alias, ordinal);
-      const suffix = label.qualifier || label.text.match(/#\s*(\d+)$/u)?.[0] || (label.text !== alias ? `（${label.text}）` : ` #${ordinal}`);
-      const displayName = suffix.startsWith('（') ? alias + suffix : `${alias} ${suffix}`;
-      return { ...label, displayName, wikiOnly: !!extra };
-    });
+    return [
+      ...upstream.map(label => {
+        const alias = streetsAliases.get(label.text);
+        if (!alias) return label;
+        const [wikiTitle, wikiMarkerId, displayName = wikiTitle] = alias;
+        return { ...label, displayName, wikiTitle, wikiMarkerId, wikiOnly: false };
+      }),
+      ...streetsExtra.map(label => ({
+        ...label, wikiTitle: label.text, wikiOnly: true, wikiFloorLayer: '__base__',
+        displayName: label.qualifier ? `${label.text} ${label.qualifier}` : label.text,
+      })),
+    ];
   }
 
   const names = Object.freeze({ traderName, landmarkLabels });

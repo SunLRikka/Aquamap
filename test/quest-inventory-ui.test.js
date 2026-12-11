@@ -56,7 +56,7 @@ const response = (mode, questId, held) => ({ mode, questId, items: questId === '
 const changed = (mode, held) => ({ mode, itemId: 'collector-item', total: held, fir: 0, held });
 function parts(panel) {
   const get = (cls) => panel.querySelectorAll('.' + cls)[0];
-  const [minus, plus, firMinus, firPlus] = panel.querySelectorAll('.qi-adjust');
+  const [firMinus, firPlus, minus, plus] = panel.querySelectorAll('.qi-adjust');
   return { minus, plus, firMinus, firPlus, name: get('qi-name'), status: get('qi-status'), stock: get('qi-stock'), counts: get('qi-counts'), retry: get('qi-retry') };
 }
 async function fixture(overrides = {}, options) {
@@ -84,14 +84,14 @@ test('same-mode details/card update from dedicated IPC; empty tasks hide; names 
   await tick();
   assert.equal(empty.hidden, true);
   assert.equal(parts(a).name.textContent, '<synthetic item>');
-  assert.match(parts(a).counts.textContent, /本任务需 2 · 总需 3/);
-  assert.match(parts(a).stock.textContent, /持有 0 · 带√ 0 · 还缺 3\（√ 0\）/);
+  assert.match(parts(a).counts.textContent, /^本任务需 2$/);
+  assert.match(parts(a).stock.textContent, /合计持有 0/);
   assert.equal(parts(a).minus.disabled, true);
   const plus = parts(a).plus;
   plus.click();
   await tick();
-  assert.deepEqual(f.calls, [{ mode: 'pve', itemId: 'collector-item', delta: 1, basis: 'total' }]);
-  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /持有 1 · 带√ 0 · 还缺 2\（√ 0\）/);
+  assert.deepEqual(f.calls, [{ mode: 'pve', itemId: 'collector-item', delta: 1, basis: 'nonFir' }]);
+  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /合计持有 1/);
   assert.equal(parts(a).plus, plus);
   f.stock.pve = 4;
   f.emit(changed('regular', 9));
@@ -99,7 +99,7 @@ test('same-mode details/card update from dedicated IPC; empty tasks hide; names 
   assert.match(parts(a).stock.textContent, /持有 1/);
   f.emit(changed('pve', 4));
   await tick();
-  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /持有 4 · 带√ 0 · 还缺 0\（√ 0\） · 已集齐/);
+  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /合计持有 4/);
   f.inventory.dispose();
   assert.equal(f.hasListener(), false);
 });
@@ -126,7 +126,7 @@ test('rapid clicks serialize per item and refresh final authoritative amount', a
     await tick();
   }
   assert.equal(pending.length, 3);
-  assert.match(parts(panel).stock.textContent, /持有 1 · 带√ 0 · 还缺 2\（√ 0\）/);
+  assert.match(parts(panel).stock.textContent, /合计持有 1/);
 });
 
 test('out-of-order reads cannot overwrite a later read or another mode/detail', async () => {
@@ -234,7 +234,7 @@ test('map wiring mounts inventory in both existing task entry points', () => {
     assert.match(entry, /const inventoryPanel = questInventory\.create\(task\.id,\s*\{\s*onRows/);
   }
   assert.match(card, /(?:inventoryAnchor\.before|focus\.container\.after)\(inventoryPanel\)/);
-  assert.match(detail, /wrap\.appendChild\(inventoryPanel\)/);
+  assert.match(detail, /wrap\.append(?:Child)?\([^;]*\binventoryPanel\)/);
   assert.match(map, /async function applyMainState\(s\)[\s\S]*?if \(s\.gameMode !== undefined\) questInventory\.setMode\(s\.gameMode\)/);
 });
 
@@ -345,11 +345,11 @@ test('synthetic DOM click crosses actual sandbox preload and uses only inventory
   parts(panel).minus.click();
   await tick();
   assert.deepEqual(calls.filter((c) => c.channel === contract.IPC_QUEST_INVENTORY_ADJUST).map((c) => c.payload), [
-    { mode: 'pve', itemId: 'collector-item', delta: 1, basis: 'total' },
-    { mode: 'pve', itemId: 'collector-item', delta: -1, basis: 'total' },
+    { mode: 'pve', itemId: 'collector-item', delta: 1, basis: 'nonFir' },
+    { mode: 'pve', itemId: 'collector-item', delta: -1, basis: 'nonFir' },
   ]);
   assert.ok(calls.every(({ channel }) => [contract.IPC_QUEST_INVENTORY_QUEST, contract.IPC_QUEST_INVENTORY_ADJUST].includes(channel)));
-  assert.match(parts(panel).stock.textContent, /持有 0 · 带√ 0 · 还缺 3\（√ 0\）/);
+  assert.match(parts(panel).stock.textContent, /合计持有 0/);
   inventory.dispose();
   assert.equal(subscriptions.size, 0);
 });
@@ -405,15 +405,23 @@ test('actual preload and registered main handlers persist only the sidecar and r
   const panel = ui.create('collector');
   doc.body.append(panel);
   await tick();
-  assert.match(parts(panel).stock.textContent, /持有 0 · 带√ 0 · 还缺 1\（√ 1\）/);
+  assert.match(parts(panel).stock.textContent, /合计持有 0/);
   assert.equal(context.needsOfItem('collector-item', 'pve').inventory.remaining, 1);
   parts(panel).firPlus.click();
   await tick();
-  assert.match(parts(panel).stock.textContent, /持有 1 · 带√ 1 · 还缺 0\（√ 0\） · 已集齐/);
+  assert.match(parts(panel).stock.textContent, /合计持有 1/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, contract.QUEST_INVENTORY_FILENAME), 'utf8')).byMode.pve['collector-item'], { total: 1, fir: 1 });
   assert.deepEqual(createQuestInventoryStore(dir).read().byMode.pve['collector-item'], { total: 1, fir: 1 });
   assert.equal(refreshes.at(-1).needs.inventory.remaining, 0);
   assert.equal(refreshes.at(-1).needs.rows[0].fir, true);
+  assert.equal(parts(panel).minus.disabled, true);
+  parts(panel).plus.click();
+  await tick();
+  assert.deepEqual(store.read().byMode.pve['collector-item'], { total: 2, fir: 1 });
+  assert.match(parts(panel).stock.textContent, /合计持有 2/);
+  parts(panel).minus.click();
+  await tick();
+  assert.deepEqual(store.read().byMode.pve['collector-item'], { total: 1, fir: 1 });
   parts(panel).firMinus.click();
   await tick();
   assert.equal(store.read().byMode.pve['collector-item'] || 0, 0);
@@ -473,7 +481,7 @@ test('filters and steps keyed requirement rows while duplicate item IDs refresh 
   assert.deepEqual(rows.map(row => row.hidden), [true, false, true]);
   for (const row of rows.slice(0, 2)) {
     assert.match(parts(row).stock.textContent, /持有 1/);
-    assert.deepEqual(row.querySelectorAll('.qi-stepper-value').map(el => el.textContent), ['1', '0']);
+    assert.deepEqual(row.querySelectorAll('.qi-stepper-value').map(el => el.textContent), ['0', '1']);
   }
 });
 

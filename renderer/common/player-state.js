@@ -27,6 +27,11 @@
     }
     return { pmcLevel: integerInRange(value?.pmcLevel, 1, 100), traders };
   }
+  function hasKnownTaskUnlock(recipe) {
+    const isId = id => typeof id === 'string' && id.trim().length > 0;
+    const value = recipe?.taskUnlock;
+    return value === null || isId(value) || (Array.isArray(value) && value.every(isId));
+  }
   function missingUnlocks(recipe, context) {
     const { playerStatus, hideoutLevels, doneTaskIds } = context || {};
     const missing = [];
@@ -37,9 +42,11 @@
       missing.push({ type: 'trader', id: recipe.traderId, level: recipe.level });
     }
     for (const id of new Set(Array.isArray(recipe.taskUnlock) ? recipe.taskUnlock : [recipe.taskUnlock])) {
-      if (id && !(doneTaskIds instanceof Set ? doneTaskIds.has(id) : doneTaskIds?.includes(id))) missing.push({ type: 'task', id });
+      if (typeof id === 'string' && id && !(doneTaskIds instanceof Set ? doneTaskIds.has(id) : Array.isArray(doneTaskIds) && doneTaskIds.includes(id))) {
+        missing.push({ type: 'task', id });
+      }
     }
     return missing;
   }
-  return { TRADER_IDS, normalizePlayerStatus, missingUnlocks };
+  return { TRADER_IDS, normalizePlayerStatus, missingUnlocks, hasKnownTaskUnlock };
 });

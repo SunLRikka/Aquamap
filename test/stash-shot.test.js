@@ -287,7 +287,14 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   const { createScanJobs } = require('../renderer/common/ocr-scan-jobs');
   let seq = 0;
   const jobs = createScanJobs({ makeId: () => 'stash-' + (++seq) });
-  const state = wire({ api, panel, jobs, getMode: () => 'pve', onSubmitted: () => state.deactivate() });
+  const closeCalls = [];
+  const state = wire({ api, panel, jobs, getMode: () => 'pve', onSubmitted: () => state.deactivate(),
+    async onConfirmed(result) {
+      assert.equal(rows.children.length, 0);
+      assert.equal(confirm.disabled, true);
+      assert.equal(await state.deactivate(), true);
+      closeCalls.push(result);
+    } });
   await state.activate();
   listener({ name: 'second.png' });
   const fileTiles = panel.querySelectorAll('.stash-shot-file');
@@ -312,7 +319,9 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   assert.equal(cards[0].querySelector('.stash-shot-delta').textContent, '+3');
   await confirm.dispatch('click');
   assert.deepEqual(confirmed[0], { mode: 'pve', rows: [{ itemId: 'a', total: 4, fir: 1 }] });
-  await state.deactivate();
+  assert.equal(closeCalls.length, 1);
+  assert.equal(closeCalls[0].mode, 'pve');
+  assert.equal(closeCalls[0].count, 1);
   await state.activate();
   await pick.dispatch('click');
   await new Promise(resolve => setImmediate(resolve));
@@ -641,11 +650,15 @@ test('防撕布为横向 2×1，深色纹理不会生成中间分隔线', () => 
   for (let dy = 1; dy < cell; dy++) {
     const at = ((y + dy) * width + divider) * 4;
     pixels.fill(0, at, at + 4);
-    const darkArt = ((y + dy) * width + divider + [-2, 0, 2][Math.floor(dy / 2) % 3]) * 4;
-    pixels.set([84, 81, 73, 255], darkArt);
+    // The real fabric texture spends about two thirds of its height on one x.
+    const offset = dy % 6 < 4 ? -2 : 2;
+    const darkArt = ((y + dy) * width + divider + offset) * 4;
+    pixels.set([92, 84, 80, 255], darkArt);
   }
-  const slots = detectStashSlots(image, { kind: 'stash', x, y, cell, cols, rows, viewTop: y, viewBottom: y + rows * cell });
-  const first = slots.find(slot => slot.x === x && slot.y === y);
-  assert.deepEqual([first.cols, first.rows], [ripstop.w, ripstop.h]);
-  assert.equal(slots.filter(slot => slot.y === y + cell && slot.x <= divider).length, 2);
+  for (const kind of ['stash', 'container']) {
+    const slots = detectStashSlots(image, { kind, x, y, cell, cols, rows, viewTop: y, viewBottom: y + rows * cell });
+    const first = slots.find(slot => slot.x === x && slot.y === y);
+    assert.deepEqual([first.cols, first.rows], [ripstop.w, ripstop.h], kind);
+    assert.equal(slots.filter(slot => slot.y === y + cell && slot.x <= divider).length, 2, kind);
+  }
 });

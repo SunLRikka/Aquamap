@@ -1,4 +1,7 @@
 import './player-state.js';
+import './trader-level.js';
+
+const { formatTraderLevel } = globalThis.AquaTraderLevel;
 
 const { TRADER_IDS, normalizePlayerStatus } = globalThis.AquaPlayerState;
 const traderIds = Object.values(TRADER_IDS);
@@ -32,7 +35,7 @@ export function mergePlayerStatusReview(status, rows) {
 function levelSelect(name, label, value, extra = '') {
   return '<select name="' + name + '" aria-label="' + escapeHtml(label) + '" ' + extra + '>' +
     '<option value="">未知</option>' + [1, 2, 3, 4].map(level =>
-      '<option value="' + level + '"' + (value === level ? ' selected' : '') + '>LL ' + level + '</option>').join('') + '</select>';
+      '<option value="' + level + '"' + (value === level ? ' selected' : '') + '>LL ' + formatTraderLevel(level) + '</option>').join('') + '</select>';
 }
 
 function numberInput(name, label, value, standing = false) {

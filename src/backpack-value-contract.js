@@ -3,13 +3,16 @@
 const BACKPACK_RESULT_CHANNEL = 'backpack-value:result';
 const BACKPACK_DISMISS_CHANNEL = 'backpack-value:dismiss';
 const DEFAULT_BACKPACK_VALUE_THRESHOLD = 10000;
+const BACKPACK_EQUIPMENT_SLOTS = Object.freeze(['earpiece', 'headwear', 'faceCover', 'armband', 'armor', 'eyewear', 'dogtag', 'primary', 'secondary', 'holster', 'scabbard']);
 const DEFAULT_BACKPACK_SETTINGS = Object.freeze({
   backpackValueEnabled: true,
   backpackValueThreshold: DEFAULT_BACKPACK_VALUE_THRESHOLD,
   backpackCloseOnTab: true,
   backpackGridEnabled: false,
   backpackHudEnabled: true,
-  backpackIncludeEquipment: false,
+  excludedEquipment: Object.freeze({}),
+  protectFirNeeds: true,
+  protectNonFirNeeds: true,
   backpackHudScale: 1,
   backpackHudShowUnitPrice: true,
   backpackHudShowTotalPrice: true,
@@ -34,6 +37,13 @@ function normalizeBackpackSettings(patch = {}, current = DEFAULT_BACKPACK_SETTIN
     const value = patch?.[key];
     if (typeof fallback === 'boolean') {
       result[key] = typeof value === 'boolean' ? value : (typeof previous === 'boolean' ? previous : fallback);
+    } else if (key === 'excludedEquipment') {
+      result[key] = {};
+      for (const slot of BACKPACK_EQUIPMENT_SLOTS) {
+        const next = Object.hasOwn(value ?? {}, slot) ? value[slot] : undefined;
+        const prior = Object.hasOwn(previous ?? {}, slot) && previous[slot] === true;
+        if (typeof next === 'boolean' ? next : prior) result[key][slot] = true;
+      }
     } else if (key === 'backpackValueThreshold') {
       result[key] = normalizeBackpackThreshold(value, normalizeBackpackThreshold(previous));
     } else {
@@ -45,5 +55,5 @@ function normalizeBackpackSettings(patch = {}, current = DEFAULT_BACKPACK_SETTIN
 
 module.exports = {
   BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL,
-  DEFAULT_BACKPACK_SETTINGS, DEFAULT_BACKPACK_VALUE_THRESHOLD, normalizeBackpackThreshold, normalizeBackpackSettings,
+  BACKPACK_EQUIPMENT_SLOTS, DEFAULT_BACKPACK_SETTINGS, DEFAULT_BACKPACK_VALUE_THRESHOLD, normalizeBackpackThreshold, normalizeBackpackSettings,
 };

@@ -1,0 +1,13 @@
+.quest-requirements { display: grid; gap: 6px; margin: 6px 0; }
+.quest-requirements[hidden] { display: none; }
+.quest-requirements h5 { margin: 0 0 4px; font-size: 11px; color: var(--muted); }
+.quest-requirements ul { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.quest-requirements .qr-status {
+  display: inline-block; border: 1px solid var(--line); border-radius: 4px; padding: 2px 5px;
+  font: inherit; font-size: 11px; background: transparent;
+}
+.quest-requirements button.qr-status { cursor: pointer; text-align: left; }
+.quest-requirements button.qr-status:hover { border-color: currentColor; }
+.quest-requirements .qr-done, .quest-requirements .qr-met { color: #6ee7b7; }
+.quest-requirements .qr-active { color: #93c5fd; }
+.quest-requirements .qr-locked, .quest-requirements .qr-missing { color: #fca5a5; }

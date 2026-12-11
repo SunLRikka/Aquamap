@@ -999,3 +999,40 @@ test('成员上下文缺失与空数组可区分，换图、新局及晚到的�
   assert.equal(client.snapshot().peers[0].extracts, undefined);
   assert.equal(client.snapshot().peers[0].memberColor, '#225588');
 });
+
+test('报点写入令牌随房主身份授予和撤销，老服务端忽略扩展消息', (t) => {
+  const client = newClient();
+  t.after(() => client.disconnect());
+  client.applyConfig(CFG);
+  const self = { id: 'peerAAAA1', nick: 'A' };
+  const other = 'peerBBBB2';
+  const callout = { id: 'test', map: 'customs', name: '大厅', x: 1, y: 2, z: 3, floor: 'Ground_Level' };
+  const request = { op: 'set', callout };
+  let ws = FakeWS.instances.at(-1);
+  ws.doOpen();
+  ws.doMsg({ t: 'welcome', self, peers: [], hostId: self.id, callouts: [callout] });
+  ws.doMsg({ t: 'room-callouts', hostId: self.id, callouts: [callout] });
+  assert.equal(client.snapshot().calloutScope, null);
+  assert.deepEqual(client.snapshot().callouts, []);
+
+  client.connect();
+  ws = FakeWS.instances.at(-1);
+  ws.doOpen();
+  ws.doMsg({ t: 'welcome', self, peers: [], caps: ['callouts'], hostId: other, callouts: [callout] });
+  assert.deepEqual(client.snapshot().callouts, [callout]);
+  assert.equal(client.snapshot().calloutScope, null);
+  ws.doMsg({ t: 'room-callouts', hostId: self.id, callouts: [] });
+  const firstHostScope = client.snapshot().calloutScope;
+  assert.ok(firstHostScope);
+  assert.equal(client.sendCallout(firstHostScope, request), true);
+  ws.doMsg({ t: 'room-callouts', hostId: self.id, callouts: [callout] });
+  assert.equal(client.snapshot().calloutScope, firstHostScope);
+  ws.doMsg({ t: 'room-callouts', hostId: other, callouts: [] });
+  assert.equal(client.snapshot().calloutScope, null);
+  assert.equal(client.sendCallout(firstHostScope, request), false);
+  ws.doMsg({ t: 'room-callouts', hostId: self.id, callouts: [] });
+  const secondHostScope = client.snapshot().calloutScope;
+  assert.ok(secondHostScope && secondHostScope !== firstHostScope);
+  assert.equal(client.sendCallout(firstHostScope, request), false);
+  assert.equal(client.sendCallout(secondHostScope, request), true);
+});

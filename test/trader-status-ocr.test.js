@@ -71,3 +71,43 @@ test('单张总览按头像列关联独立的 LL 标记、好感和右上等级'
   assert.equal(result.pmcLevel, 33);
   assert.deepEqual(result.traders.map(row => [row.level, row.standing]), [[2, 0.25], [3, 0.41], [1, -0.11]]);
 });
+
+test('retries incomplete columns and PMC header independently even with complete traders already detected', async () => {
+  const { recognizeTraderStatusCrops } = require('../src/trader-status-ocr');
+  const names = ['Prapor', 'Therapist', 'Fence', 'Skier', 'Peacekeeper', 'Mechanic', 'Ragman', 'Jaeger', 'Ref'];
+  const xFor = i => 210 + i * 190;
+  const line = (text, x, y) => ({ text, box: [[x - 6, y - 5], [x + 6, y - 5], [x + 6, y + 5], [x - 6, y + 5]] });
+  const lines = names.flatMap((name, i) => [line(name, xFor(i), 203),
+    ...(i === 4 ? [] : [line(['I', 'II', 'III', 'IV'][i % 4], xFor(i) - 18, 135)]),
+    ...(i === 6 ? [] : [line((i / 10).toFixed(2), xFor(i), 226)])]);
+  const retried = [];
+  const result = await recognizeTraderStatusCrops({ width: 1920, height: 1080, lines,
+    fullText: 'Prapor LL I Standing 0.00', readBox: async box => {
+      const center = box.x + box.w / 2;
+      const i = names.findIndex((_, index) => Math.abs(xFor(index) - center) < 8);
+      retried.push(i);
+      if (i === 4) return 'L L : I\n0.40';
+      if (i === 6) return 'Ⅲ\n0,60';
+      return '角色 等級\n47';
+    } });
+  assert.deepEqual(retried, [4, 6, -1]);
+  assert.equal(result.pmcLevel, 47);
+  assert.deepEqual(result.traders, Object.values(TRADER_IDS).map((traderId, i) => ({ traderId, level: i % 4 + 1, standing: i / 10 })));
+});
+
+test('recovers a missed internal caption only when the isolated crop confirms a new trader', async () => {
+  const { recognizeTraderStatusCrops } = require('../src/trader-status-ocr');
+  const line = (text, x, y) => ({ text, box: [[x - 6, y - 5], [x + 6, y - 5], [x + 6, y + 5], [x - 6, y + 5]] });
+  const lines = ['Prapor', 'Therapist', null, 'Skier', 'Peacekeeper', 'Mechanic'].flatMap((name, i) =>
+    name ? [line(name, 160 + i * 120, 140), line('II', 160 + i * 120, 115), line('0.25', 160 + i * 120, 160)] : []);
+  lines.push(line('57', 1120, 40));
+  for (const text of ['Fence\nIII\n0.67', 'II\n0.67', 'Mechanic\nII\n0.67']) {
+    const result = await recognizeTraderStatusCrops({ width: 1200, height: 700, lines, readBox: async box => {
+      assert.ok(box.x < 400 && box.x + box.w > 400);
+      return text;
+    } });
+    assert.equal(result.pmcLevel, 57);
+    assert.deepEqual(result.traders.find(row => row.traderId === TRADER_IDS.fence), text.startsWith('Fence')
+      ? { traderId: TRADER_IDS.fence, level: 3, standing: 0.67 } : undefined);
+  }
+});

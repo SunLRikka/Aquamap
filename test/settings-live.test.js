@@ -16,6 +16,22 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 
+test('背包装备复选框按单个槽生成增量，保护开关各自还原', async () => {
+  const { fieldOf, patchFor, paintBackpackSettings } = await import('../renderer/common/settings-live.js');
+  const input = new Map(['primary', 'secondary', 'holster', 'scabbard'].map(slot => [`#set-backpack-exclude-${slot}`, {}]));
+  for (const kind of ['fir', 'non-fir']) input.set(`#set-backpack-protect-${kind}`, {});
+  const doc = { querySelector: sel => input.get(sel) };
+  paintBackpackSettings(doc, { excludedEquipment: { primary: true }, protectFirNeeds: false });
+  assert.equal(input.get('#set-backpack-exclude-primary').checked, true);
+  assert.equal(input.get('#set-backpack-exclude-secondary').checked, false);
+  assert.equal(input.get('#set-backpack-protect-fir').checked, false);
+  assert.equal(input.get('#set-backpack-protect-non-fir').checked, true);
+  assert.deepStrictEqual(patchFor(fieldOf('#set-backpack-exclude-primary'), { checked: false }),
+    { excludedEquipment: { primary: false } });
+  assert.deepStrictEqual(patchFor(fieldOf('#set-backpack-protect-non-fir'), { checked: false }),
+    { protectNonFirNeeds: false });
+});
+
 test('设置页的每个控件都有归宿（LIVE_FIELDS 或 LIVE_ACTIONS）', () => {
   return (async () => {
     const { LIVE_FIELDS, LIVE_ACTIONS } = await import('../renderer/common/settings-live.js');

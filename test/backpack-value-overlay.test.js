@@ -13,6 +13,8 @@ function element(tagName) {
   return {
     tagName, children: [], dataset: {}, style: {}, hidden: true, textContent: '', events: {},
     append(...nodes) { this.children.push(...nodes); },
+    setAttribute(name, value) { this[name] = value; },
+    get lastElementChild() { return this.children.at(-1); },
     replaceChildren(fragment) { this.children = [...fragment.children]; },
     addEventListener(name, listener) { this.events[name] = listener; },
   };
@@ -20,7 +22,9 @@ function element(tagName) {
 
 function setup(code = script) {
   const ids = Object.fromEntries(['panel', 'rows', 'scroll', 'empty', 'summary', 'dismiss',
-    'unit-heading', 'total-heading', 'marks'].map(id => [id, element(id)]));
+    'unit-heading', 'total-heading', 'cell-heading', 'sort-unit', 'sort-total', 'sort-cell', 'marks'].map(id => [id, element(id)]));
+  for (const id of ['sort-unit', 'sort-total', 'sort-cell']) ids[id].append(element('span'));
+  ids['cell-heading'].hidden = false;
   const document = { ...element('document'), getElementById: id => ids[id], createElement: element, createDocumentFragment: () => element('fragment') };
   const calls = { dismissals: 0, unsubscribed: false, render: null };
   const window = { ...element('window'), api: {
@@ -105,4 +109,70 @@ test('格子层只显示有安全坐标的保留和低价标记，清理过期�
   assert.equal(low.textContent, '↓');
   render({ status: 'none' });
   assert.equal(ids.marks.children.length, 0);
+});
+
+
+test('三个价格列独立切换升降序，保留项按原顺序置顶，无价项置底', () => {
+  const { ids, render } = setup();
+  const entry = (name, unitPrice, totalPrice, perSlot, advice = 'value') => ({ itemId: name, name, unitPrice, totalPrice, perSlot, advice });
+  const rows = [entry('A', 10, 90, 25), entry('保留甲', 100, 100, 100, 'keep'),
+    entry('待确认', null, null, null, 'review'), entry('B', 40, 45, 30),
+    entry('保留乙', 1, 1, 1, 'keep'), entry('C', 20, 50, 10)];
+  const titles = () => ids.rows.children.map(row => row.children[0].children.at(-1).children[0].textContent);
+  render({ status: 'inventory', rows });
+  for (const [kind, names] of [['unit', ['A', 'C', 'B']], ['total', ['B', 'C', 'A']], ['cell', ['C', 'A', 'B']]]) {
+    const button = ids[`sort-${kind}`], heading = ids[`${kind}-heading`];
+    button.events.click();
+    assert.equal(heading['aria-sort'], 'ascending');
+    assert.equal(button.lastElementChild.textContent, '↑');
+    assert.deepEqual(titles(), ['保留甲', '保留乙', ...names, '待确认']);
+    button.events.click();
+    assert.equal(heading['aria-sort'], 'descending');
+    assert.deepEqual(titles(), ['保留甲', '保留乙', ...names.toReversed(), '待确认']);
+  }
+  ids['sort-unit'].events.click();
+  render({ status: 'inventory', rows, display: { backpackHudShowUnitPrice: false } });
+  assert.equal(ids['unit-heading']['aria-sort'], 'none');
+  assert.deepEqual(titles(), rows.map(row => row.name));
+});
+
+test('HUD 缩放随窗口尺寸更新，新增装备槽来源显示中文名', () => {
+  const { window, ids, render } = setup();
+  window.innerWidth = 544;
+  window.innerHeight = 335;
+  const equipment = Object.entries({ earpiece: '耳机', headwear: '头部装备', faceCover: '面罩', armband: '袖标',
+    armor: '护甲', eyewear: '眼镜', dogtag: '狗牌' });
+  render({ status: 'inventory', rows: equipment.map(([container]) => ({ itemId: container, source: 'equipment', container })),
+    display: { backpackHudScale: 1.25 } });
+  assert.equal(ids.panel.style.zoom, 1.25);
+  assert.deepEqual(ids.rows.children.map(row => row.children[0].children[0].children[1].textContent), equipment.map(([, label]) => label));
+  window.innerWidth = 680;
+  window.innerHeight = 335;
+  window.events.resize();
+  assert.equal(ids.panel.style.zoom, 1.25 * Math.sqrt(1.25));
+  window.innerHeight = 500;
+  window.events.resize();
+  assert.ok(ids.panel.style.zoom > 1.25 * Math.sqrt(1.25));
+});
+
+test('动画帧暂停时两个背包浮层仍应用最终 FIR，迟到帧不覆盖新结果', () => {
+  const gridScript = readFileSync(path.join(__dirname, '../renderer/backpack-value-grid.js'), 'utf8');
+  for (const code of [script, gridScript]) {
+    const { window, ids, render } = setup(code);
+    const frames = [], timeouts = [];
+    window.requestAnimationFrame = callback => frames.push(callback);
+    window.setTimeout = callback => timeouts.push(callback);
+    window.clearTimeout = () => {};
+    const before = { status: 'inventory', phase: 'provisional', imageSize: { width: 800, height: 600 },
+      rows: [{ itemId: 'keep', bounds: { x: 100, y: 100, w: 102, h: 80 }, advice: 'keep', firPending: true }] };
+    render(before);
+    render({ ...before, phase: 'final', rows: [] });
+    const layer = code === script ? ids.rows : ids.marks;
+    assert.equal(layer.children.length, 1);
+    timeouts.shift()();
+    assert.equal(layer.children.length, 0);
+    render(before);
+    while (frames.length) frames.shift()();
+    assert.equal(layer.children.length, 1);
+  }
 });

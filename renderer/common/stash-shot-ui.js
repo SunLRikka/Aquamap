@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  function wire({ api, getMode, panel, jobs, onSubmitted = () => {}, onStatus = () => {} }) {
+  function wire({ api, getMode, panel, jobs, onSubmitted = () => {}, onConfirmed = () => {}, onStatus = () => {} }) {
     const doc = panel.ownerDocument;
     const $ = id => panel.querySelector('#' + id);
     const pick = $('stash-shot-pick'), confirm = $('stash-shot-confirm');
@@ -30,14 +30,14 @@
     countMode.value = 'smart';
     countLabel.append(countMode); controls.append(countLabel);
     const fileHeader = make('div', 'stash-shot-file-header');
-    const fileCount = make('span', '', '等待游戏截图');
+    const fileCount = make('span', '', '等待截图');
     const fileList = make('div', 'stash-shot-files');
     const capture = make('div', 'stash-shot-capture');
     const scan = button('识别所选截图', () => preview([...selectedFiles]));
     fileHeader.append(fileCount, scan); capture.append(fileHeader, fileList);
     pick.parentElement.prepend(controls); pick.parentElement.after(capture);
     const intro = panel.querySelector('p');
-    if (intro) intro.textContent = '在游戏中按 Print Screen 自动收图，也可手动选择图片。每次核对所选截图中的任务物品，保存的是绝对持有量。多张仓库截图按滚动重叠去重，无法对齐时取最大值。未完整拍摄的区域可能漏计。';
+    if (intro) intro.textContent = '按 Print Screen 收图，或手动选图。核对后覆盖库存数量。滚动截图重叠去重，无法对齐时取最大值。';
     const compare = make('div', 'stash-shot-comparison');
     const summary = make('span');
     const all = button('全选', () => setAll(true));
@@ -77,7 +77,7 @@
     }
     function renderFiles() {
       fileList.replaceChildren();
-      fileCount.textContent = files.length ? `已收 ${files.length} 张 · 已选 ${selectedFiles.size} 张` : '等待游戏截图';
+      fileCount.textContent = files.length ? `已收 ${files.length} 张 · 已选 ${selectedFiles.size} 张` : '等待截图';
       for (const file of files) {
         const tile = make('div', 'stash-shot-file');
         const checked = make('input'); checked.type = 'checkbox'; checked.checked = selectedFiles.has(file.name);
@@ -128,7 +128,7 @@
         }
         const description = make('div', 'stash-shot-description'); description.append(make('strong', '', row.name));
         if (row.labels?.length) description.append(make('small', '', [...new Set(row.labels)].join(' / ')));
-        description.append(make('small', 'stash-shot-count-basis', useFir ? (firCount ? '带√优先勾选' : '没有带√物品，默认未选') : '按全部勾选'));
+        description.append(make('small', 'stash-shot-count-basis', useFir ? (firCount ? '优先带√' : '无√，未选') : '按总数'));
         const numbers = make('div', 'stash-shot-numbers');
         const recognized = make('span', 'stash-shot-recognized', `总数 ${row.count} · √ ${firCount}`), held = make('span', '', `现有 ${previous} · √ ${previousFir}`);
         const input = make('input'); input.type = 'number'; input.min = '0'; input.step = '1'; input.value = String(row.count);
@@ -169,7 +169,7 @@
       if (!active || job.phase !== 'ready' || result) return false;
       if (job.mode !== getMode()) { report('游戏模式已切换，请重新识别。'); return false; }
       showPreview(job.result);
-      report(cards.length ? '请核对数量。任一计数低于现有数量或堆叠数量需核对的项目默认未选中。' : '没有可确认的任务物品，请检查截图范围和清晰度。');
+      report(cards.length ? '请核对数量。库存减少或堆叠数量待核对时，默认未选。' : '无可同步物品，请检查截图。');
       return true;
     }
     pick.addEventListener('click', () => preview());
@@ -182,29 +182,39 @@
           card.checked.checked = card.input.value !== '' && card.firInput.value !== ''
             && Number.isSafeInteger(total) && Number.isSafeInteger(fir) && fir <= total
             && !source.quantityUncertain && total >= card.previous && fir >= card.previousFir && (!useFir || fir > 0);
-          card.node.querySelector('.stash-shot-count-basis').textContent = useFir ? (fir ? '带√优先勾选' : '没有带√物品，默认未选') : '按全部勾选';
+          card.node.querySelector('.stash-shot-count-basis').textContent = useFir ? (fir ? '优先带√' : '无√，未选') : '按总数';
         }
         updateButtons();
-        report('默认勾选已更改，请核对。');
+        report('已更新默认勾选。');
       }
     });
-    roi.addEventListener('change', () => { clearPreview(); report('识别范围已更改，请重新识别。'); });
+    roi.addEventListener('change', () => { clearPreview(); report('范围已更改，请重新识别。'); });
     confirm.addEventListener('click', async () => {
       if (confirm.disabled || busy) return;
       busy = true; updateButtons();
+      const { mode } = result;
+      const selected = cards.filter(card => card.checked.checked)
+        .map(card => ({ itemId: card.itemId, total: Number(card.input.value), fir: Number(card.firInput.value) }));
+      let changes;
       try {
-        const selected = cards.filter(card => card.checked.checked).map(card => ({ itemId: card.itemId, total: Number(card.input.value), fir: Number(card.firInput.value) }));
-        const changes = await api.questInventoryStashConfirm({ mode: result.mode, rows: selected });
-        clearPreview(); report(`已同步 ${changes?.length ?? selected.length} 种物品。`);
-      } catch (error) { clearPreview(); report(`${error.message || error}，请重新识别。`); }
-      finally { busy = false; updateButtons(); }
+        changes = await api.questInventoryStashConfirm({ mode, rows: selected });
+      } catch (error) {
+        clearPreview(); report(`${error?.message || error || '同步失败'}，请重新识别。`);
+        return;
+      } finally { busy = false; updateButtons(); }
+      clearPreview();
+      const count = changes?.length ?? selected.length;
+      report(`已同步 ${count} 种。`);
+      // Closing via the map calls deactivate(), which requires busy to be clear.
+      try { await onConfirmed({ mode, changes, count }); }
+      catch (error) { report(`已同步 ${count} 种，关闭失败：${error?.message || error || '请手动关闭'}`); }
     });
     async function activate() {
       if (active) return;
       active = true; busy = true; clearPreview(); report('');
       try {
         if (['running', 'ready'].includes(jobs.get('stash')?.phase)) {
-          report('识别进度和核对入口在地图底部。');
+          report('识别进度与结果在地图底部。');
           return;
         }
         unsubscribe = api.onStashShotFile(onFile);

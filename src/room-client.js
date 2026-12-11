@@ -210,7 +210,7 @@ const EMPTY_STATE = () => ({
   quests: {},         // peerId -> [任务 id]（只含别人的勾选；服务端支持才非空）
   hostId: null,
   callouts: [],       // 仅当前连接的房主报点
-  calloutScope: null, // 每次 welcome 换令牌，拦住旧窗口/旧对话框发来的分享
+  calloutScope: null, // 每次取得房主身份换令牌，拒绝旧对话框发来的分享
   caps: [],           // 服务端声明的能力（含 'quests' 才会共享勾选的任务）
   roomHint: null,     // 房间标识前 6 位（排查用，不是暗号）
   onlineSince: null,
@@ -517,6 +517,9 @@ class RoomClient {
   readCallouts(msg) {
     const hostId = typeof msg.hostId === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(msg.hostId) ? msg.hostId : null;
     this.state.hostId = hostId;
+    // The write token exists only for the elected host and expires when ownership changes.
+    this.state.calloutScope = hostId && hostId === this.state.self?.id
+      ? this.state.calloutScope || randomUUID() : null;
     const byId = new Map();
     if (hostId && Array.isArray(msg.callouts)) {
       for (const raw of msg.callouts.slice(0, P.CALLOUT_MAX)) {
@@ -641,13 +644,8 @@ class RoomClient {
         this.state.peers = (m.peers || []).map((p) => normalizePeer(p, this.now()));
         this.state.annos = normalizeAnnos(m.annos);
         this.state.quests = normalizeQuests(m.quests);
-        if (this.state.caps.includes('callouts')) {
-          this.state.calloutScope = randomUUID();
-          this.readCallouts(m);
-        } else {
-          this.state.calloutScope = null;
-          this.readCallouts({});
-        }
+        this.state.calloutScope = null;
+        this.readCallouts(this.state.caps.includes('callouts') ? m : {});
         this.onHello();
         this.onLog(`已在房间里：${(m.peers || []).length} 个队友，${countAnnos(m.annos)} 笔标注${this.state.caps.includes('quests') ? '，服务端支持共享勾选任务' : ''}`);
         this.emit();

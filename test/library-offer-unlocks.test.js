@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { TRADER_IDS } = globalThis.AquaPlayerState = require('../renderer/common/player-state');
+globalThis.AquaTraderLevel = require('../renderer/common/trader-level');
 const load = () => import('../renderer/common/offer-unlocks.js');
 
 const mechanic = TRADER_IDS.mechanic;
@@ -87,4 +88,13 @@ test('cash overlay generator preserves multiple same-trader quotes and unknown t
   assert.deepEqual(collectCashOffers(economy, { pve }), {
     traders: [mechanic], byMode: { regular: {}, pve: { item: [[0, 100, 2, null], [0, 100, 3, 'quest'], [0, 120, 2]] }, pvps: {} },
   });
+});
+
+test('known task metadata distinguishes no gate from incomplete or malformed data', async () => {
+  const { offerMissingUnlocks, unlockContext } = await load();
+  const context = unlockContext(rawProgress, [{ id: 'stationId', normalizedName: 'workbench' }]);
+  const station = { stationId: 'stationId', level: 2 };
+  assert.deepEqual(offerMissingUnlocks('craft', station, context), [{ type: 'offer-unknown' }]);
+  assert.deepEqual(offerMissingUnlocks('craft', { ...station, taskUnlock: [null] }, context), [{ type: 'offer-unknown' }]);
+  assert.deepEqual(offerMissingUnlocks('craft', { ...station, taskUnlock: null }, context), []);
 });

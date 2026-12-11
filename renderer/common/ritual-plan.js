@@ -36,13 +36,15 @@
     if (!item) return { reason: '物品资料已缺失' };
     const record = item.p?.[mode];
     const base = Number(record?.base);
-    const cost = Number(record?.last ?? record?.avg);
-    const minFlea = Number(item.minFlea) || 0;
+    const validPrice = n => Number.isSafeInteger(n) && n > 0;
+    const cost = [record?.last, record?.avg].find(validPrice);
+    const minFlea = item.minFlea;
     const row = { id: item.id, name: item.name || item.nameEn || item.id, icon: item.icon, base, cost,
       offers: record?.offers ?? null };
+    if (!Number.isInteger(minFlea) || minFlea < 0) return { ...row, reason: '跳蚤解锁等级未知' };
     if (minFlea > 0 && !(pmcLevel >= minFlea)) return { ...row, reason: `跳蚤需要 PMC Lv ${minFlea}` };
-    if (item.types?.includes('noFlea') || item.fleaAllowed === false || !(base > 0) || !(cost > 0)
-      || !Number.isFinite(base) || !Number.isFinite(cost) || (row.offers != null && row.offers <= 0)) {
+    if (item.types?.includes('noFlea') || item.fleaAllowed === false || !validPrice(base) || !validPrice(cost)
+      || (row.offers != null && !validPrice(row.offers))) {
       return { ...row, reason: '当前模式无跳蚤报价' };
     }
     return row;

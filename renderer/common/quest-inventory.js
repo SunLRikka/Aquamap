@@ -134,8 +134,8 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
       controls.append(group);
       return { minus, plus, value };
     }
-    const total = stepper('total', '持有');
     const fir = stepper('fir', '带√');
+    const nonFir = stepper('nonFir', '不带√');
     const submitLabel = el('label', 'qi-submit');
     const checkbox = el('input', 'qi-submitted');
     checkbox.type = 'checkbox';
@@ -143,7 +143,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     controls.append(submitLabel);
     row.append(heading, counts, stock, controls);
     const r = { row, name, icon, counts, stock, progress, submitLabel, checkbox, item, iconFile: undefined,
-      minus: total.minus, plus: total.plus, totalValue: total.value,
+      minus: nonFir.minus, plus: nonFir.plus, nonFirValue: nonFir.value,
       firMinus: fir.minus, firPlus: fir.plus, firValue: fir.value };
     checkbox.addEventListener('change', e => { e.stopPropagation(); void submit(p, r, checkbox.checked); });
     return r;
@@ -209,16 +209,16 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
         if (iconFile) r.icon.src = `app://data/item-icons/${iconFile}`;
         else r.icon.removeAttribute('src');
       }
-      r.counts.textContent = `本任务需 ${item.questCount}${item.firOnly ? '（带√）' : ''} · 总需 ${item.totalRequired} · 带√需 ${item.firRequired}`;
-      r.stock.textContent = `持有 ${item.total} · 带√ ${item.fir} · 还缺 ${item.remaining}（√ ${item.firRemaining}）${item.remaining === 0 ? ' · 已集齐' : ''}`;
+      r.counts.textContent = `本任务需 ${item.questCount}${item.firOnly ? '（带√）' : ''}`;
+      r.stock.textContent = `合计持有 ${item.total}`;
       const ready = item.ready ?? (item.remaining === 0);
       r.state = item.submitted === true ? 'submitted' : ready ? 'ready' : 'collecting';
       r.progress.textContent = progressLabels[r.state];
       r.row.classList.toggle('qi-complete', r.state !== 'collecting');
-      r.totalValue.textContent = String(item.total);
+      r.nonFirValue.textContent = String(item.total - item.fir);
       r.firValue.textContent = String(item.fir);
       r.plus.disabled = r.firPlus.disabled = false;
-      r.minus.disabled = item.total === 0 && !writes.has(`${mode}:${item.itemId}`);
+      r.minus.disabled = item.total === item.fir && !writes.has(`${mode}:${item.itemId}`);
       r.firMinus.disabled = item.fir === 0 && !writes.has(`${mode}:${item.itemId}`);
       rows.set(key, r);
     }
@@ -359,12 +359,12 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
       }
     });
     writes.set(key, operation);
-    // 允许持有量为零时连续点 +1、−1，主进程会按序处理。
+    // 允许各自从零连续点 +1、−1，主进程会按序处理。
     if (delta === 1) {
       for (const panel of panelsForItem(itemId)) for (const row of panel.rows.values()) {
         if (panel.readFailed || row.item.itemId !== itemId) continue;
-        row.minus.disabled = false;
         if (basis === 'fir') row.firMinus.disabled = false;
+        else row.minus.disabled = false;
       }
     }
   }

@@ -22,6 +22,7 @@ import { buildQuestGraph, graphIdsFor, layoutQuestGraph, edgePath, inferDoneFrom
 import { burstFireworks, centerOf } from './common/fireworks.js';
 import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode } from './common/quest-progress.js';
 import { createQuestInventory } from './common/quest-inventory.js';
+import { createQuestRequirementPanel } from './common/quest-requirements.js';
 import { storyCascadeTargets, storyPointGroups } from './common/story-progress.js';
 import { isEditableKeyEvent, wireLocalHotkeys, beginKeyCapture } from './common/keyboard-input.js';
 import { appendWikiDetails, groupTasksByMap, questObjectiveModel, wireLightboxImage, createReferenceLightbox, groupGuideImages, objectiveMapGroups, resolveQuestPoint, createQuestMapResolver, normalizeQuestMaps, guideNavigationTarget, taskCarryForMap, effectiveMemberColor, memberColorValue, memberCarryForMap, extractMarkerIds, raidExtractStatuses, raidExtractStatus, SELF_MEMBER_COLOR } from './common/phase6-map-ui.js';
@@ -1890,9 +1891,14 @@ async function applyMainState(s) {
   lastMainState = s;
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;
   if (hasConfig) {
-    const backpackPatch = Object.fromEntries(LIVE_FIELDS.filter(field => field.path.startsWith('backpack'))
-      .flatMap(({ path }) => Object.hasOwn(s.config || {}, path) ? [[path, s.config[path]]] : []));
+    const backpackSettings = new Set(LIVE_FIELDS.map(field => field.path.split('.')[0])
+      .filter(key => key.startsWith('backpack') || ['excludedEquipment', 'protectFirNeeds', 'protectNonFirNeeds'].includes(key)));
+    const backpackPatch = Object.fromEntries([...backpackSettings]
+      .flatMap(key => Object.hasOwn(s.config || {}, key) ? [[key, s.config[key]]] : []));
     Object.assign(state.cfg, backpackPatch);
+    if (Object.hasOwn(s.config || {}, 'playerStatusByMode')) {
+      state.cfg.playerStatusByMode = s.config.playerStatusByMode;
+    }
     const displayPatch = {};
     for (const key of ['communityNames', 'showHostCallouts', 'profitableConversionHints']) {
       if (Object.hasOwn(s.config || {}, key) && (state.cfg[key] !== false) !== (s.config[key] !== false)) {
@@ -2161,6 +2167,7 @@ async function applyMainState(s) {
   if (s.gameModeDetail !== undefined) state.gameModeDetail = s.gameModeDetail;
   if (s.questReset) resetQuestProgress(s.questReset);
   if (s.questLogProgress !== undefined) applyQuestLogProgress(s.questLogProgress);
+  if (hasConfig || s.gameMode !== undefined) refreshQuestRequirementPanels();
   if (modeEl) {
     const mode = s.gameMode || 'pve';
     const srcTxt = s.gameModeSource === 'logs' ? '日志' : s.gameModeSource === 'config' ? '锁定' : '默认';
@@ -2824,7 +2831,7 @@ function showQuestCard(item, zone) {
   // 商人等级：灯塔商人这类没有等级（level = 0）的不写「Lv0」—— 0 级不是"0 级解锁"，是"没有等级"
   const lvText = task.level > 0 ? ` · Lv${task.level}` : '';
   const traderLabel = traderDisplayName(trader, state.cfg?.communityNames !== false);
-  const traderNickname = trader?.nickname && trader.nickname !== traderLabel ? ` · ${trader.nickname}` : '';
+  const traderNickname = state.cfg?.communityNames !== false && trader?.nickname && trader.nickname !== traderLabel ? ` · ${trader.nickname}` : '';
   rows.push(`<div class="row">${escapeHtml(traderLabel ? traderLabel + traderNickname : '未知商人')}${lvText}${task.stage ? ` · 前置链 ${task.stage}` : ''}${task.kappa ? ' · <b>Kappa</b>' : ''}${task.lightkeeper ? ' · <b>灯塔</b>' : ''}</div>`);
   if (zone) {
     const y = Number.isFinite(zone.y) ? zone.y : 0;
@@ -2846,12 +2853,6 @@ function showQuestCard(item, zone) {
     const names = obj.itemIds.slice(0, 6).map((i) => questItemLink(i));
     rows.push(`<div class="row desc">可交/可拾取（共 ${obj.itemTotal || obj.itemIds.length} 件）: ${names.join('、')}${(obj.itemTotal || obj.itemIds.length) > 6 ? ' 等' : ''}</div>`);
   }
-  const reqNames = (task.requires || []).map((id) => {
-    const t = quest.dump.tasks.find((x) => x.id === id);
-    return t ? t.name : null;
-  }).filter(Boolean);
-  if (reqNames.length) rows.push(`<div class="row">前置任务: ${escapeHtml(reqNames.slice(0, 4).join('、'))}${reqNames.length > 4 ? ' 等' : ''}</div>`);
-
   const guide = guideOf(task.id);
   const zhUrl = zhWikiUrl(task.id);
   card.dataset.taskId = task.id;
@@ -2891,6 +2892,8 @@ function showQuestCard(item, zone) {
   }
   const objectives = questObjectives(task, mapId, focus);
   inventoryPanel.after(objectives);
+  if (focus) objectives.before(questRequirementsFor(task));
+  else (card.querySelector('.qg-wrap') || inventoryPanel).before(questRequirementsFor(task));
   card.querySelector('#info-close').addEventListener('click', () => {
     card.classList.add('hidden');
     view.clearSwitchLink();   // 卡关了，撤离点→闸那条黄虚线也一起收掉
@@ -3274,11 +3277,15 @@ function renderServerState(st) {
   addr.textContent = lan.length
     ? `本机地址：${lan.join('  /  ')} —— 同一局域网的朋友填这个`
     : '本机地址：没找到内网 IP（这台机器只有回环网卡？）自己填 127.0.0.1';
-  const lines = st.log || [];
   if (log) {
-    log.hidden = lines.length === 0;
-    log.textContent = lines.join('\n');
-    log.scrollTop = log.scrollHeight; // 新日志在最后一行，自动滚到底
+    const atBottom = log.hidden || log.scrollHeight - log.clientHeight - log.scrollTop < 2;
+    const scrollTop = log.scrollTop;
+    log.hidden = false;
+    const text = (st.log || []).join('\n');
+    if (log.textContent !== text) {
+      log.textContent = text;
+      log.scrollTop = atBottom ? log.scrollHeight : scrollTop;
+    }
   }
 }
 
@@ -4181,6 +4188,7 @@ function ensureQuestData() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const [dump, wiki] = await Promise.all([res.json(), loadTaskWikiData()]);
     quest.dump = normalizeQuestMaps(applyTaskWikiData(dump, wiki), state.maps);
+    quest.tasksById = new Map((quest.dump.tasks || []).map(task => [task.id, task]));
     quest.tradersById = new Map((dump.traders || []).map(t => [t.id, t]));
     renderQuestTraderOptions();
     $('#quest-level').value = String(quest.ui.levelMax || 0);
@@ -4805,6 +4813,10 @@ function wireQuestShot() {
   questShot.stash = window.AquaStashShotUI?.wire({
     api, getMode: () => qsEntryMode('stash'), panel: $('#stash-shot-panel'),
     jobs: questShot.jobs, onSubmitted: qsClose,
+    onConfirmed: async ({ count }) => {
+      await qsClose();
+      showQuestNotice(`已同步 ${count} 种库存物品`);
+    },
     // 仓库模块已在面板内展示状态，收到状态更新时清除外层过期错误。
     onStatus: () => qsTabStatus(),
   });
@@ -5581,6 +5593,7 @@ function qlRepaintSoon() {
   if (qlRepaintTimer) return;
   qlRepaintTimer = setTimeout(() => {
     qlRepaintTimer = null;
+    refreshQuestRequirementPanels();
     const dlg = document.getElementById('questline-dialog');
     if (dlg && dlg.open) qlRender();
   }, 60);
@@ -7678,6 +7691,7 @@ function refreshQuestStatLight() {
 }
 
 function refreshQuests({ listOnly = false } = {}) {
+  refreshQuestRequirementPanels('#info-card .quest-requirements');
   const panel = $('#quest-panel');
   const list = $('#quest-list');
   let keepScroll = list.scrollTop;
@@ -7868,7 +7882,7 @@ function questTraderSection(group, mapId) {
     <span class="quest-trader-en"></span>
     <span class="quest-trader-count"></span>`;
   head.querySelector('.quest-trader-name').textContent = group.trader.name;
-  head.querySelector('.quest-trader-en').textContent = group.trader.nickname || '';
+  head.querySelector('.quest-trader-en').textContent = state.cfg?.communityNames !== false ? group.trader.nickname || '' : '';
   const countEl = head.querySelector('.quest-trader-count');
   countEl.innerHTML = checkedInGroup
     ? `<span class="quest-trader-checked">✓${checkedInGroup}</span> / ${group.count}`
@@ -7987,7 +8001,7 @@ function questRow(task, mapId, opts = {}) {
       return `<span class="qbadge peer" style="color:${col};border-color:${col}99" title="${escapeHtml(nm)} 勾选的（展开看详情）">${escapeHtml(peerShortName(nm))}</span>`;
     }).join('');
   badges.innerHTML = `
-    ${opts.showTrader ? `<span class="qbadge trader" title="发布这个任务的商人">${escapeHtml((quest.tradersById.get(task.trader) || {}).name || '其他')}</span>` : ''}
+    ${opts.showTrader ? `<span class="qbadge trader" title="发布这个任务的商人">${escapeHtml(traderDisplayName(quest.tradersById.get(task.trader), state.cfg?.communityNames !== false) || '其他')}</span>` : ''}
     ${task.level > 0 ? `<span class="qbadge lv">Lv${task.level}</span>` : ''}
     ${task.kappa ? '<span class="qbadge kappa">Kappa</span>' : ''}
     ${!QUEST_LINE_DETACHED && questLine.done.has(task.id) ? '<span class="qbadge done" title="任务线里勾了「已完成」；取消上面的「已完成」筛选就看不到这一行">已完成</span>' : ''}
@@ -8503,6 +8517,42 @@ function questObjectives(task, mapId, focus = null) {
   return panel;
 }
 
+function questRequirementContext() {
+  const mode = normMode(quest.progressMode || state.gameMode);
+  return {
+    mode, tasksById: quest.tasksById, tradersById: quest.tradersById,
+    checkedTaskIds: quest.checked, doneTaskIds: questLine.done,
+    playerStatus: state.cfg?.playerStatusByMode?.[mode],
+    communityNames: state.cfg?.communityNames !== false,
+  };
+}
+
+function refreshQuestRequirementPanels(selector = '.quest-requirements') {
+  const panels = document.querySelectorAll(selector);
+  if (!panels.length) return;
+  const context = questRequirementContext();
+  for (const panel of panels) panel.refreshRequirements(context);
+}
+
+function questRequirementsFor(task) {
+  const panel = createQuestRequirementPanel(document, task, {
+    onTask: id => {
+      $('#info-card').classList.add('hidden');
+      focusQuest(id, { fromLine: true });
+    },
+    onTrader: id => {
+      setQuestPanelOpen(true);
+      quest.ui.trader = id;
+      quest.collapsedTraders.delete(id);
+      $('#quest-trader').value = id;
+      refreshQuests();
+      saveQuestCfg();
+    },
+  });
+  panel.refreshRequirements(questRequirementContext());
+  return panel;
+}
+
 /** 目标明细：类型 + 中文描述 + （有地点时）定位按钮 */
 function questDetail(task, mapId) {
   const wrap = document.createElement('div');
@@ -8511,7 +8561,7 @@ function questDetail(task, mapId) {
   const bring = questCarryForTask(task, mapId);
   if (!bring.empty) wrap.appendChild(questBringBox(bring));
   const inventoryPanel = questInventory.create(task.id, { onRows: items => objectives.coverCollection?.(items) });
-  wrap.appendChild(inventoryPanel);
+  wrap.append(questRequirementsFor(task), inventoryPanel);
   // 谁勾选的（自己 + 队友，房间共享了勾选才有队友）——展开就能看到具体是谁
   const owners = questOwnersOf(task.id);
   if (owners.size) {

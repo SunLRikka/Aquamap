@@ -163,7 +163,7 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
     if (marker?.callout && (!marker.landmarkKey || marker.callout.origin === 'local' || roomCalloutScope(getRoom()))) return edit(marker.callout);
     if (marker?.landmarkKey) {
       const target = marker.landmarkKey;
-      return edit({ ...point, target, id: `${point.map.slice(0, 22)}-${target}`, x: marker.x, y: marker.y, z: marker.z,
+      return edit({ ...point, target, id: `${point.map.slice(0, 22)}-${target}`,
         name: marker.defaultName, origin: 'new' });
     }
     edit({ ...point, id: crypto.randomUUID(), origin: 'new' });

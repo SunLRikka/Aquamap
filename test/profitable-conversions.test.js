@@ -7,9 +7,9 @@ const amount = (item, count = 1) => ({ item, count });
 const vendor = p => ({ sell: [{ t: 'vendor', p }] });
 const noFlea = (id, p) => ({ id, name: id, types: ['noFlea'], p: { regular: vendor(p) } });
 const flea = (id, last, base, sell = 1, extra = {}) => ({ id, p: { regular: { ...vendor(sell), last, base, offers: 1, ...extra } } });
-const craft = (overrides = {}) => ({ id: 'craft', mode: 'regular', stationId: 'bench-id', level: 2,
+const craft = (overrides = {}) => ({ id: 'craft', mode: 'regular', stationId: 'bench-id', level: 2, taskUnlock: null,
   require: [amount('input', 2), amount('cost')], reward: [amount('reward', 2)], ...overrides });
-const barter = (overrides = {}) => ({ id: 'barter', mode: 'regular', traderId: 'trader-id', trader: 'mechanic', level: 2,
+const barter = (overrides = {}) => ({ id: 'barter', mode: 'regular', traderId: 'trader-id', trader: 'mechanic', level: 2, taskUnlock: null,
   require: [amount('input', 2), amount('cost')], reward: [amount('reward', 2)], ...overrides });
 function fixture({ recipes = { crafts: [craft()] }, items = [noFlea('input', 10000), flea('cost', 5000, 5000), noFlea('reward', 25000)], ...overrides } = {}) {
   return { index: buildConversionIndex({ ...recipes, hideout: { modules: [{ id: 'bench-id', normalizedName: 'workbench' }] } }),
@@ -120,4 +120,28 @@ test('shared renderer replaces one hint safely and hides it on an empty or disab
   assert.equal(host.hidden, true);
   assert.equal(host.title, '');
   assert.equal(host.children.length, 0);
+});
+
+test('incomplete recipe metadata and unconfirmed ancillary flea access suppress conversion hints', () => {
+  const stale = craft();
+  delete stale.taskUnlock;
+  assert.equal(bestConversionHint(fixture({ recipes: { crafts: [stale, craft({ taskUnlock: [null] })] } })), null);
+  const cost = { ...flea('cost', 5000, 5000), minFlea: 25 };
+  const items = [noFlea('input', 10000), cost, noFlea('reward', 25000)];
+  const context = { hideoutLevels: { workbench: 2 }, playerStatus: { pmcLevel: 25 } };
+  assert.ok(bestConversionHint(fixture({ items, context })));
+  assert.equal(bestConversionHint(fixture({ items, context: { ...context, playerStatus: { pmcLevel: 24 } } })), null);
+});
+
+test('unknown direct-sale flea access does not create a saving relative to an artificially low baseline', () => {
+  const items = [{ ...flea('input', 20000, 20000, 1000), minFlea: 25 }, noFlea('cost', 1000), noFlea('reward', 14000)];
+  const context = { hideoutLevels: { workbench: 2 }, playerStatus: { pmcLevel: null } };
+  assert.equal(bestConversionHint(fixture({ items, context })), null);
+  assert.ok(bestConversionHint(fixture({ items, context: { ...context, playerStatus: { pmcLevel: 24 } } })));
+});
+
+test('eligible barter hints display Roman loyalty in the shared payload', () => {
+  const options = fixture({ recipes: { barters: [barter()] }, nameTrader: () => 'Mechanic',
+    context: { playerStatus: { traders: { 'trader-id': { level: 2 } } } } });
+  assert.equal(bestConversionHint(options).levelLabel, 'LL II');
 });

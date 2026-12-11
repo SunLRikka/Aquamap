@@ -2,7 +2,8 @@
 
 const { bestBackpackPrice } = require('./backpack-value');
 const { isMode, recipeMode } = require('./game-mode');
-const { missingUnlocks } = require('../renderer/common/player-state');
+const { formatTraderLevel } = require('../renderer/common/trader-level');
+const { missingUnlocks, hasKnownTaskUnlock } = require('../renderer/common/player-state');
 
 const MIN_GAIN = 5000;
 const MIN_GAIN_RATIO = 0.20;
@@ -22,11 +23,10 @@ function fleaListingFee(base, quote, count = 1, intelligenceLevel = 0) {
 
 // The existing backpack quote selector owns quote validity and current-mode-only
 // semantics. If vendor beats even gross flea, there is no fee calculation to do.
-function netSale(item, mode, count, intelligenceLevel, pmcLevel, requireKnownFleaAccess = false) {
+function netSale(item, mode, count, intelligenceLevel, pmcLevel) {
   if (!item) return null;
   const gross = bestBackpackPrice(item, mode);
-  const fleaLocked = positiveInt(item.minFlea) && (positiveInt(pmcLevel)
-    ? pmcLevel < item.minFlea : requireKnownFleaAccess);
+  const fleaLocked = positiveInt(item.minFlea) && !(pmcLevel >= item.minFlea);
   if (!fleaLocked && !gross.priceComplete) return null;
   if (gross.priceSource === 'trader') {
     const total = gross.unitPrice * count;
@@ -69,7 +69,8 @@ function buildConversionIndex({ barters = [], crafts = [], hideout } = {}) {
     for (const recipe of list || []) {
       const ownerId = kind === 'craft' ? recipe?.stationId : recipe?.traderId;
       if (!validId(recipe?.id) || !validId(ownerId) || !positiveInt(recipe.level)) continue;
-      if (!['regular', 'pve'].includes(recipe.mode)) continue;
+      if (!['regular', 'pve'].includes(recipe.mode) || (kind === 'barter' && !formatTraderLevel(recipe.level))) continue;
+      if (!hasKnownTaskUnlock(recipe)) continue;
       const inputs = tally(recipe.require);
       const outputs = tally(recipe.reward);
       if (!inputs || !outputs) continue;
@@ -100,6 +101,9 @@ function bestConversionHint({ index, itemsById, itemId, mode, context, count = n
   const levels = context.hideoutLevels || {};
   const intelligenceLevel = levels['intelligence-center'] ?? levels['5d484fdf654e7600691aadf8'] ?? 0;
   const pmcLevel = context.playerStatus?.pmcLevel;
+  // Unknown access can understate the direct-sale comparison and manufacture
+  // a profit. Require known access when a valid flea quote could be the baseline.
+  if (!positiveInt(pmcLevel) && positiveInt(item.minFlea) && bestBackpackPrice(item, mode).priceSource === 'flea') return null;
   const sell = (entry, units) => netSale(entry, mode, units, intelligenceLevel, pmcLevel);
   let best = null;
   for (const { kind, recipe, inputs, outputs, stationKey } of candidates) {
@@ -116,16 +120,21 @@ function bestConversionHint({ index, itemsById, itemId, mode, context, count = n
       if (id === itemId) continue;
       const material = itemsById.get(id);
       const quote = material && bestBackpackPrice(material, mode);
-      if (!quote?.priceComplete) { otherCost = NaN; break; }
-      otherCost += quote.unitPrice * units;
+      const noFlea = material?.fleaAllowed === false || material?.types?.includes('noFlea');
+      const listing = material?.p?.[mode];
+      // Vendor bids describe the opportunity cost of owned no-flea material.
+      // When buying at flea, use the current listing rather than the bid.
+      const price = noFlea ? quote?.unitPrice : positiveInt(material?.minFlea) && !(pmcLevel >= material.minFlea)
+        ? null : [listing?.last, listing?.avg].find(positiveInt);
+      if (!quote?.priceComplete || !positiveInt(price)) { otherCost = NaN; break; }
+      otherCost += price * units;
     }
     if (!Number.isSafeInteger(otherCost)) continue;
     let proceeds = 0;
     const rewards = [];
     for (const [id, units] of outputs) {
       const reward = itemsById.get(id);
-      // With unknown PMC level, an item-specific flea gate cannot be confirmed for proceeds.
-      const value = netSale(reward, mode, units, intelligenceLevel, pmcLevel, true);
+      const value = sell(reward, units);
       if (value === null) { proceeds = NaN; break; }
       proceeds += value;
       rewards.push({ itemId: id, name: reward.name || reward.nameEn || id, count: units });
@@ -150,6 +159,7 @@ function bestConversionHint({ index, itemsById, itemId, mode, context, count = n
       ownerName: kind === 'barter' ? nameTrader(recipe.traderId, recipe.trader) || recipe.trader || '商人'
         : nameStation(stationKey || recipe.stationId) || '藏身处',
       level: recipe.level,
+      ...(kind === 'barter' ? { levelLabel: 'LL ' + formatTraderLevel(recipe.level) } : {}),
       outputs: rewards,
       perSlot, extraPerSlot,
     };

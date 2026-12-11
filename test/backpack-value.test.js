@@ -44,7 +44,7 @@ test('ROI separates ordinary view, stash, own sections, and positively identifie
   pockets(875, 645);
   rect(1055, 230, 86, 168);
   rect(1051, 875, 170, 84);
-  assert.deepEqual(detectBackpackRegions(image).regions.map(r => r.source), ['rig', 'pockets', 'pockets', 'pockets', 'pockets', 'backpack']);
+  assert.deepEqual(detectBackpackRegions(image).regions.filter(r => r.source !== 'equipment').map(r => r.source), ['rig', 'pockets', 'pockets', 'pockets', 'pockets', 'backpack']);
   h(1686, 1264, 840);
   assert.deepEqual(detectBackpackRegions(image), { status: 'stash', regions: [] });
   loot();
@@ -152,7 +152,7 @@ test('背包开关与阈值共享保存和恢复规则，保留零、旧版字�
   assert.deepEqual(normalizeBackpackSettings(), DEFAULT_BACKPACK_SETTINGS);
   const initial = normalizeBackpackSettings({ backpackValueThreshold: '12543', backpackValueEnabled: false });
   const saved = normalizeBackpackSettings({ backpackCloseOnTab: false, backpackHudEnabled: false, backpackGridEnabled: true,
-    backpackHudShowUnitPrice: false, backpackHudScale: '1.25', backpackIncludeEquipment: true }, initial);
+    backpackHudShowUnitPrice: false, backpackHudScale: '1.25' }, initial);
   const restored = normalizeBackpackSettings(JSON.parse(JSON.stringify(saved)));
   assert.deepEqual(restored, saved);
   assert.equal(restored.backpackValueThreshold, 12543);
@@ -162,6 +162,17 @@ test('背包开关与阈值共享保存和恢复规则，保留零、旧版字�
     assert.equal(normalizeBackpackSettings({ backpackValueThreshold: bad }, restored).backpackValueThreshold, 12543);
   }
   assert.equal(normalizeBackpackSettings({ backpackValueThreshold: 0 }, restored).backpackValueThreshold, 0);
+  assert.deepEqual(restored.excludedEquipment, {});
+  assert.equal(restored.protectFirNeeds, true);
+  assert.equal(restored.protectNonFirNeeds, true);
+  const equipped = normalizeBackpackSettings({ excludedEquipment: { primary: true, holster: true },
+    protectFirNeeds: false }, restored);
+  const sparsePatch = normalizeBackpackSettings({ excludedEquipment: { primary: false, holster: 'false', rig: true },
+    protectFirNeeds: 'true', protectNonFirNeeds: false }, equipped);
+  assert.deepEqual(sparsePatch.excludedEquipment, { holster: true });
+  assert.equal(sparsePatch.protectFirNeeds, false);
+  assert.equal(sparsePatch.protectNonFirNeeds, false);
+  assert.deepEqual(normalizeBackpackSettings(JSON.parse(JSON.stringify(sparsePatch))), sparsePatch);
 });
 
 test('先交付价格和带数量的任务需求，再根据 √ 释放或保持保护', async () => {
@@ -192,6 +203,30 @@ test('先交付价格和带数量的任务需求，再根据 √ 释放或保持
   assert.deepEqual(confirmed.requirements, before.requirements);
 });
 
+test('FIR 与非 FIR 缺口独立保护，未知需求仍待核对', () => {
+  const task = { kind: 'task', text: '带√任务', count: 2, fir: true };
+  const hideout = { kind: 'hideout', text: '普通藏身处', count: 1, fir: false };
+  const getNeeds = () => ({ rows: [task, hideout], inventory: { remaining: 3, firRemaining: 2 } });
+  const noFir = rowOf({ getNeeds, protectFirNeeds: false }, { fir: 'pending' });
+  assert.equal(noFir.advice, 'keep');
+  assert.equal(noFir.fir, 'pending');
+  assert.equal(noFir.firPending, false);
+  assert.deepEqual(noFir.requirements, [hideout]);
+  const firOnly = { getNeeds, protectNonFirNeeds: false };
+  const pending = rowOf(firOnly, { fir: 'pending' });
+  assert.equal(pending.advice, 'keep');
+  assert.equal(pending.firPending, true);
+  assert.deepEqual(pending.requirements, [task]);
+  const noBadge = rowOf(firOnly, { fir: 'absent' });
+  assert.equal(noBadge.advice, 'low');
+  assert.deepEqual(noBadge.requirements, []);
+  assert.equal(rowOf(firOnly, { fir: 'confirmed' }).advice, 'keep');
+  const disabled = { protectFirNeeds: false, protectNonFirNeeds: false };
+  assert.equal(rowOf({ ...disabled, getNeeds }, { fir: 'confirmed' }).advice, 'low');
+  assert.equal(rowOf({ ...disabled, getNeeds: () => null }).advice, 'review');
+  assert.equal(rowOf({ ...disabled, getNeeds }, { item: { ...plainItem, nameEn: 'Euros' } }).advice, 'keep');
+});
+
 test('弹层画面可选估值装备，医疗耐久尾字与截断短名单独处理', async () => {
   const { image, rect, pockets, label, pixel } = gameFrame();
   pockets(875, 645);
@@ -202,11 +237,23 @@ test('弹层画面可选估值装备，医疗耐久尾字与截断短名单独�
   const gun = { ...plainItem, id: 'gun', name: '步枪', short: 'M4A1', w: 5, h: 2, types: ['gun'] };
   const med = { ...plainItem, id: 'med', name: '止血剂', w: 1, h: 1, types: ['meds'] };
   const mag = { ...plainItem, id: 'mag', name: '弹鼓', short: 'PMAG D-60', w: 1, h: 2 };
-  assert.equal(detectBackpackRegions(image).regions.filter(r => r.source === 'equipment').length, 0);
+  const { BACKPACK_EQUIPMENT_SLOTS } = require('../src/backpack-value-contract');
+  assert.equal(BACKPACK_EQUIPMENT_SLOTS.length, 11);
+  assert.deepEqual(detectBackpackRegions(image).regions.filter(r => r.source === 'equipment').map(r => r.container),
+    BACKPACK_EQUIPMENT_SLOTS);
+  assert.deepEqual(detectBackpackRegions(image, { excludedEquipment: { primary: true, scabbard: true, earpiece: true } })
+    .regions.filter(r => r.source === 'equipment').map(r => r.container),
+    BACKPACK_EQUIPMENT_SLOTS.filter(key => !['primary', 'scabbard', 'earpiece'].includes(key)));
   const result = await analyzeBackpackImage({ ...image, includeEquipment: true, economyItems: [gun, med, mag],
     getNeeds: emptyNeeds, ocrBox: box => box.x < 875 ? 'M4A1 Custom' : box.y < 700 ? '止血剂 5' : 'PMAG D-6' });
   assert.deepEqual(result.rows.map(r => [r.itemId, r.count]), [['med', 1], ['mag', 1], ['gun', 1]]);
   assert.deepEqual(result.rows[2].bounds, { x: 87, y: 668, w: 421, h: 167 });
   assert.equal(result.rows[2].container, 'primary');
   assert.equal(result.rows[2].width, 5);
+  const excluded = await analyzeBackpackImage({ ...image, includeEquipment: true, excludedEquipment: { primary: true },
+    economyItems: [gun, med, mag], getNeeds: emptyNeeds, ocrBox: box => {
+      assert.ok(box.x >= 875, 'excluded equipment should never reach OCR');
+      return box.y < 700 ? '止血剂 5' : 'PMAG D-6';
+    } });
+  assert.deepEqual(excluded.rows.map(row => row.itemId), ['med', 'mag']);
 });

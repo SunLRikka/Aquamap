@@ -82,11 +82,11 @@ const { ScreenshotWatcher } = require('./src/screenshot-watcher');
 const { defaultScreenshotDir, resolveScreenshotDir } = require('./src/screenshot-path');
 const { parseScreenshotFilename } = require('./src/parsers');
 const { createBackpackCropReader } = require('./src/backpack-value-crops');
-const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors, createDoublePress } = require('./src/raid-experience-state');
-const { getRaidExtractBox, recognizeRaidExtracts } = require('./src/raid-extracts');
+const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors } = require('./src/raid-experience-state');
+const { createRaidExtractCapture } = require('./src/raid-extracts-capture');
 const { createBackpackHud, backpackHudBounds, backpackGridBounds, backpackDismissKey } = require('./src/backpack-hud');
 const { mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
-const { createRaidScreenshotJob, readRaidPng } = require('./src/raid-screenshot-job');
+const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
 const { detectBackpackRegions, analyzeBackpackImage } = require('./src/backpack-value');
 const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_SETTINGS, normalizeBackpackSettings } = require('./src/backpack-value-contract');
 const { AutoShotRunner, normalizeKeyCombo, keyDisplayName, clampIntervalSec, dryRunRequested } = require('./src/auto-shot');
@@ -1743,7 +1743,7 @@ function readQuestInventory(e, request) {
 function adjustQuestInventory(e, request) {
   const { mode, itemId, delta, basis = 'total' } = inventoryRequest(e, request, 'itemId');
   if (delta !== 1 && delta !== -1) throw new Error('Invalid inventory delta');
-  if (!['total', 'fir'].includes(basis)) throw new Error('Invalid inventory basis');
+  if (!['total', 'fir', 'nonFir'].includes(basis)) throw new Error('Invalid inventory basis');
   ensureNeedsIndex();
   const table = reqDump?.modes?.[recipeMode(mode)];
   if (!table || !Object.prototype.hasOwnProperty.call(table, itemId)) throw new Error('Unknown task inventory item');
@@ -2004,9 +2004,7 @@ function econName(id) {
 }
 /** 交换配方里的商人名：优先查表，查不到退回 dump 里的 slug（ref / prapor…），别显示一串 id */
 function barterTraderName(b) {
-  const t = econTraders && b && econTraders[b.traderId];
-  if (t && t.name) return t.name;
-  return (b && b.trader) ? String(b.trader) : '商人';
+  return traderName(b?.traderId || b?.trader, b?.trader || '商人');
 }
 
 /** 产出这把钥匙的交换配方（按游戏模式过滤；只留前几条，浮窗/详情页放不下更多） */
@@ -3601,6 +3599,7 @@ let settings = null;
 const state = {
   mapId: null,        // detail.id
   raidExtracts: null,
+  raidMapId: null,
   localRoute: null,
   mapKey: null,
   floor: 'auto',      // 'auto' | svgLayer 名
@@ -3851,10 +3850,7 @@ function envFields() {
 
 function broadcast(patch) {
   const mapChanged = Object.hasOwn(patch, 'mapId') && patch.mapId !== state.mapId;
-  if (mapChanged) {
-    invalidateRaidExtractCapture();
-    patch = { ...patch, raidExtracts: null, localRoute: null };
-  }
+  if (mapChanged) patch = { ...patch, localRoute: null };
   Object.assign(state, patch);
   // 记住最后看的那张图：下次启动直接恢复到它（见 whenReady 里的"启动地图"）。
   // 放在这里是因为换图的所有入口（日志识别 / 手动选图 / 资料库跳转）最后都走 broadcast，
@@ -3864,8 +3860,8 @@ function broadcast(patch) {
     scheduleSettingsSave();
   }
   // 换图（日志识别 / 手动选图 / 楼层）顺手上报给房间：队友能看到"他在哪张图"
-  if (room && Object.hasOwn(patch, 'raidExtracts')) pushRaidContext();
   if (room && Object.prototype.hasOwnProperty.call(patch, 'mapId')) room.setMap(state.mapId);
+  if (room && (mapChanged || Object.hasOwn(patch, 'raidExtracts'))) pushRaidContext();
   const roomSnap = room ? room.snapshot() : null;
   for (const win of BrowserWindow.getAllWindows()) {
     if (win.isDestroyed()) continue;
@@ -4497,6 +4493,7 @@ function applyLogEvent(ev) {
   feedAutoShow(ev);
   // 回到菜单 = 本局结束（见 src/parsers.js 第 6 条）：自动截图别在菜单里瞎按键，
   // 自动开图那边也会顺手把窗口收起来。
+  if (ev.type === 'profile-selected') state.raidMapId = null;
   if (ev.type === 'profile-selected' && raidSeen) {
     raidSeen = false;
     resetRaidExtracts();
@@ -4531,6 +4528,8 @@ function applyLogEvent(ev) {
     // 清空截图目录（用户 2026-11-27 选方案 A：每次匹配清空）。
     // 游戏自动截图 + 软件按 F2 截的都堆在这里，不清理会越积越多。
     clearScreenshotsDir(ev.type === 'matching-start' ? '开始匹配' : '匹配成功');
+    state.raidMapId = null;
+    resetRaidExtracts();
     // 新的一局开始了：把提醒额度复位。**不在这里提醒** —— 匹配那一刻日志里还没有地图，
     // 拿软件当前显示的图猜会猜错（实测显示海岸线、实际进的是灯塔），
     // 而 scene-preset 通常只在 1~2 秒后就到，那时地图是确定的。
@@ -4560,6 +4559,7 @@ function applyLogEvent(ev) {
     // 识图统一走 mapsData.getByRaidCode：活动图（工厂疫区 factory_event）和主图共用 key，
     // 这里要是自己去查 RAIDCODE_TO_MAPKEY，人在疫区里会给你开普通工厂。
     const detail = mapsData.getByRaidCode(raidCode);
+    state.raidMapId = detail?.id ?? null;
     if (!detail) {
       appLog(`UNMAPPED raidCode: ${raidCode} by ${ev.type} (日志里有这张图，但表里没有)`);
     } else if (detail.id !== state.mapId) {
@@ -6665,7 +6665,9 @@ async function runBackpackAnalysis(bytes, context) {
   if (image.isEmpty()) return { reason: '图片解码失败' };
   const { width, height } = image.getSize();
   const pixels = image.toBitmap();
-  const detection = detectBackpackRegions({ width, height, pixels }, { includeEquipment: context.includeEquipment });
+  const detection = detectBackpackRegions({ width, height, pixels }, {
+    excludedEquipment: context.excludedEquipment,
+  });
   if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true };
   if (!ensureEconIndex() || !econByText) return { reason: '物价索引不可用' };
   const io = fs.promises;
@@ -6678,7 +6680,8 @@ async function runBackpackAnalysis(bytes, context) {
     const decorate = payload => ({ ...withBackpackConversionHints(payload, makeConversionQuote(context.mode)),
       display: backpackDisplaySettings() });
     const payload = await analyzeBackpackImage({ width, height, pixels, detection, byText: econByText,
-      mode: context.mode, threshold: context.threshold, getNeeds: backpackNeeds,
+      mode: context.mode, threshold: context.threshold, getNeeds: backpackNeeds, loadItemIcon: loadStashItemIcon,
+      protectFirNeeds: context.protectFirNeeds, protectNonFirNeeds: context.protectNonFirNeeds,
       onProvisional: provisional => {
         if (canAnalyzeBackpack(context)) backpackHud.show({ payload: decorate(provisional), context });
       },
@@ -6699,25 +6702,30 @@ const raidScreenshotJob = createRaidScreenshotJob({
   log: message => appLog(`[backpack] ${message}`),
 });
 
-// 游戏里的 O 键只观察物理按键。常规游戏截图优先，随后仅采集游戏窗口右上的撤离区域。
-let raidExtractCapture = null;
-let raidExtractRead = null;
-let raidExtractTimer = null;
-const raidExtractHotkey = createDoublePress({ enabled: canCaptureRaidExtracts, trigger: beginRaidExtractCapture });
-
-function canCaptureRaidExtracts() {
-  return settings.ocrEnabled !== false && !!state.mapId && inRaidNow() && !questShot;
-}
-
-function isCurrentRaidExtractCapture(job) {
-  return raidExtractCapture === job && job.mapId === state.mapId && job.directory === settings.screenshotsPath
-    && job.raidStartedAt === raidSeenAt && canCaptureRaidExtracts();
-}
+// 优先用游戏截图，缺失时仅采集游戏 HUD 的撤离区域。
+const raidExtractCapture = createRaidExtractCapture({
+  getContext: () => settings.ocrEnabled !== false && state.raidMapId && inRaidNow() && !questShot ? {
+    mapId: state.raidMapId, startedAt: raidSeenAt, session: raidSession, directory: settings.screenshotsPath,
+  } : null,
+  getExtracts: mapId => mapsData.getById(mapId)?.extracts,
+  isForeground: gameForegroundNow,
+  ensureReady: async () => {
+    if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
+    return paddleReady;
+  },
+  request: paddleRequest,
+  decodeImage: bytes => {
+    const image = nativeImage.createFromBuffer(bytes);
+    return image.isEmpty() ? null : { ...image.getSize(), pixels: image.toBitmap() };
+  },
+  tempRoot: QUEST_SHOT_TMP_ROOT,
+  publish: raidExtracts => broadcast({ raidExtracts }),
+  log: message => appLog(`[extracts] ${message}`),
+});
+const raidExtractHotkey = raidExtractCapture.hotkey;
 
 function invalidateRaidExtractCapture() {
-  raidExtractHotkey.reset();
-  raidExtractCapture = null;
-  clearTimeout(raidExtractTimer);
+  raidExtractCapture.invalidate();
 }
 
 function resetRaidExtracts() {
@@ -6727,81 +6735,15 @@ function resetRaidExtracts() {
 
 function pushRaidContext() {
   if (!room) return;
-  const extracts = state.raidExtracts?.entries.filter(entry => entry.status === 'available').map(entry => entry.id);
+  const extracts = state.raidExtracts?.mapId === state.mapId
+    ? state.raidExtracts.entries.filter(entry => entry.status === 'available').map(entry => entry.id) : null;
   room.setRaidContext({ memberColor: settings.memberColor, extracts: extracts ?? null });
-}
-
-function beginRaidExtractCapture() {
-  clearTimeout(raidExtractTimer);
-  const job = { mapId: state.mapId, directory: settings.screenshotsPath, raidStartedAt: raidSeenAt, at: Date.now(), pending: false };
-  raidExtractCapture = job;
-  raidExtractTimer = setTimeout(() => {
-    if (isCurrentRaidExtractCapture(job) && !job.pending) void processRaidExtractCapture(job);
-  }, 185);
-}
-
-function queueRaidExtractScreenshot(info) {
-  const job = raidExtractCapture;
-  if (!job || !isCurrentRaidExtractCapture(job) || job.pending || info.dir !== job.directory
-      || info.at < job.at || Date.now() - job.at > 900) return;
-  const input = readRaidPng(info.path).catch(() => null);
-  const read = { path: info.path, input };
-  raidExtractRead = read;
-  void input.finally(() => { if (raidExtractRead === read) raidExtractRead = null; });
-  void processRaidExtractCapture(job, input);
 }
 
 async function deleteRaidScreenshot(file) {
   if (!file) return;
-  if (raidExtractRead?.path === file) await raidExtractRead.input;
+  await raidExtractCapture.waitForRead(file);
   await raidScreenshotJob.deleteFile(file);
-}
-
-async function processRaidExtractCapture(job, screenshotBytes) {
-  job.pending = true;
-  const io = fs.promises;
-  let scratch;
-  let input;
-  try {
-    const extracts = mapsData.getById(job.mapId)?.extracts;
-    if (!extracts?.length || await gameForegroundNow() !== true || !isCurrentRaidExtractCapture(job)) return;
-    if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
-    if (!paddleReady || !isCurrentRaidExtractCapture(job)) return;
-    await io.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
-    scratch = await io.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT, 'extracts-'));
-    const bytes = await screenshotBytes;
-    let image;
-    let origin;
-    let ocrBox;
-    if (bytes) {
-      input = path.join(scratch, 'capture.png');
-      image = nativeImage.createFromBuffer(bytes);
-      await io.writeFile(input, bytes, { flag: 'wx' });
-      ocrBox = async ({ x, y, w, h }) => JSON.parse(await paddleRequest(JSON.stringify({ file: input, box: [x, y, w, h] })));
-    } else {
-      input = path.join(scratch, 'region.png');
-      const { x, y, w, h } = getRaidExtractBox(10000, 10000);
-      if (!isCurrentRaidExtractCapture(job)) return;
-      const result = JSON.parse(await paddleRequest(JSON.stringify({ raidScreen: [x, y, w, h], captureFile: input }), 6000,
-        () => isCurrentRaidExtractCapture(job) && Date.now() - job.at <= 1500));
-      if (!result) return;
-      if (result?.error) throw new Error(result.error);
-      image = readNativeImage(input);
-      origin = { x: 0, y: 0 };
-      ocrBox = async () => result;
-    }
-    if (image.isEmpty() || !isCurrentRaidExtractCapture(job)) return;
-    const { width, height } = image.getSize();
-    const entries = await recognizeRaidExtracts({ width, height, origin, pixels: image.toBitmap(), extracts, ocrBox });
-    if (entries.length && isCurrentRaidExtractCapture(job)) broadcast({ raidExtracts: { mapId: job.mapId, entries } });
-    appLog(`[extracts] ${entries.length} 个点 · ${Date.now() - job.at}ms`);
-  } catch (error) {
-    appLog(`[extracts] 识别失败 · ${error.message}`);
-  } finally {
-    if (input) await io.unlink(input).catch(() => {});
-    if (scratch) await io.rmdir(scratch).catch(() => {});
-    if (raidExtractCapture === job) raidExtractCapture = null;
-  }
 }
 
 /**
@@ -8499,6 +8441,7 @@ function startWatchers() {
       // 会一直挂着，看起来就是“有时候自动关闭失效”。
       if (autoMiniOpened) closeMiniAfterRaid('日志会话切换');
       raidSession = s.session || null;
+      state.raidMapId = null;
       raidSeen = false;
       resetRaidExtracts();
       raidSeenAt = 0;
@@ -8515,10 +8458,12 @@ function startWatchers() {
     // 任意新截图（不管带不带坐标）：正在收集"截图添加任务"就收下
     const collecting = !!questShot;
     questShotTakeFile(info.file);
-    if (!collecting) queueRaidExtractScreenshot(info);
+    if (!collecting) raidExtractCapture.queueScreenshot(info);
     const context = { mode: currentGameMode(), map: state.mapId, session: raidSession, startedAt: raidSeenAt,
       directory: info.dir, threshold: settings.backpackValueThreshold, hudRevision: backpackHud.revision(),
-      includeEquipment: settings.backpackIncludeEquipment, shotRevision: backpackShotRevision };
+      excludedEquipment: settings.excludedEquipment,
+      protectFirNeeds: settings.protectFirNeeds, protectNonFirNeeds: settings.protectNonFirNeeds,
+      shotRevision: backpackShotRevision };
     if (/\.png$/i.test(info.file) && canAnalyzeBackpack(context)) context.shotRevision = ++backpackShotRevision;
     if (!raidScreenshotJob.enqueue(context.directory, info.file, context) && (raidSeen || collecting)) {
       appLog(`[backpack] 跳过：${backpackSkipReason(context) || '截图不适用或上一张仍在处理'}`);

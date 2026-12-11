@@ -22,6 +22,7 @@ import { groupZones, zonesText, zonesTitle } from './common/gear-zones.js';
 import { foldText } from './common/search-fold.js';
 import { chanceSpotsText } from './common/key-chance.js';
 import './common/display-names.js';
+import './common/trader-level.js';
 import { mountPlayerStatusEditor } from './common/player-status-editor.js';
 import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
 import { RUB_ID, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
@@ -29,6 +30,7 @@ import { RUB_ID, aggregateCollection, collectionProgress, unfinishedLevels, rema
 import { createRitualUI } from './common/ritual-ui.js';
 
 const api = window.api;
+const { formatTraderLevel } = globalThis.AquaTraderLevel;
 const $ = function (sel) { return document.querySelector(sel); };
 
 /* ===========================================================================
@@ -1253,7 +1255,7 @@ function keyExtraHtml(info) {
   }
   for (const b of (acq.barters || [])) {
     const req = (b.require || []).map(function (r) { return escapeHtml(r.name) + ' ×' + r.count; }).join(' + ');
-    const who = escapeHtml(b.trader) + (b.level ? ' Lv' + b.level : '');
+    const who = escapeHtml(b.trader) + (formatTraderLevel(b.level) ? ' LL ' + formatTraderLevel(b.level) : '');
     acqRows.push(['交换', who + '：用 ' + (req || '—') + ' 换' + (b.taskUnlock ? '（需任务 ' + escapeHtml(b.taskUnlock) + '）' : '')]);
   }
   // 用户 2026-11-15："资料库里面的排列方式也要跟信息卡一样"（指钥匙详情）——
@@ -1520,14 +1522,31 @@ const UNLOCK_COLUMN = {
     if (!missing.length) return '<span class="unlocked-label">已解锁</span>';
     return '<ul class="missing-unlocks">' + missing.map(({ type, id, level }) => {
       const message = type === 'station' ? stationLabel(id) + ' Lv ' + level
-        : type === 'trader' ? traderName(id) + ' LL ' + level
+        : type === 'trader' ? traderName(id) + ' LL ' + formatTraderLevel(level)
+          : type === 'pmc' ? '跳蚤需要 PMC Lv ' + level
           : type === 'task' ? '完成任务：' + (taskNamesById?.get(id) || id)
             : type === 'offer-unknown' ? '报价缺少解锁条件'
               : '角色进度暂不可用';
-      return '<li>' + escapeHtml(message) + '</li>';
+      let content = escapeHtml(message);
+      if (type === 'trader' || type === 'pmc' || (type === 'station' && hideoutModules().some(module => module.id === id))) {
+        content = '<button type="button" class="requirement-link" data-act="open-unlock" data-kind="' + type +
+          '" data-id="' + escapeHtml(id) + '">' + content + '</button>';
+      } else if (type === 'task' && /^[a-f0-9]{24}$/i.test(id)) {
+        content = '<button type="button" class="requirement-link" data-act="open-url" data-url="https://www.eftarkov.com/task/' +
+          escapeHtml(id) + '">' + content + '</button>';
+      }
+      return '<li>' + content + '</li>';
     }).join('') + '</ul>';
   },
 };
+
+function traderOfferCell(row, context) {
+  const player = context?.playerStatus?.traders?.[traderIdFor(row.traderId)];
+  const level = formatTraderLevel(player?.level);
+  const standing = player?.standing ?? '—';
+  return escapeHtml(row.trader) +
+    '<span class="cell-sub">当前 LL ' + (level || '—') + ' · 声望 ' + escapeHtml(standing) + '</span>';
+}
 
 function stationLabel(stationId) {
   const mod = hideoutModules().filter(function (m) { return m.id === stationId; })[0];
@@ -1676,8 +1695,8 @@ function renderBarter() {
     { key: 'reward', label: '换取物品', sortDir: 'asc', value: function (r) { return r.rewards.length ? r.rewards[0].name : ''; }, cell: function (r) { return namesText(r.rewards); } },
     { key: 'rewardCount', label: '数量', sortDir: 'desc', align: 'num', value: function (r) { return r.rewards.length ? r.rewards[0].count : null; }, cell: function (r) { return escapeHtml(countsText(r.rewards)); } },
     { key: 'mats', label: '所需材料', sortable: false, cell: function (r) { return matsText(r.mats); } },
-    { key: 'trader', label: '商人', sortDir: 'asc', value: function (r) { return r.trader; }, cell: function (r) { return escapeHtml(r.trader); } },
-    { key: 'level', label: '等级', sortDir: 'desc', align: 'num', value: function (r) { return r.level; }, cell: function (r) { return r.level == null ? '—' : 'Lv ' + r.level; } },
+    { key: 'trader', label: '商人', sortDir: 'asc', value: r => r.trader, cell: r => traderOfferCell(r, context) },
+    { key: 'level', label: '等级', sortDir: 'desc', align: 'num', value: function (r) { return r.level; }, cell: function (r) { return formatTraderLevel(r.level) ? 'LL ' + formatTraderLevel(r.level) : '—'; } },
     UNLOCK_COLUMN,
     { key: 'cost', label: '材料成本', sortDir: 'desc', align: 'num', value: function (r) { return r.cost; }, cell: function (r) { return rub(r.cost); } },
     { key: 'value', label: '目标价值(跳蚤)', sortDir: 'desc', align: 'num', value: function (r) { return r.value; }, cell: function (r) { return rub(r.value); } },
@@ -1709,15 +1728,20 @@ function renderResale() {
   for (const it of all) {
     if (!matchFields(it, ['name', 'short', 'id'], q)) continue;
     const p = priceRec(it, state.mode);
-    if (!p || p.last == null) continue;
+    if (!p || !(p.last > 0) || p.offers === 0 || it.fleaAllowed === false || it.types?.includes('noFlea')) continue;
     const selected = selectCashOffer(cashOffersFor(it, p.buy, snapshot), state.offerContext, state.onlyUnlocked);
     if (!selected) continue;
-    const { offer: best, missing } = selected;
+    const { offer: best } = selected;
+    const missing = [...selected.missing];
+    if (Number.isInteger(it.minFlea) && it.minFlea > 0 && !(state.offerContext?.playerStatus?.pmcLevel >= it.minFlea)) {
+      missing.push({ type: 'pmc', level: it.minFlea });
+    }
+    if (state.onlyUnlocked && missing.length) continue;
     const profit = p.last - best.p;
     if (profit <= 0) continue;
     rows.push({
       key: it.id, it: it, name: it.name,
-      trader: traderName(best.t), buy: best.p, flea: p.last, profit: profit, missing,
+      trader: traderName(best.t), traderId: best.t, level: best.level, buy: best.p, flea: p.last, profit: profit, missing,
       margin: best.p > 0 ? (profit / best.p) * 100 : null,
     });
   }
@@ -1725,7 +1749,9 @@ function renderResale() {
     { key: 'name', label: '物品', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
       return '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.it.short || '') + '</span>';
     } },
-    { key: 'trader', label: '买入商人', sortDir: 'asc', value: function (r) { return r.trader; }, cell: function (r) { return escapeHtml(r.trader); } },
+    { key: 'trader', label: '买入商人', sortDir: 'asc', value: r => r.trader, cell: r => traderOfferCell(r, state.offerContext) },
+    { key: 'level', label: '所需等级', sortDir: 'desc', align: 'num', value: r => r.level,
+      cell: r => formatTraderLevel(r.level) ? 'LL ' + formatTraderLevel(r.level) : '—' },
     UNLOCK_COLUMN,
     { key: 'buy', label: '买入价', sortDir: 'asc', align: 'num', value: function (r) { return r.buy; }, cell: function (r) { return rub(r.buy); } },
     { key: 'flea', label: '跳蚤价', sortDir: 'desc', align: 'num', value: function (r) { return r.flea; }, cell: function (r) { return rub(r.flea); } },
@@ -1911,7 +1937,11 @@ function showCollectDetail(id) {
   else {
     html += '<table class="mini-table"><thead><tr><th>任务</th><th>商人</th><th class="num">数量</th><th>要求</th></tr></thead><tbody>';
     for (const t of e.tasks) {
-      html += '<tr><td>' + escapeHtml(t.name || '') + '</td><td>' + escapeHtml(t.trader || '—') + '</td>' +
+      const taskName = escapeHtml(t.name || '');
+      const label = /^[a-f0-9]{24}$/i.test(t.questId ?? '')
+        ? '<button type="button" class="requirement-link" data-act="open-url" data-url="https://www.eftarkov.com/task/' +
+          escapeHtml(t.questId) + '">' + taskName + '</button>' : taskName;
+      html += '<tr><td>' + label + '</td><td>' + escapeHtml(t.trader || '—') + '</td>' +
         '<td class="num">' + countText(t.count) + '</td><td>' + (t.fir ? 'FIR' : '任意') + '</td></tr>';
     }
     html += '</tbody></table>';
@@ -2339,7 +2369,15 @@ function applyGoto(o) {
       if (qel) qel.value = '';
     }
   }
-  if (o.id) selectById(o.id);
+  if (o.tab === 'hideout' && typeof o.hideoutModule === 'string') {
+    state.sel.hideout = o.hideoutModule;
+    state.q = '';
+    $('#q').value = '';
+  } else if (o.tab === 'collect' && typeof o.collectionItemId === 'string') {
+    state.sel.collect = o.collectionItemId;
+    state.q = o.collectionItemId;
+    $('#q').value = state.q;
+  } else if (o.id) selectById(o.id);
 }
 function selectById(id) {
   const econ = state.data.economy;
@@ -2476,6 +2514,14 @@ function wireChrome() {
     else if (act === 'open-url') {
       e.preventDefault();
       api.openExternal(el.getAttribute('data-url'));
+    } else if (act === 'open-unlock') {
+      const id = el.getAttribute('data-id');
+      if (el.getAttribute('data-kind') !== 'station') {
+        switchTab('player-status');
+      } else {
+        const mod = hideoutModules().find(module => module.id === id);
+        if (mod) onGoto({ tab: 'hideout', hideoutModule: mod.normalizedName });
+      }
     } else if (act === 'open-player-status') {
       switchTab('player-status');
     } else if (act === 'retry-player-status') {

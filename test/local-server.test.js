@@ -140,3 +140,30 @@ test('接线：设置页有按钮、主进程有 IPC、打包清单带上了服�
   assert.ok(files.includes('server/server.js'), 'build.files 里没有 server/server.js（打包后开不了房）');
   assert.ok(files.includes('server/package.json'), 'build.files 里没有 server/package.json（server.js 要读版本号）');
 });
+
+// 运行时从空日志开始保留同样高度，避免设置弹窗随首批日志重排。
+test('设置页开房日志固定高度，更新时保留手动滚动位置', () => {
+  const vm = require('node:vm');
+  const rule = read('renderer/map.css').match(/\.server-log\s*\{([^}]+)\}/)?.[1] || '';
+  assert.match(rule, /(?:^|[;\s])height:\s*96px/);
+  assert.match(rule, /overflow:\s*auto/);
+  const script = read('renderer/map.js').split('function renderServerState(st) {')[1].split('\nasync function refreshServerStatus')[0];
+  const log = { hidden: true, textContent: '', clientHeight: 96, scrollHeight: 96, scrollTop: 0 };
+  const controls = { '#server-state': {}, '#server-addr': {}, '#server-log': log };
+  const context = vm.createContext({ $: selector => controls[selector], status: null });
+  const render = state => {
+    context.status = state;
+    vm.runInContext(`(function (st) {${script.trimEnd()})(status)`, context);
+  };
+  const running = { running: true, port: 8787, rooms: 0, peers: 0 };
+  render(running);
+  assert.equal(log.hidden, false);
+  render({ ...running, log: ['first', 'second'] });
+  assert.equal(log.textContent, 'first\nsecond');
+  log.scrollTop = 22;
+  log.scrollHeight = 180;
+  render({ ...running, log: ['first', 'second', 'third'] });
+  assert.equal(log.scrollTop, 22);
+  render({ running: false });
+  assert.equal(log.hidden, true);
+});

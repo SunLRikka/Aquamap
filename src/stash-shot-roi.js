@@ -129,7 +129,8 @@ function detectStashSlots(image, region) {
     let total = 0, hits = 0;
     // A divider should form a straight line. Scattered item-art pixels can
     // satisfy the legacy any-offset rule even across the middle of a bottle.
-    const straightSamples = region.kind === 'stash' ? Array(2 * error + 1).fill(0) : null;
+    const requireStraight = region.kind === 'stash' || (vertical && region.kind === 'container');
+    const straightSamples = requireStraight ? Array(2 * error + 1).fill(0) : null;
     for (let p = Math.round(start + margin); p < start + cell - margin; p += 2) {
       total++;
       let pixelHit = false;
@@ -141,7 +142,10 @@ function detectStashSlots(image, region) {
       }
       if (pixelHit) hits++;
     }
-    return hits / total >= .60 && (!straightSamples || Math.max(...straightSamples) / total >= .50);
+    // Vertical fabric texture can sit on one x for about two thirds of
+    // the row. A storage column rail is visible for nearly the full row.
+    const straightCoverage = vertical ? .75 : .50;
+    return hits / total >= .60 && (!straightSamples || Math.max(...straightSamples) / total >= straightCoverage);
   };
   // A label can belong to an item only when the surrounding rectangle is
   // bounded by observed dividers (outer image edges and cropped rows excluded).

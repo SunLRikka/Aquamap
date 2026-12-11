@@ -226,6 +226,7 @@ function objectiveDom() {
 }
 
 async function objectiveHarness(guide = null) {
+  const { createQuestRequirementPanel } = await import('../renderer/common/quest-requirements.js');
   const { questObjectiveModel, objectiveMapGroups, resolveQuestPoint, groupGuideImages, createQuestMapResolver, guideNavigationTarget, wireLightboxImage } = await import('../renderer/common/phase6-map-ui.js');
   const doc = objectiveDom();
   const point = (map, x, z) => ({ map, x, z, y: 0 });
@@ -240,6 +241,7 @@ async function objectiveHarness(guide = null) {
   const view = { clearKeyLink() {}, clearSwitchLink() {}, player: null, setQuestFocus(pin) { this.questFocus = pin; }, clearQuestFocus() { this.questFocus = null; } };
   const ctx = vm.createContext({
     document: doc, $: () => doc.card, traderDisplayName: trader => trader?.name || '',
+    createQuestRequirementPanel, normMode: mode => mode || 'regular',
     quest: { dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), completedObjectives: new Set(), guides: {}, priceIndex: {} },
     questLine: { ignored: new Set(), done: new Set() },
     api: { gotoMap: sel => calls.push(['goto', sel.id, sel.x, sel.z]), selectMap: sel => calls.push(['select', sel.id]), openLibrary: sel => calls.push(['library', sel.tab, sel.id]) },

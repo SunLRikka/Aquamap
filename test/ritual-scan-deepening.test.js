@@ -108,3 +108,14 @@ test('1×1 flash drive defaults on inconclusive art and keeps a confident encryp
   assert.equal(await resolveFlashDrivePair(art, { ...slot, cols: 2 }, [secure, encrypted], () => art), null);
   assert.equal(await resolveFlashDrivePair(art, slot, [encrypted], () => art), null);
 });
+
+test('ritual plans and saved quotes reject unknown eligibility and unusable market data', () => {
+  const unknown = { ...item('unknown', 420000, 55000), minFlea: undefined };
+  const noOffer = item('no-offer', 420000, 0, 0, 0);
+  noOffer.p.regular.avg = 60000;
+  const fallback = item('fallback', 420000, 0);
+  fallback.p.regular.avg = 65000;
+  assert.equal(plan([unknown, noOffer, fallback]).items[0].id, fallback.id);
+  const preset = { threshold: 350001, items: [{ itemId: unknown.id, count: 1 }] };
+  assert.equal(priceRitualPreset(preset, new Map([[unknown.id, unknown]]), 'regular', 60).costSum, null);
+});

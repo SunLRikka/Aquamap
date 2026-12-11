@@ -129,37 +129,3 @@ test('海关七点含同名阵营点、储备站铁路别名与远侧状态列�
   assert.deepEqual(resolve(await recognizeRaidExtracts({ ...input, faction: 'scav' })).slice(2, 4).map(row => row[1]), ['scav', 'scav']);
   assert.deepEqual(await recognizeRaidExtracts({ ...input, ocrBox: async () => ({ lines: [{ ...rows[4], text: 'ZB-1011' }] }) }), []);
 });
-
-// Exercise the real main-process capture entry point without Electron or game files.
-test('主进程收到 0 个点时保留上一帧撤离列表', async () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const vm = require('node:vm');
-  const main = fs.readFileSync(require.resolve('../main.js'), 'utf8');
-  const source = main.match(/^async function processRaidExtractCapture\(.*\) \{[\s\S]+?^\}/m)?.[0];
-  assert.ok(source);
-
-  let raidExtracts;
-  let rows;
-  let broadcasts = 0;
-  const width = 1000, height = 600;
-  const image = { isEmpty: () => false, toBitmap: () => null, getSize: () => ({ width, height }) };
-  const capture = vm.runInNewContext(`(${source})`, {
-    fs: { promises: { mkdir: async () => {}, mkdtemp: async () => 'temp', writeFile: async () => {}, unlink: async () => {}, rmdir: async () => {} } },
-    path, nativeImage: { createFromBuffer: () => image },
-    mapsData: { getById: () => ({ extracts }) }, QUEST_SHOT_TMP_ROOT: 'temp', paddleReady: true,
-    paddleRequest: async () => JSON.stringify({ lines: rows }), gameForegroundNow: async () => true,
-    isCurrentRaidExtractCapture: () => true, recognizeRaidExtracts, appLog: () => {}, raidExtractCapture: null,
-    broadcast: patch => { raidExtracts = patch.raidExtracts; broadcasts++; },
-  });
-  const input = Buffer.from('fake screenshot');
-  const job = { mapId: 'map', at: Date.now() };
-  rows = [line('撤离点01 3号门 已开放', 725, 20, 225)];
-  await capture(job, Promise.resolve(input));
-  assert.equal(raidExtracts.entries[0].id, 'gate');
-  const lastGood = raidExtracts;
-  rows = [line('普通截图', 725, 20)];
-  await capture({ ...job }, Promise.resolve(input));
-  assert.equal(broadcasts, 1);
-  assert.equal(raidExtracts, lastGood);
-});

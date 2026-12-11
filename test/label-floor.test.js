@@ -34,7 +34,9 @@ function labelHeight(lb) {
 
 test('渲染层用地名自带的高度区间，不再写死 0', () => {
   const src = fs.readFileSync(path.join(REPO, 'renderer', 'common', 'map-view.js'), 'utf8');
-  assert.match(src, /const height = labelHeight\(lb\);[\s\S]{0,160}push\(isUpperLabel\(lb\) \? 'labelUpper' : 'label', x, z, height/, '地名标记的高度又写死了');
+  const landmarks = src.match(/for \(const lb of placeLabels\) \{([\s\S]*?)\n    \}/)?.[1] || '';
+  assert.match(landmarks, /const height = labelHeight\(lb\);/);
+  assert.match(landmarks, /push\(isUpperLabel\(lb\) \? 'labelUpper' : 'label', x, z, height/, '地名标记的高度又写死了');
   assert.doesNotMatch(src, /push\('label', x, z, 0,/, '地名标记的高度又写死成 0 了');
   assert.match(src, /function labelHeight\(lb\)/, 'labelHeight 没了');
 });

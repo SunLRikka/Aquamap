@@ -8,11 +8,49 @@
   const format = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 });
   const roubles = value => Number.isFinite(value) ? `₽${format.format(value)}` : '—';
   const sources = { rig: '胸挂', pockets: '口袋', backpack: '背包', right: '右侧物资',
+    earpiece: '耳机', headwear: '头部装备', faceCover: '面罩', armband: '袖标', armor: '护甲', eyewear: '眼镜', dogtag: '狗牌',
     primary: '主武器（吊索）', secondary: '主武器（背部）', holster: '枪套', scabbard: '刀鞘' };
   const advice = { keep: '建议保留', low: '低单格价', review: '待确认', value: '—' };
   const priceSources = { flea: '跳蚤', trader: '商人' };
+  const priceHeadings = [
+    ['unitPrice', byId('unit-heading'), byId('sort-unit')],
+    ['totalPrice', byId('total-heading'), byId('sort-total')],
+    ['perSlot', byId('cell-heading'), byId('sort-cell')],
+  ];
   let phase;
   let revision = 0;
+  let current;
+  let sortKey;
+  let ascending = true;
+  let scaleSetting = 1;
+
+  function resize() {
+    const width = window.innerWidth || 544;
+    const height = window.innerHeight || 335;
+    // Keep the icon and text in proportion with the available area.
+    const scale = Math.sqrt((width / 544) * (height / 335));
+    panel.style.zoom = scaleSetting * Math.min(1.5, Math.max(.75, scale));
+  }
+
+  function updateSortHeadings() {
+    for (const [key, heading, button] of priceHeadings) {
+      const direction = key === sortKey ? (ascending ? 'ascending' : 'descending') : 'none';
+      heading.setAttribute('aria-sort', direction);
+      button.lastElementChild.textContent = direction === 'none' ? '↕' : ascending ? '↑' : '↓';
+    }
+  }
+
+  function orderEntries(entries) {
+    if (!sortKey) return [...entries].sort((a, b) => Number(!a.itemId) - Number(!b.itemId));
+    const protectedEntries = [], priced = [], unpriced = [];
+    for (const entry of entries) {
+      if (entry.advice === 'keep') protectedEntries.push(entry);
+      else if (entry.itemId && Number.isFinite(entry[sortKey])) priced.push(entry);
+      else unpriced.push(entry);
+    }
+    priced.sort((a, b) => (a[sortKey] - b[sortKey]) * (ascending ? 1 : -1));
+    return [...protectedEntries, ...priced, ...unpriced];
+  }
 
   function cell(row, text, className = '') {
     const element = document.createElement('td');
@@ -38,9 +76,10 @@
     decision.append(details);
   }
 
-  function render(payload) {
+  function render(payload, sorting = false) {
     const followUp = phase === 'provisional' && payload?.phase === 'final';
     phase = payload?.phase;
+    current = payload;
     if (payload?.status !== 'inventory') { panel.hidden = true; return; }
     const display = payload.display || {};
     const showUnit = display.backpackHudShowUnitPrice !== false;
@@ -49,9 +88,11 @@
     const showNeeds = display.backpackHudShowNeeds !== false;
     byId('unit-heading').hidden = !showUnit;
     byId('total-heading').hidden = !showTotal;
-    panel.style.zoom = display.backpackHudScale || 1;
-    const entries = Array.isArray(payload.rows) ? [...payload.rows] : [];
-    entries.sort((a, b) => Number(!a.itemId) - Number(!b.itemId));
+    if (priceHeadings.some(([key, heading]) => key === sortKey && heading.hidden)) sortKey = undefined;
+    updateSortHeadings();
+    scaleSetting = display.backpackHudScale || 1;
+    resize();
+    const entries = orderEntries(Array.isArray(payload.rows) ? payload.rows : []);
     const { knownValue = 0, unresolvedRows = 0, lowRows = 0, keepRows = 0 } = payload.totals || {};
     byId('summary').textContent = [
       `已估 ${roubles(knownValue)}`,
@@ -126,7 +167,7 @@
     }
     rows.replaceChildren(fragment);
     scroll.hidden = !entries.length;
-    if (!followUp) scroll.scrollTop = 0;
+    if (sorting || !followUp) scroll.scrollTop = 0;
     byId('empty').hidden = Boolean(entries.length);
     panel.hidden = false;
   }
@@ -134,8 +175,16 @@
   function receive(payload) {
     const next = ++revision;
     if (phase === 'provisional' && payload?.phase === 'final' && window.requestAnimationFrame) {
+      const finish = () => {
+        if (next !== revision) return;
+        revision++;
+        render(payload);
+      };
+      // A backgrounded overlay can stop receiving animation frames.
+      const fallback = window.setTimeout(finish, 150);
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-        if (next === revision) render(payload);
+        window.clearTimeout(fallback);
+        finish();
       }));
     } else render(payload);
   }
@@ -144,6 +193,15 @@
     panel.hidden = true;
     window.api?.dismissBackpackValue?.();
   }
+  for (const [key, heading, button] of priceHeadings) {
+    button.addEventListener('click', () => {
+      if (panel.hidden || heading.hidden) return;
+      ascending = sortKey === key ? !ascending : true;
+      sortKey = key;
+      render(current, true);
+    });
+  }
+  window.addEventListener('resize', resize);
   byId('dismiss').addEventListener('click', dismiss);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !panel.hidden) dismiss();

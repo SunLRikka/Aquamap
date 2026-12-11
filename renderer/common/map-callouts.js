@@ -12,6 +12,13 @@ export function mapLandmarkKey(label) {
   return `label-${(hash >>> 0).toString(36)}`;
 }
 
+export function calloutFloor(callout, baseLayer, layers) {
+  const floor = callout?.floor;
+  if (floor === '__base__') return baseLayer;
+  if (floor && (floor === baseLayer || layers.some(layer => (layer.svgLayer || layer.name) === floor))) return floor;
+  return null;
+}
+
 export function normalizeLocalCallout(raw) {
   if (!raw || typeof raw.name !== 'string' || ![raw.x, raw.y, raw.z].every(n => Number.isFinite(n) && Math.abs(n) <= 100000)) return null;
   if (typeof raw.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(raw.id) ||

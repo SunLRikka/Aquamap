@@ -5,7 +5,7 @@ const { TRADER_IDS } = require('../renderer/common/player-state');
 const ALIASES = {
   prapor: /\bprapor\b|俄商|帕拉波尔|普拉波尔|帕普尔|普拉帕/,
   therapist: /\btherapist\b|治疗师|医生|医疗商|大妈/,
-  fence: /\bfence\b|黑商|跳蚤商|栅栏|销赃人|弗恩斯/,
+  fence: /\bfence\b|黑商|跳蚤商|栅栏|销赃人|弗恩斯|^商人$/,
   skier: /\bskier\b|滑雪者|滑雪商|滑雪哥|斯基尔/,
   peacekeeper: /\bpeace\s*keeper\b|维和者|维和商|美商/,
   mechanic: /\bmechanic\b|机械师|机械商|技工|修理工/,
@@ -13,7 +13,7 @@ const ALIASES = {
   jaeger: /\bjaeger\b|\bjager\b|猎人|耶格尔|贾格|杰格/,
   ref: /\bref\b|竞技场裁判|裁判/,
 };
-const PMC_LABEL = /(?:\bPMC\b\s*(?:level|lv\.?)|(?:level|lv\.?)\s*\bPMC\b|PMC\s*等级|(?:角色|玩家)等级)/i;
+const PMC_LABEL = /(?:\bPMC\b\s*(?:level|lv\.?)|(?:level|lv\.?)\s*\bPMC\b|PMC\s*(?:等级|等級)|(?:角色|玩家)\s*(?:等级|等級)|\bcharacter\s+level\b)/i;
 const LEVEL_LABEL = /(?:(?:\bloyalty\s*(?:level|lvl?\.?)\b|\btrader\s*(?:level|lvl?\.?)\b)|\bL\s*L\.?|(?:商人|友好度|忠诚度?|信任度?|忠誠度?|信賴度?)\s*(?:等级|等級)?)/i;
 const STANDING_LABEL = /(?:\b(?:standing|reputation|rep\.?)\b|声[望誉]|聲望|好感度|好感|关系值|關係值|信誉|信譽|评价|忠诚度(?!\s*等级)|忠誠度(?!\s*等級))/i;
 const LEVEL_VALUE = /^\s*[:：=]?\s*(\d{1,3}|IV|III|II|I)(?![\p{L}\d]|[.,]\s*\d)/iu;
@@ -91,59 +91,128 @@ function traderStatusCropBoxes(width, height) {
   return [box(0.64, 0.07, 0.99, 0.40), box(0.01, 0.09, 0.38, 0.41)];
 }
 
-// Portrait captions and their labels can be separate detections. Group only
-// a row with several unambiguous names, so the vendor's sell list cannot be
-// mistaken for the overview. Conflicting values are left blank for review.
-function readPortraitStrip({ width, height, lines }) {
-  if (!width || !height || !Array.isArray(lines)) return { pmcLevel: null, traders: [] };
+// Keep the geometry internal so callers keep receiving the existing review shape.
+function readPortraitLayout({ width, height, lines }) {
+  const empty = { pmcLevel: null, traders: [], columnCrops: [], pmcCrop: null };
+  if (!width || !height || !Array.isArray(lines)) return empty;
   const points = [];
   for (const line of lines) {
-    if (typeof line.text !== 'string' || !Array.isArray(line.box) || line.box.length !== 4 ||
+    if (typeof line?.text !== 'string' || !Array.isArray(line.box) || line.box.length !== 4 ||
         !line.box.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(Number.isFinite))) continue;
-    const x = line.box.reduce((sum, p) => sum + p[0], 0) / 4 / width;
+    const xs = line.box.map(p => p[0] / width);
+    const x = xs.reduce((sum, n) => sum + n, 0) / 4;
     const y = line.box.reduce((sum, p) => sum + p[1], 0) / 4 / height;
-    if (x < 0 || x > 1 || y < 0 || y > 0.43) continue;
-    points.push({ x, y, text: normalizeText(line.text).trim(), id: single(traderIdsIn(line.text)) });
+    if (x < 0 || x > 1 || y < 0 || y > 0.44) continue;
+    const text = normalizeText(line.text).trim();
+    points.push({ x, y, text, span: Math.max(...xs) - Math.min(...xs), id: single(traderIdsIn(text)) });
   }
-  const names = points.filter(point => point.id && point.y <= 0.34);
+  const order = (a, b) => Math.abs(a.y - b.y) < 0.007 ? a.x - b.x : a.y - b.y;
+  const names = points.filter(p => p.id && p.y <= 0.35 && p.span < 0.14);
   let anchors = [];
   for (const name of names) {
-    const nearby = names.filter(p => Math.abs(p.y - name.y) < 0.024);
+    const nearby = names.filter(p => Math.abs(p.y - name.y) < 0.024).sort((a, b) => a.span - b.span);
     const unique = nearby.filter((p, i) => nearby.findIndex(a => a.id === p.id) === i);
     if (unique.length > anchors.length) anchors = unique;
   }
-  if (anchors.length < 3) return { pmcLevel: null, traders: [] };
+  if (anchors.length < 3) return empty;
   anchors.sort((a, b) => a.x - b.x);
-  const traders = anchors.flatMap((anchor, i) => {
-    const left = i > 0 ? (anchors[i - 1].x + anchor.x) / 2 : anchor.x - 0.055;
-    const right = i + 1 < anchors.length ? (anchors[i + 1].x + anchor.x) / 2 : anchor.x + 0.055;
-    const cell = points.filter(p => p.x >= left && p.x < right && Math.abs(p.x - anchor.x) < 0.06 &&
-      p.y >= anchor.y - 0.16 && p.y <= anchor.y + 0.06 && (!p.id || p.id === anchor.id));
-    const explicit = parseTraderStatusOcr(cell.map(p => p.text).join('\n')).traders.find(row => row.traderId === anchor.id);
-    const badge = cell.filter(p => p.y <= anchor.y && /^[1-4]$|^(?:IV|III|II|I)$/i.test(p.text));
-    const reputation = cell.filter(p => p.y >= anchor.y && /^[+-]?\d{1,2}[.,]\d{1,3}$/.test(p.text));
-    const level = explicit?.level ?? single(badge.map(p => readLevel(p.text, 4)));
-    const standing = explicit?.standing ?? single(reputation.map(p => readStanding(p.text)));
-    return level != null || standing != null ? [{ traderId: anchor.id, level, standing }] : [];
+  const medianY = anchors.map(p => p.y).sort((a, b) => a - b)[Math.floor(anchors.length / 2)];
+  const gaps = anchors.slice(1).map((p, i) => p.x - anchors[i].x).sort((a, b) => a - b);
+  const pitch = gaps[Math.floor(gaps.length / 2)];
+  const halfWidth = Math.min(0.075, pitch * 0.55);
+  // Recover a dropped caption between regularly spaced neighbours. The retry
+  // must read a new name itself before anything can be assigned to that column.
+  if (gaps.length >= 4 && pitch > 0 && gaps.filter(gap => Math.abs(gap - pitch) < pitch * 0.25).length >= 3) {
+    anchors = anchors.flatMap((p, i) => {
+      const next = anchors[i + 1];
+      const ratio = next ? (next.x - p.x) / pitch : 0;
+      if (ratio < 1.75 || ratio > 2.25) return [p];
+      return [p, { id: null, x: (p.x + next.x) / 2, y: medianY }];
+    });
+  }
+  const makeBox = (left, top, right, bottom) => {
+    const x = Math.round(Math.max(0, left) * width), y = Math.round(Math.max(0, top) * height);
+    return { x, y, w: Math.round(Math.min(1, right) * width) - x, h: Math.round(Math.min(1, bottom) * height) - y };
+  };
+  // The character badge is above the strip and must never serve as a trader badge.
+  const pmcBottom = Math.min(0.11, medianY - 0.065);
+  const upperRight = points.filter(p => p.x > 0.82 && p.y < pmcBottom).sort(order).map(p => p.text);
+  const traders = [], columnCrops = [];
+  for (const [i, anchor] of anchors.entries()) {
+    const left = Math.max(anchor.x - halfWidth, i ? (anchors[i - 1].x + anchor.x) / 2 : 0);
+    const right = Math.min(anchor.x + halfWidth, i + 1 < anchors.length ? (anchors[i + 1].x + anchor.x) / 2 : 1);
+    const top = Math.max(0, anchor.y - 0.16), bottom = Math.min(0.44, anchor.y + 0.095);
+    const cell = points.filter(p => p.x >= left && p.x < right && p.span <= right - left &&
+      p.y >= top && p.y <= bottom && !(p.x > 0.82 && p.y < pmcBottom) && (!p.id || p.id === anchor.id));
+    if (anchor.id) {
+      const row = readColumn(cell.sort(order).map(p => p.text), anchor.id);
+      if (row.level != null || row.standing != null) traders.push(row);
+    }
+    columnCrops.push({ traderId: anchor.id, box: makeBox(left, anchor.x > 0.82 ? Math.max(top, pmcBottom) : top, right, bottom) });
+  }
+  return { pmcLevel: readPmcHeader(upperRight), traders, columnCrops,
+    pmcCrop: pmcBottom >= 0.025 ? makeBox(0.82, 0, 1, pmcBottom) : null };
+}
+
+function readPmcHeader(lines) {
+  const labeled = parseTraderStatusOcr(lines.join('\n')).pmcLevel;
+  if (labeled != null) return labeled;
+  return single(lines.filter(text => /^\d{1,3}$/.test(text))
+    .map(text => readLevel(text, 100)).filter(level => level != null));
+}
+
+function readColumn(lines, traderId) {
+  // Cropped text can include the edge of another caption. A named result for
+  // a different trader is unsafe to assign to this column.
+  const ids = new Set(lines.flatMap(traderIdsIn));
+  if ([...ids].some(id => id !== traderId)) return { traderId, level: null, standing: null };
+  const explicit = parseTraderStatusOcr(lines.join('\n')).traders.find(row => !row.traderId || row.traderId === traderId);
+  const levels = lines.filter(text => /^(?:[1-4]|IV|III|II|I)$/i.test(text)).map(text => readLevel(text, 4));
+  const standings = lines.flatMap(text => {
+    const match = STANDING_VALUE.exec(text);
+    return match && match[0].length === text.length ? [readStanding(match[1])] : [];
   });
-  const upperRight = points.filter(p => p.x > 0.82 && p.y < Math.min(0.11, anchors[0].y - 0.04));
-  const labeled = parseTraderStatusOcr(upperRight.map(p => p.text).join('\n')).pmcLevel;
-  const numeric = single(upperRight.filter(p => /^\d{1,3}$/.test(p.text)).map(p => readLevel(p.text, 100)).filter(n => n >= 1));
-  return { pmcLevel: labeled ?? numeric, traders };
+  return { traderId, level: explicit?.level ?? single(levels), standing: explicit?.standing ?? single(standings) };
+}
+
+function readPortraitStrip(options) {
+  const { pmcLevel, traders } = readPortraitLayout(options);
+  return { pmcLevel, traders };
 }
 
 async function recognizeTraderStatusCrops({ width, height, readBox, fullText, lines }) {
   const whole = parseTraderStatusOcr(fullText);
-  const spatial = readPortraitStrip({ width, height, lines });
+  const spatial = readPortraitLayout({ width, height, lines });
   const results = [whole, spatial];
-  if (typeof readBox === 'function' && !results.some(result => result.traders.some(row => row.traderId && row.level != null && row.standing != null))) {
-    for (const box of traderStatusCropBoxes(width, height)) {
-      try {
-        const cropped = parseTraderStatusOcr(await readBox(box));
-        // A tight crop can exclude the trader name. Keep unnamed proposals
-        // available for manual assignment and never infer a trader from geometry.
-        if (cropped.pmcLevel != null || cropped.traders.length) results.push(cropped);
-      } catch { /* A failed crop does not discard the successful full-image pass. */ }
+  if (typeof readBox === 'function') {
+    if (spatial.columnCrops.length) {
+      const knownIds = new Set(spatial.columnCrops.map(column => column.traderId));
+      for (const { traderId, box } of spatial.columnCrops) {
+        const row = spatial.traders.find(entry => entry.traderId === traderId);
+        if (row?.level != null && row.standing != null) continue;
+        try {
+          const text = normalizeText(await readBox(box));
+          const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
+          const id = traderId || single(lines.flatMap(traderIdsIn));
+          if (!id || (!traderId && knownIds.has(id))) continue;
+          const cropped = readColumn(lines, id);
+          if (cropped.level != null || cropped.standing != null) results.push({ traders: [cropped], text });
+        } catch { /* Preserve independent columns when a crop fails. */ }
+      }
+      if (whole.pmcLevel == null && spatial.pmcLevel == null && spatial.pmcCrop) {
+        try {
+          const text = normalizeText(await readBox(spatial.pmcCrop));
+          const pmcLevel = readPmcHeader(text.split('\n').map(line => line.trim()).filter(Boolean));
+          if (pmcLevel != null) results.push({ traders: [], pmcLevel, text });
+        } catch { /* Seller status is still available to review. */ }
+      }
+    } else if (!whole.traders.some(row => row.traderId && row.level != null && row.standing != null)) {
+      for (const box of traderStatusCropBoxes(width, height)) {
+        try {
+          const cropped = parseTraderStatusOcr(await readBox(box));
+          if (cropped.pmcLevel != null || cropped.traders.length) results.push(cropped);
+        } catch { /* A failed crop does not discard the successful full-image pass. */ }
+      }
     }
   }
   const traderIds = new Set(results.flatMap(result => result.traders.map(row => row.traderId)));

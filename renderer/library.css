@@ -144,6 +144,7 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .muted { color: var(--muted); }
 
 /* ---------- 角色状态与解锁条件 ---------- */
+.requirement-link { background: none; border: 0; color: inherit; font: inherit; padding: 0; text-decoration: underline; cursor: pointer; text-align: left; }
 .missing-unlocks { padding-left: 1.15em; color: var(--yellow); min-width: 9em; }
 .unlocked-label { color: var(--green); white-space: nowrap; }
 [data-act="only-unlocked"], .player-status input[type=checkbox] { accent-color: var(--accent); }

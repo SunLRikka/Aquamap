@@ -29,8 +29,16 @@
   const unsubscribe = window.api?.onBackpackValue?.(payload => {
     const next = ++revision;
     if (provisionalShown && payload?.phase === 'final' && window.requestAnimationFrame) {
+      const finish = () => {
+        if (next !== revision) return;
+        revision++;
+        render(payload);
+      };
+      // A backgrounded overlay can stop receiving animation frames.
+      const fallback = window.setTimeout(finish, 150);
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-        if (next === revision) render(payload);
+        window.clearTimeout(fallback);
+        finish();
       }));
     } else render(payload);
   });

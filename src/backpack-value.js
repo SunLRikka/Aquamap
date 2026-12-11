@@ -33,7 +33,7 @@ function bestBackpackPrice(item, mode) {
   };
 }
 
-function protectionFor(context, getNeeds, protect) {
+function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNonFirNeeds }) {
   const reasons = new Set();
   const { itemId, item, mode, fir } = context;
   if (isTaskItem(item)) reasons.add('任务物品');
@@ -52,14 +52,20 @@ function protectionFor(context, getNeeds, protect) {
       for (const row of noGap ? [] : needs.rows) {
         if (row?.kind !== 'task' && row?.kind !== 'hideout') { verified = false; continue; }
         if (knowGapKinds && (row.fir ? firRemaining === 0 : remaining === firRemaining)) continue;
-        if (row.fir && fir === 'absent') continue;
+        if (row.fir ? !protectFirNeeds || fir === 'absent' : !protectNonFirNeeds) continue;
         reasons.add(row.kind === 'task' ? '任务缺口' : '藏身处缺口');
         requirements.push({ kind: row.kind, text: row.text, count: row.count, fir: Boolean(row.fir) });
         if (row.fir && fir === 'pending') firPending = true;
         if (row.fir && fir === 'unknown') reasons.add('需要战局中获取（√未确认）');
       }
-      if (!noGap && needs.more?.tasks > 0) reasons.add('任务缺口');
-      if (!noGap && needs.more?.hideout > 0) reasons.add('藏身处缺口');
+      // A summarized row has no FIR kind. Keep it conservatively if any enabled
+      // demand can use this occurrence. The backpack's main provider sends all rows.
+      const mayProtectOmitted = !noGap && (
+        (protectFirNeeds && fir !== 'absent' && (!knowGapKinds || firRemaining > 0))
+        || (protectNonFirNeeds && (!knowGapKinds || remaining > firRemaining))
+      );
+      if (mayProtectOmitted && needs.more?.tasks > 0) reasons.add('任务缺口');
+      if (mayProtectOmitted && needs.more?.hideout > 0) reasons.add('藏身处缺口');
     } catch { reasons.add('需求未确认'); }
   }
   if (typeof protect === 'function') {
@@ -79,18 +85,19 @@ function protectionFor(context, getNeeds, protect) {
 }
 
 /** Price and advice for occurrences whose OCR identity and layout have already been checked. */
-function valueBackpackRows({ occurrences = [], mode = 'regular', threshold = DEFAULT_BACKPACK_VALUE_THRESHOLD, getNeeds, protect } = {}) {
+function valueBackpackRows({ occurrences = [], mode = 'regular', threshold = DEFAULT_BACKPACK_VALUE_THRESHOLD,
+  getNeeds, protect, protectFirNeeds = true, protectNonFirNeeds = true } = {}) {
   const cutoff = Number.isFinite(threshold) && threshold >= 0 ? threshold : DEFAULT_BACKPACK_VALUE_THRESHOLD;
   const totals = { knownValue: 0, pricedRows: 0, unresolvedRows: 0, keepRows: 0, lowRows: 0 };
   const rows = occurrences.map(occurrence => {
-    const { item, source, container, box, fir = 'unknown', count = null, reason = null } = occurrence;
+    const { item, source, container, box, fir = 'unknown', count = null, reason = null, displayName } = occurrence;
     const width = box.cols, height = box.rows;
     const { x, y, w, h } = box;
     const bounds = [x, y, w, h].every(Number.isFinite) ? { x, y, w, h } : null;
     const base = { source, ...(container ? { container } : {}), width, height, count, fir, bounds };
     if (!item) {
       totals.unresolvedRows++;
-      return { ...base, itemId: null, name: '未确认物品', iconUrl: null, unitPrice: null,
+      return { ...base, itemId: null, name: displayName || '未确认物品', iconUrl: null, unitPrice: null,
         priceSource: null, traderId: null, totalPrice: null, perSlot: null, advice: 'review',
         reasons: [reason || '物品未识别'] };
     }
@@ -103,7 +110,8 @@ function valueBackpackRows({ occurrences = [], mode = 'regular', threshold = DEF
     const totalPrice = price.unitPrice !== null && quantity !== null && Number.isSafeInteger(gross) ? gross : null;
     const slots = goodCount(width) && goodCount(height) ? width * height : 0;
     const perSlot = totalPrice !== null && slots > 0 ? totalPrice / slots : null;
-    const { reasons, requirements, firPending } = protectionFor({ itemId, item, mode, fir, source, count: quantity }, getNeeds, protect);
+    const { reasons, requirements, firPending } = protectionFor({ itemId, item, mode, fir, source, count: quantity },
+      getNeeds, protect, { protectFirNeeds, protectNonFirNeeds });
     const protectedItem = reasons.some(entry => entry !== '需求未确认');
     if (reason) reasons.push(reason);
     if (quantity === null && !reason) reasons.push('数量未确认');
@@ -174,6 +182,14 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
     const beef = beefCan(image, slot, fits);
     if (beef) fits = [beef];
   }
+  // Prestige variants of a dogtag share their faction text. A helmet label also
+  // omits the Ronin paint variant. Preserve the identified family for review.
+  if (fits.length > 1 && slot.container === 'dogtag' && /^(?:USEC|BEAR)$/i.test(text)) {
+    return { item: null, count, displayName: `${text.toUpperCase()} 狗牌`, reason: '狗牌版本待确认' };
+  }
+  if (fits.length > 1 && equipmentTypes && text === '浪人面罩') {
+    return { item: null, count, displayName: 'DevTac 浪人面罩', reason: '面罩配色待确认' };
+  }
   return { item: fits.length === 1 ? fits[0] : null, count,
     reason: fits.length > 1 ? '物品重名' : candidates.length ? '占格不符' : '物品未识别' };
 }
@@ -186,9 +202,10 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
  * The absence of a matching FIR badge is unknown. Both callbacks are synchronous.
  */
 async function analyzeBackpackImage({ width, height, pixels, detection, economyItems, byText,
-  mode = 'regular', threshold, ocrBox, getNeeds, protect, includeEquipment = false, onProvisional, loadItemIcon }) {
+  mode = 'regular', threshold, ocrBox, getNeeds, protect, protectFirNeeds, protectNonFirNeeds,
+  includeEquipment = true, excludedEquipment, onProvisional, loadItemIcon }) {
   const image = { width, height, pixels };
-  const { status, regions } = detection ?? detectBackpackRegions(image, { includeEquipment });
+  const { status, regions } = detection ?? detectBackpackRegions(image, { includeEquipment, excludedEquipment });
   const occurrences = [];
   if (status === 'inventory' && typeof ocrBox === 'function') {
     const index = byText ?? buildEconIndex(Array.isArray(economyItems) ? { items: economyItems } : economyItems).byText;
@@ -232,11 +249,12 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
       const footprint = region.equipmentTypes && label.item
         ? { ...box, cols: label.item.w, rows: label.item.h } : box;
       occurrences.push({ ...position, box: footprint, fir: 'pending', count, item: label.item,
-        reason: label.item ? null : label.reason });
+        reason: label.item ? null : label.reason, displayName: label.displayName });
     }
   }
   const payloadFor = () => ({ status, mode, regions, imageSize: { width, height },
-    ...valueBackpackRows({ occurrences, mode, threshold, getNeeds: typeof getNeeds === 'function' ? cachedNeeds : undefined, protect }) });
+    ...valueBackpackRows({ occurrences, mode, threshold, protect, protectFirNeeds, protectNonFirNeeds,
+      getNeeds: typeof getNeeds === 'function' ? cachedNeeds : undefined }) });
   const needsById = new Map();
   function cachedNeeds(itemId, mode) {
     if (!needsById.has(itemId)) needsById.set(itemId, getNeeds(itemId, mode));

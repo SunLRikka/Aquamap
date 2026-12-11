@@ -122,10 +122,15 @@ test('五个更新脚本以纯 Node 运行，接收 stdin 并只写临时刷新�
       const name = url.pathname.split('/').pop();
       if (name === 'barters') return Response.json({ data: [{ id: 'fixture-barter', requiredItems: [{ item: 'fixture', count: 2 }] }] });
       if (name === 'crafts') return Response.json({ data: [] });
+      if (name === 'tasks') return Response.json({ data: { tasks: [{ id: 'fixture-quest', traderRequirements: [{
+        requirementType: 'level', compareMethod: '>=', value: url.pathname.startsWith('/pve/') ? 3 : 2,
+        trader: '54cb57776803fa99248b456e',
+      }] }] } });
       return Response.json({ data: {} });
     };
-    require(process.argv[1]);
   `;
+  const mockFile = path.join(refresh, 'mock-upstream.cjs');
+  fs.writeFileSync(mockFile, fakeUpstream);
   const map = { id: 'fixture-map', name: '测试图', detail: { id: 'fixture-map', bosses: [], spawns: [] } };
   const inputs = {
     'fetch-market': { items: [{ id: 'fixture', p: { regular: { avg: 123 } } }] },
@@ -134,16 +139,20 @@ test('五个更新脚本以纯 Node 运行，接收 stdin 并只写临时刷新�
     'update-bosses': { maps: [map] },
   };
   for (const script of scripts) {
-    const result = spawnSync(process.execPath, ['-e', fakeUpstream, path.join(ROOT, 'tools', `${script}.js`), '--', '--refresh'], {
+    const result = spawnSync(process.execPath, ['--require', mockFile, path.join(ROOT, 'tools', `${script}.js`), '--refresh'], {
       env: { ...process.env, TARKOV_REFRESH_DIR: refresh, TARKOV_NO_CACHE: '1' },
       cwd: ROOT, input: JSON.stringify(inputs[script] || null), encoding: 'utf8', timeout: 15000, windowsHide: true,
     });
     assert.equal(result.status, 0, `${script}: ${result.stdout}\n${result.stderr}\n${result.error || ''}`);
     assert.doesNotMatch(result.stderr, /随包头像应该跳过/);
   }
+  fs.unlinkSync(mockFile);
   const read = name => JSON.parse(fs.readFileSync(path.join(refresh, name), 'utf8'));
   for (const name of ['economy-dump.json', 'price-index.json', 'market-dump.json',
     'quests-dump.json', 'bosses-dump.json', 'bosses-live.json']) assert.ok(read(name).fetchedAt, name);
+  const gates = read('quests-dump.json').tasks.find(task => task.id === 'fixture-quest').traderLevelsByMode;
+  assert.equal(gates.regular[0].level, 2);
+  assert.equal(gates.pve[0].level, 3);
   assert.equal(read('market-dump.json').barters.find(b => b.mode === 'regular').sourcePrice, 246);
   assert.equal(read('bosses-live.json').maps[map.id].bosses[0].id, 'fixture-boss');
   assert.deepEqual(fs.readdirSync(refresh).sort(), ['boss-update.log', 'bosses-dump.json', 'bosses-live.json',

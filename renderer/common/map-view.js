@@ -5,7 +5,7 @@ import { routeFloorKey } from './radar-navigation.js';
 'use strict';
 
 import './display-names.js';
-import { mapLandmarkKey } from './map-callouts.js';
+import { calloutFloor, mapLandmarkKey } from './map-callouts.js';
 
 /**
  * 地图视图引擎（主窗口与小地图共用）
@@ -677,6 +677,18 @@ export function pickFloorLayer({ floor, baseLayer, layers, player }) {
   return baseLayer;
 }
 
+// On maps with regional floor coverage, do not place an upstairs pin over unrelated ground.
+export function mapCalloutPoint(detail, baseLayer, floor, layers, { x, z }) {
+  const bounds = detail.bounds;
+  if (Array.isArray(bounds) && bounds.length === 2 && !inFloorExtent({ bounds: [bounds] }, x, z)) return null;
+  const extents = layers.find(layer => (layer.svgLayer || layer.name) === floor)?.extents || [];
+  const extent = extents.find(ext => inFloorExtent(ext, x, z));
+  if (floor && floor !== baseLayer && extents.length && !extent) return null;
+  const [lo, hi] = extent?.height || [];
+  const y = Number.isFinite(lo) && Number.isFinite(hi) ? (lo + hi) / 2 : 0;
+  return { map: detail.id, x, y, z, ...(floor ? { floor } : {}) };
+}
+
 /** 自定义房间号有独立图例，且必须有明确的层与世界坐标。 */
 export function roomLabelMarkers(rooms) {
   const result = [];
@@ -1003,7 +1015,7 @@ export class MapView {
         cancelRightHold();
         if (this.drawMode) return;
         if (this.onCalloutContext && this.el.contains(e.target)) {
-          const point = this.#calloutPoint(wp);
+          const point = this.#calloutPoint(wp, marker);
           this.onCalloutContext({ point, marker, x: e.clientX, y: e.clientY, hasPin: !!this.rightPin?.path?.length });
         } else if (!this.onCalloutContext) this.popRightPin();
       });
@@ -1524,16 +1536,14 @@ export class MapView {
     return g;
   }
 
-  #calloutPoint(point) {
-    const { x, z } = point;
-    const bounds = this.detail?.bounds;
-    if (Array.isArray(bounds) && bounds.length === 2 && !inFloorExtent({ bounds: [bounds] }, x, z)) return null;
-    const floor = this.#resolveFloorLayer();
-    const layer = this.layers.find(l => (l.svgLayer || l.name) === floor);
-    const extent = layer?.extents?.find(ext => ext?.height?.length >= 2 && inFloorExtent(ext, x, z));
-    const y = extent ? (extent.height[0] + extent.height[1]) / 2 : 0;
-    if (!Number.isFinite(y)) return null;
-    return { map: this.detail.id, x, y, z, ...(floor ? { floor } : {}) };
+  #calloutPoint(point, marker) {
+    if (!this.detail) return null;
+    if (marker?.landmarkKey || marker?.callout) {
+      const { x, y, z } = marker;
+      const floor = this.#markerFloorLayer(marker);
+      return { map: this.detail.id, x, y, z, ...(floor ? { floor } : {}) };
+    }
+    return mapCalloutPoint(this.detail, this.baseLayer, this.#resolveFloorLayer(), this.layers, point);
   }
 
   /** 解析当前应显示的楼层 svgLayer 名（算法在 pickFloorLayer，那边能单测） */
@@ -3765,9 +3775,10 @@ export class MapView {
    * 和 tooltip 里写的楼层是同一套判定，否则会出现"写着二层、却被当成不在本层"。
    */
   #markerFloorLayer(m) {
-    if (m.callout?.floor && (m.callout.floor === this.baseLayer ||
-        this.layers.some(layer => (layer.svgLayer || layer.name) === m.callout.floor))) return m.callout.floor;
     if (m.wikiFloorLayer) return m.wikiFloorLayer === '__base__' ? this.baseLayer : m.wikiFloorLayer;
+    // An alias names the source landmark, including aliases saved from other floors in 2.6.9.
+    const explicitFloor = !m.landmarkKey && calloutFloor(m.callout, this.baseLayer, this.layers);
+    if (explicitFloor) return explicitFloor;
     const hit = floorAtPoint(this.layers, m.x, m.z, m.y);
     return hit ? (hit.svgLayer || hit.name) : this.baseLayer;
   }
@@ -3956,14 +3967,20 @@ export class MapView {
     for (const lb of placeLabels) {
       const [x, z] = lb.position;
       const landmarkKey = mapLandmarkKey(lb);
-      const callout = overrides.get(landmarkKey);
-      if (callout) usedOverrides.add(callout.id);
-      const color = callout ? (callout.origin === 'host' ? '#fbbf24' : '#60d8ff') : 'rgba(255,255,255,0.75)';
+      const override = overrides.get(landmarkKey);
+      const color = override ? (override.origin === 'host' ? '#fbbf24' : '#60d8ff') : 'rgba(255,255,255,0.75)';
       // Room and landmark heights come from the upstream interval. Keep the two legend groups.
       const height = labelHeight(lb);
       const defaultName = lb.displayName || lb.text;
+      const wikiFloorLayer = lb.wikiFloorLayer;
+      let callout;
+      if (override) {
+        usedOverrides.add(override.id);
+        const floor = this.#markerFloorLayer({ x, y: height, z, wikiFloorLayer });
+        callout = { ...override, x, y: height, z, floor: floor || undefined };
+      }
       push(isUpperLabel(lb) ? 'labelUpper' : 'label', x, z, height, callout?.name || defaultName,
-        { color, size: 'label', landmarkKey, defaultName, callout });
+        { color, size: 'label', landmarkKey, defaultName, callout, wikiFloorLayer });
     }
     for (const entry of callouts) {
       if (usedOverrides.has(entry.id)) continue;

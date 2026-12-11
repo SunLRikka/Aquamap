@@ -13,7 +13,8 @@
     const rewards = hint.outputs.map(({ name, count }) => `${name} ×${count}`).join('、');
     const action = hint.kind === 'barter' ? '交换' : '制作';
     const batchText = hint.batches > 1 ? ` · ${hint.batches} 批` : '';
-    const route = `${hint.ownerName} Lv${hint.level} ${action} · ${hint.inputCount} 件 → ${rewards}${batchText}`;
+    const level = hint.levelLabel ?? (hint.kind === 'barter' ? 'LL ' + hint.level : 'Lv' + hint.level);
+    const route = `${hint.ownerName} ${level} ${action} · ${hint.inputCount} 件 → ${rewards}${batchText}`;
     const estimate = `₽${numbers.format(hint.perSlot)}/格 · +₽${numbers.format(hint.extraPerSlot)}`;
     const detail = doc.createElement('span');
     detail.className = 'conversion-route';

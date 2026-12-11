@@ -58,7 +58,19 @@ export const LIVE_FIELDS = [
   { sel: '#set-backpack-close-tab', path: 'backpackCloseOnTab', kind: 'bool' },
   { sel: '#set-backpack-grid', path: 'backpackGridEnabled', kind: 'bool' },
   { sel: '#set-backpack-hud', path: 'backpackHudEnabled', kind: 'bool' },
-  { sel: '#set-backpack-equipment', path: 'backpackIncludeEquipment', kind: 'bool' },
+  { sel: '#set-backpack-exclude-earpiece', path: 'excludedEquipment.earpiece', kind: 'bool' },
+  { sel: '#set-backpack-exclude-headwear', path: 'excludedEquipment.headwear', kind: 'bool' },
+  { sel: '#set-backpack-exclude-face-cover', path: 'excludedEquipment.faceCover', kind: 'bool' },
+  { sel: '#set-backpack-exclude-armband', path: 'excludedEquipment.armband', kind: 'bool' },
+  { sel: '#set-backpack-exclude-armor', path: 'excludedEquipment.armor', kind: 'bool' },
+  { sel: '#set-backpack-exclude-eyewear', path: 'excludedEquipment.eyewear', kind: 'bool' },
+  { sel: '#set-backpack-exclude-dogtag', path: 'excludedEquipment.dogtag', kind: 'bool' },
+  { sel: '#set-backpack-exclude-primary', path: 'excludedEquipment.primary', kind: 'bool' },
+  { sel: '#set-backpack-exclude-secondary', path: 'excludedEquipment.secondary', kind: 'bool' },
+  { sel: '#set-backpack-exclude-holster', path: 'excludedEquipment.holster', kind: 'bool' },
+  { sel: '#set-backpack-exclude-scabbard', path: 'excludedEquipment.scabbard', kind: 'bool' },
+  { sel: '#set-backpack-protect-fir', path: 'protectFirNeeds', kind: 'bool', fallback: true },
+  { sel: '#set-backpack-protect-non-fir', path: 'protectNonFirNeeds', kind: 'bool', fallback: true },
   { sel: '#set-backpack-scale', path: 'backpackHudScale', kind: 'num', min: 0.75, max: 1.5, fallback: 1 },
   { sel: '#set-backpack-unit', path: 'backpackHudShowUnitPrice', kind: 'bool' },
   { sel: '#set-backpack-total', path: 'backpackHudShowTotalPrice', kind: 'bool' },
@@ -185,11 +197,14 @@ export function fieldOf(sel) {
   return LIVE_FIELDS.find((f) => f.sel === sel) || null;
 }
 export function paintBackpackSettings(doc, config) {
-  for (const field of LIVE_FIELDS.filter(field => field.path.startsWith('backpack'))) {
+  for (const field of LIVE_FIELDS.filter(field => field.sel.startsWith('#set-backpack-'))) {
     const input = doc.querySelector(field.sel);
     if (!input) continue;
-    if (typeof config[field.path] === 'boolean') input.checked = config[field.path];
-    else if (field.kind !== 'bool') input.value = String(config[field.path] ?? field.fallback);
+    const [key, slot] = field.path.split('.');
+    if (slot) input.checked = config[key]?.[slot] === true;
+    else if (field.kind !== 'bool') input.value = String(config[key] ?? field.fallback);
+    else if (typeof config[key] === 'boolean') input.checked = config[key];
+    else if (typeof field.fallback === 'boolean') input.checked = field.fallback;
   }
 }
 

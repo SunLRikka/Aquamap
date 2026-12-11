@@ -74,13 +74,12 @@ const arg = (name, dflt) => {
 const FROM_DIR = arg('fromDir', null);
 
 /** node 的 fetch 不认 HTTPS_PROXY，失败时退回用 curl 走代理 */
-async function get(name) {
+async function get(name, url = `${BASE}/${name}`) {
   if (FROM_DIR) {
     const f = path.join(FROM_DIR, `${name}.json`);
     console.log(`[local] ${name} <- ${f}`);
     return JSON.parse(fs.readFileSync(f, 'utf8')).data;
   }
-  const url = `${BASE}/${name}`;
   try {
     const rsp = await fetch(url);
     if (!rsp.ok) throw new Error(`HTTP ${rsp.status}`);
@@ -144,7 +143,33 @@ function computeStages(tasks) {
   return depth;
 }
 
-(async () => {
+const TRADER_LEVEL_SOURCES = Object.freeze({
+  regular: 'https://json.tarkov.dev/regular/tasks',
+  pve: 'https://json.tarkov.dev/pve/tasks',
+});
+
+function indexTraderLevelGates(taskData) {
+  const index = new Map();
+  for (const task of Object.values(taskData?.tasks || taskData || {})) {
+    if (typeof task?.id !== 'string' || !Array.isArray(task.traderRequirements)) continue;
+    const byTrader = new Map();
+    for (const req of task.traderRequirements) {
+      if (req?.requirementType !== 'level' || req.compareMethod !== '>=' || !/^[a-f\d]{24}$/i.test(req.trader)
+          || !Number.isInteger(req.value) || req.value < 1 || req.value > 4) continue;
+      byTrader.set(req.trader, Math.max(byTrader.get(req.trader) ?? 0, req.value));
+    }
+    index.set(task.id, [...byTrader].map(([traderId, level]) => ({ traderId, level })));
+  }
+  return index;
+}
+
+function traderLevelGatesFor(id, regular, pve) {
+  const pvpGates = regular.get(id) || [];
+  const pveGates = pve.get(id) || [];
+  return pvpGates.length || pveGates.length ? { regular: pvpGates, pve: pveGates } : undefined;
+}
+
+if (require.main === module) (async () => {
   const mapsDump = REFRESH_DIR ? await readRefreshInput()
     : JSON.parse(fs.readFileSync(path.join(REPO, 'data', 'maps-dump.json'), 'utf8'));
   const ourMaps = new Map();
@@ -153,12 +178,13 @@ function computeStages(tasks) {
     if (d && d.id) ourMaps.set(d.id, { key: d.key, name: d.name, normalizedName: d.normalizedName });
   }
 
-  const [tasksRaw, zh, tradersRaw, tradersZh, itemsZh] = await Promise.all([
+  const [tasksRaw, zh, tradersRaw, tradersZh, itemsZh, pveTasksRaw] = await Promise.all([
     get('tasks'),
     get('tasks_zh'),
     get('traders'),
     get('traders_zh'),
     get('items_zh'),
+    FROM_DIR && !fs.existsSync(path.join(FROM_DIR, 'tasks-pve.json')) ? null : get('tasks-pve', TRADER_LEVEL_SOURCES.pve),
   ]);
 
   const tasks = Object.values(tasksRaw.tasks || tasksRaw);
@@ -166,6 +192,8 @@ function computeStages(tasks) {
   const tx = (k) => (k && zh[k]) || null;
 
   const depth = computeStages(tasks);
+  const regularGates = indexTraderLevelGates(tasksRaw);
+  const pveGates = indexTraderLevelGates(pveTasksRaw);
 
   // 商人表
   const traderList = traders
@@ -250,6 +278,7 @@ function computeStages(tasks) {
       nameEn: t.normalizedName ? null : null, // 预留
       trader: t.trader || null,
       level: t.minPlayerLevel || 0,
+      traderLevelsByMode: traderLevelGatesFor(t.id, regularGates, pveGates),
       stage: depth.get(t.id) || 0,
       kappa: Boolean(t.kappaRequired),
       lightkeeper: Boolean(t.lightkeeperRequired),
@@ -282,6 +311,7 @@ function computeStages(tasks) {
   const dump = {
     fetchedAt: new Date().toISOString(),
     source: BASE,
+    traderLevelSources: TRADER_LEVEL_SOURCES,
     attribution: '任务/坐标数据来自 tarkov.dev（社区数据），仅供离线查询',
     traders: traderList,
     maps: mapIndex,
@@ -302,3 +332,5 @@ function computeStages(tasks) {
   console.error('[fatal]', e && e.message ? e.message : e);
   process.exit(1);
 });
+
+module.exports = { TRADER_LEVEL_SOURCES, indexTraderLevelGates, traderLevelGatesFor };

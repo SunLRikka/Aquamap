@@ -1474,12 +1474,16 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .server-box .room-actions { margin-top: 0; }
 .server-box #server-state { margin: 6px 0 2px; }
 .server-log {
-  margin: 6px 0 8px; padding: 6px 8px; max-height: 96px; overflow: auto;
+  box-sizing: border-box; height: 96px;
+  margin: 6px 0 8px; padding: 6px 8px; overflow: auto;
   font: 11px/1.45 ui-monospace, Consolas, monospace;
   color: var(--muted); background: rgba(0, 0, 0, 0.28);
   border-radius: 6px; white-space: pre-wrap; word-break: break-all;
   user-select: text; /* 日志要能复制出去（body 上是 user-select: none） */
 }
+
+.backpack-slot-settings { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 6px 0; border: 1px solid var(--line); border-radius: 6px; }
+.backpack-slot-settings label { display: inline-flex; align-items: center; gap: 4px; }
 
 /* ---------- 任务侧边栏（左侧） ---------- */
 .quest-panel {

@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   const LABELS = { task: '任务', hideout: '藏身处', stash: '仓库' };
+  const errorText = error => String(error?.message || error || '识别失败');
   function progressText(progress) {
     if (!progress || progress.phase === 'queued') return '等待 OCR';
     const images = `第 ${Math.min(progress.total, progress.done + 1)}/${progress.total} 张`;
@@ -32,7 +33,7 @@
           if (!result) entries.delete(entry); // Native file picker canceled.
           else if (result.ok === false) throw new Error(result.error || '识别失败');
           else Object.assign(job, { phase: 'ready', result });
-        } catch (error) { Object.assign(job, { phase: 'error', error: String(error.message || error) }); }
+        } catch (error) { Object.assign(job, { phase: 'error', error: errorText(error) }); }
         notify(entry);
       }
       void execute();
@@ -71,10 +72,13 @@
       panel.append(row);
       rows.set(entry, { row, status, review, discard });
       review.addEventListener('click', async () => {
-        review.disabled = true;
+        const job = jobs.get(entry);
+        if (review.disabled || job?.phase !== 'ready') return;
+        review.disabled = discard.disabled = true;
         try { await onReview(entry); }
-        catch (error) { status.textContent = `${label} · 无法打开核对：${error.message || error}`; }
-        finally { review.disabled = false; }
+        catch (error) {
+          if (jobs.get(entry) === job) status.textContent = `${label} · 无法打开核对：${errorText(error)}`;
+        } finally { review.disabled = discard.disabled = false; }
       });
     }
     jobs.onChange(entry => {
