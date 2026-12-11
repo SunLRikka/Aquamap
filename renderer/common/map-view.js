@@ -798,6 +798,8 @@ export class MapView {
     this.questItems = [];
     this.questLayer = null;
     this.questOpacity = 0.25;    // 任务区域透明度（设置项；区域多边形和刷新点圈都用它）
+    this.questFocus = null;       // Temporary location highlight, independent of checked quests
+    this.onQuestFocusChange = null;
     this.onQuestClick = null;    // 点区域中心点 -> 侧边栏定位到该任务
     this.onViewChange = null;
     this.onPlayerSettled = null;
@@ -812,6 +814,8 @@ export class MapView {
     this._annoDraft = null;      // 正在画的草稿（不落盘）
     this._annoActive = false;
     this._annoDown = null;
+    this._annoPathPreview = null;
+    this._annoMoved = 0;
     // 房间成员（房间联机）：队友的位置/朝向/轨迹 + 他们画的标注
     this.peers = [];             // [{id, nick, map, mapName, pos, at, dup}]
     this.peerAnnos = [];         // 当前地图上别人的标注 [{...,owner}]
@@ -904,7 +908,10 @@ export class MapView {
         this.#panPreview(dx, dy, scx, scy);
       });
       window.addEventListener('mouseup', (e) => {
-        if (this.drawMode && !midDrag) { this.#drawEnd(e); return; }
+        if (this.drawMode && !midDrag) {
+          if (e.button === 0) this.#drawEnd(e);
+          return;
+        }
         if (!dragging) return;
         const wasMiddle = midDrag;
         dragging = false;
@@ -942,8 +949,14 @@ export class MapView {
       };
       this.el.addEventListener('contextmenu', (e) => e.preventDefault());
       this.el.addEventListener('mousedown', (e) => {
-        if (e.button !== 2 || !this.proj) return;
+        if (e.button !== 2) return;
         cancelRightHold();
+        if (this.drawMode) {
+          e.preventDefault();
+          this.finishDraw();
+          return;
+        }
+        if (!this.proj) return;
         const rect = this.el.getBoundingClientRect();
         const p = this.#screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
         const wp = p ? this.proj.unproject(p.px, p.py) : null;
@@ -952,7 +965,7 @@ export class MapView {
           startX: e.clientX, startY: e.clientY, wp,
           timer: setTimeout(() => {
             rightHold = null;                       // 到点了：这一次是"长按"
-            this.addRightPin({ x: wp.x, z: wp.z });
+            if (!this.drawMode) this.addRightPin({ x: wp.x, z: wp.z });
           }, RIGHT_HOLD_MS),
         };
       });
@@ -963,12 +976,13 @@ export class MapView {
       window.addEventListener('mouseup', (e) => {
         if (e.button !== 2 || !rightHold) return;
         cancelRightHold();        // 没满 0.5 秒
-        this.popRightPin();       // 单击 = 取消刚刚标记的最后一个点
+        if (!this.drawMode) this.popRightPin();       // 单击 = 取消刚刚标记的最后一个点
       });
       // 双击放大（以光标为中心）；标注的"路径"工具下调成"结束这条路径"
       this.el.addEventListener('dblclick', (e) => {
         if (this.drawMode) {
-          if (this.drawMode.tool === 'path') this.#finishPath();
+          e.preventDefault();
+          this.finishDraw();
           return;
         }
         const rect = this.el.getBoundingClientRect();
@@ -984,14 +998,17 @@ export class MapView {
     window.addEventListener('keydown', (e) => {
       if (isEditableKeyEvent(e)) return;
       if (e.key === 'Escape') {
+        const drawing = Boolean(this.drawMode);
+        const handled = drawing || this.questFocus || this.measurePoints.length || this.measurePending;
         this.measurePoints = [];
         this.measurePending = false;
-        if (this.drawMode) {
-          // 先取消正在画的那一笔，再按一次才退出标注模式
-          if (this._annoDraft) this._annoDraft = null;
-          else this.setDrawMode(null);
-        }
+        if (drawing) this.cancelDraw();
+        else this.clearQuestFocus();
+        if (handled) e.preventDefault();
         this.#renderOverlay();
+      } else if (e.key === 'Enter' && this.drawMode) {
+        e.preventDefault();
+        this.finishDraw();
       }
     });
   }
@@ -1148,6 +1165,10 @@ export class MapView {
     // 抹掉之后没有谁会再推一次，表现就是「小地图关了再开，标点不见了，刷新一次才出现」；
     // F7 大地图（每次开窗都是新页面）同理，只是它加载快、撞上的概率低，所以"有时候"不显示。
     const prevId = this.detail && this.detail.id;
+    if (prevId && detail && prevId !== detail.id) {
+      this.cancelDraw();
+      this.clearQuestFocus();
+    }
     this.detail = detail;
     this.proj = makeProjection(detail);
     this.px = mapPixelBounds(detail, this.proj);
@@ -1443,11 +1464,23 @@ export class MapView {
   // ------------------------------------------------------------------ 手动标注
   /** 开/关标注模式：tool = pen|path|line|arrow|ellipse|rect|erase */
   setDrawMode(mode) {
+    this.finishDraw();
+    this.#applyDrawMode(mode);
+  }
+
+  /** Discard the in-progress stroke and leave drawing mode. */
+  cancelDraw() {
+    const active = Boolean(this.drawMode || this._annoDraft);
+    this.#resetAnnoDraft();
+    if (active) this.#applyDrawMode(null);
+    return active;
+  }
+
+  #applyDrawMode(mode) {
     this.drawMode = mode
       ? { tool: mode.tool || 'pen', color: mode.color || '#f87171', width: clampAnnoWidth(mode.width) }
       : null;
-    this._annoDraft = null;
-    this._annoActive = false;
+    this.#resetAnnoDraft();
     if (this.drawMode) {
       this.measureMode = false;
       this.measurePoints = [];
@@ -1476,7 +1509,7 @@ export class MapView {
   setAnnotations(list) {
     // 老数据可能没有 id（id 是房间联机时加的）：这里补上，之后就能同步/删除
     this.annos = (Array.isArray(list) ? list : []).map((s) => (s && s.id ? s : { ...s, id: makeAnnoId() }));
-    this._annoDraft = null;
+    this.#resetAnnoDraft();
     this.#renderOverlay();
   }
 
@@ -1501,6 +1534,11 @@ export class MapView {
   }
 
   undoAnno() {
+    if (this._annoDraft) {
+      this.#resetAnnoDraft();
+      this.#renderOverlay();
+      return true;
+    }
     if (!this.annos.length) return false;
     this.annos = this.annos.slice(0, -1);
     this.#renderOverlay();
@@ -1509,7 +1547,11 @@ export class MapView {
   }
 
   clearAnnos() {
-    if (!this.annos.length) return;
+    this.#resetAnnoDraft();
+    if (!this.annos.length) {
+      this.#renderOverlay();
+      return;
+    }
     this.annos = [];
     this.#renderOverlay();
     if (this.onAnnoChange) this.onAnnoChange(this.annos);
@@ -1517,23 +1559,40 @@ export class MapView {
 
   /** 结束"路径"工具当前这条折线（双击 / 回车） */
   finishPath() {
-    this.#finishPath();
+    return this.finishDraw();
   }
 
-  #finishPath() {
-    const d = this._annoDraft;
+  /** Complete the current stroke, keeping the selected tool active. */
+  finishDraw() {
+    const draft = this._annoDraft;
+    const moved = this._annoMoved;
+    this.#resetAnnoDraft();
+    if (!draft) return false;
+    const pts = draft.pts;
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    const distinct = pts.length > 1 && pts.some((p) => p.x !== first.x || p.z !== first.z);
+    const area = draft.kind !== 'ellipse' && draft.kind !== 'rect' ||
+      (first.x !== last.x && first.z !== last.z);
+    if (!distinct || !area || (draft.kind !== 'path' && moved < 4)) {
+      this.#renderOverlay();
+      return false;
+    }
+    this.#commit(draft);
+    return true;
+  }
+
+  #resetAnnoDraft() {
     this._annoDraft = null;
     this._annoActive = false;
-    if (d && d.pts.length >= 2) this.#commit(d);
-    else this.#renderOverlay();
+    this._annoDown = null;
+    this._annoPathPreview = null;
+    this._annoMoved = 0;
   }
 
-  /** 画完一笔：入库 + 通知持久化 */
   #commit(stroke) {
-    // 每笔都要有稳定 id：房间联机要靠它做增删同步与服务端 owner 校验
-    const withId = stroke && stroke.id ? stroke : { ...stroke, id: makeAnnoId() };
+    const withId = stroke.id ? stroke : { ...stroke, id: makeAnnoId() };
     this.annos = [...this.annos, withId];
-    this._annoDraft = null;
     this.#renderOverlay();
     if (this.onAnnoChange) this.onAnnoChange(this.annos);
   }
@@ -1552,8 +1611,7 @@ export class MapView {
     if (e.button !== 0 || !this.proj) return;
     const w = this.#clientToWorld(e.clientX, e.clientY);
     if (!w) return;
-    this._annoDown = { x: e.clientX, y: e.clientY };
-    const tool = this.drawMode.tool;
+    const { tool, color, width } = this.drawMode;
     if (tool === 'erase') {
       const idx = this.#annoHitAt(e.clientX, e.clientY);
       if (idx != null) {
@@ -1563,55 +1621,51 @@ export class MapView {
       }
       return;
     }
-    this._annoActive = true;
     if (tool === 'path') {
-      const d = this._annoDraft;
-      if (d && d.kind === 'path') {
-        // 第一次点击时尾巴是占位点（和首点相同），第二次点击顶掉它
-        const p = d.pts;
-        if (p.length === 2 && p[0].x === p[1].x && p[0].z === p[1].z) p[1] = w;
-        else p.push(w);
-      } else {
-        this._annoDraft = { kind: 'path', color: this.drawMode.color, width: this.drawMode.width, pts: [w, w] };
+      if (!this._annoDraft) this._annoDraft = { kind: tool, color, width, pts: [w] };
+      else {
+        const pts = this._annoDraft.pts;
+        const last = pts[pts.length - 1];
+        const pr = this.proj.project(last.x, last.z);
+        const screen = this.#worldToScreen(pr.x, pr.y);
+        const rect = this.el.getBoundingClientRect();
+        // Ignore the repeated click of a double click and other coincident vertices.
+        if (Math.hypot(e.clientX - rect.left - screen.x, e.clientY - rect.top - screen.y) >= 4) pts.push(w);
       }
+      this._annoPathPreview = w;
     } else {
-      this._annoDraft = { kind: tool, color: this.drawMode.color, width: this.drawMode.width, pts: [w, w] };
+      this._annoDraft = { kind: tool, color, width, pts: [w] };
+      this._annoActive = true;
+      this._annoDown = { x: e.clientX, y: e.clientY };
+      this._annoMoved = 0;
     }
     this.#renderOverlay();
   }
 
   #drawMove(e) {
-    if (!this._annoActive || !this._annoDraft) return;
+    const d = this._annoDraft;
+    if (!d || (d.kind !== 'path' && !this._annoActive)) return;
     const w = this.#clientToWorld(e.clientX, e.clientY);
     if (!w) return;
-    const d = this._annoDraft;
-    if (d.kind === 'pen') d.pts.push(w);
-    else if (d.kind === 'path') d.pts[d.pts.length - 1] = w;
-    // 椭圆和矩形一样是"对角拖拽"：Shift 把包围盒补成正方形 = 正圆
-    else if (d.kind === 'ellipse') d.pts[1] = e.shiftKey ? squareCorner(d.pts[0], w) : w;
-    else d.pts[1] = w;
-    this.#requestRender();
+    if (d.kind === 'path') {
+      this._annoPathPreview = w;
+    } else {
+      const down = this._annoDown;
+      this._annoMoved = Math.max(this._annoMoved, Math.hypot(e.clientX - down.x, e.clientY - down.y));
+      if (d.kind === 'pen') {
+        const last = d.pts[d.pts.length - 1];
+        if (last.x !== w.x || last.z !== w.z) d.pts.push(w);
+      } else if (d.kind === 'ellipse') d.pts[1] = e.shiftKey ? squareCorner(d.pts[0], w) : w;
+      else d.pts[1] = w;
+    }
+    this.#renderOverlay();
   }
 
   #drawEnd(e) {
-    if (!this._annoActive) return;
-    const d = this._annoDraft;
-    this._annoActive = false;
-    if (!d) return;
-    if (d.kind === 'path') return; // 折线继续加段，等双击/回车
-    // 椭圆：松手时还按着 Shift 也要补成正方形（覆盖"按住 Shift 后没再移动鼠标"）
-    if (d.kind === 'ellipse' && e.shiftKey && d.pts.length >= 2) {
-      d.pts[1] = squareCorner(d.pts[0], d.pts[1]);
-    }
-    const down = this._annoDown || { x: e.clientX, y: e.clientY };
-    const moved = Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y);
-    this._annoDown = null;
-    if (moved < 4) { // 只是点了一下：不留痕迹
-      this._annoDraft = null;
-      this.#renderOverlay();
-      return;
-    }
-    this.#commit(d);
+    if (!this._annoActive || !this._annoDraft) return;
+    // Capture the actual release position, even without an intervening mousemove.
+    this.#drawMove(e);
+    this.finishDraw();
   }
 
   /** 世界坐标 -> 屏幕点（含椭圆/矩形的采样展开） */
@@ -1835,7 +1889,13 @@ export class MapView {
     const frag = document.createDocumentFragment();
     if (!this.#off('anno')) {
       for (const s of this.annos) frag.appendChild(this.#annoNode(s, false));
-      if (this._annoDraft) frag.appendChild(this.#annoNode(this._annoDraft, true));
+      if (this._annoDraft) {
+        const draft = this._annoDraft;
+        const preview = draft.kind === 'path' && this._annoPathPreview
+          ? { ...draft, pts: [...draft.pts, this._annoPathPreview] }
+          : draft;
+        frag.appendChild(this.#annoNode(preview, true));
+      }
     }
     // 队友画的标注：颜色统一用"那个人的颜色"，这样一眼能看出是谁画的
     for (const s of this.peerAnnos) {
@@ -1894,6 +1954,23 @@ export class MapView {
    *           ownersText?: string }]     // "你 + 阿甘"（鼠标悬停时看是谁勾的）
    * 只传"当前地图"的部分，切图/换楼层由调用方重新算。
    */
+  /** Show a temporary location independently of the checked quest overlay. */
+  setQuestFocus(point) {
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.z)) return this.clearQuestFocus();
+    this.questFocus = { ...point, x: point.x, z: point.z };
+    this.#renderOverlay();
+    if (this.onQuestFocusChange) this.onQuestFocusChange(this.questFocus);
+    return true;
+  }
+
+  clearQuestFocus() {
+    if (!this.questFocus) return false;
+    this.questFocus = null;
+    this.#renderOverlay();
+    if (this.onQuestFocusChange) this.onQuestFocusChange(null);
+    return true;
+  }
+
   setQuests(items) {
     this.questItems = Array.isArray(items) ? items : [];
     // 队友勾选任务的图例项：每人一个开关（id = quest:peer:<peerId>）
@@ -1986,6 +2063,22 @@ export class MapView {
     return this.#off(`peer:${kind}:${id}`) || this.#off(`peer:${id}`);
   }
 
+  #renderQuestFocus() {
+    if (!this.questFocus || !this.proj) return;
+    const p = this.proj.project(this.questFocus.x, this.questFocus.z);
+    const screen = this.#worldToScreen(p.x, p.y);
+    const ring = document.createElementNS(ns(), 'circle');
+    ring.setAttribute('class', 'quest-focus');
+    ring.setAttribute('cx', String(screen.x));
+    ring.setAttribute('cy', String(screen.y));
+    ring.setAttribute('r', '20');
+    ring.setAttribute('fill', 'none');
+    ring.setAttribute('stroke', '#fde68a');
+    ring.setAttribute('stroke-width', '3');
+    ring.setAttribute('pointer-events', 'none');
+    this.questMarkLayer.appendChild(ring);
+  }
+
   #renderQuests() {
     if (!this.overlaySvg) return;
     if (!this.questLayer || !this.questLayer.isConnected) {
@@ -2001,7 +2094,8 @@ export class MapView {
     this.questLayer.innerHTML = '';
     // 这个层是"任务点"和"任务标记"共用的（都要求压在物资点之上），
     // 这里只清自己画的那两种，别把标记渲染刚放进去的 .map-marker 一起清了。
-    this.questMarkLayer.querySelectorAll('.quest-dot, .quest-spot, .quest-name').forEach((o) => o.remove());
+    this.questMarkLayer.querySelectorAll('.quest-dot, .quest-spot, .quest-name, .quest-focus').forEach((o) => o.remove());
+    this.#renderQuestFocus();
     const items = this.questItems || [];
     if (!this.proj || !items.length) return;
     const showZones = !this.#off('quest:zone');

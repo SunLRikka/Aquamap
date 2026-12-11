@@ -93,15 +93,15 @@ test('真实任务数据：能挑出钥匙/要带物品，且都能拿到中文�
 
 test('接线：侧边栏明细最上面有黄色高亮的「进图要带」，折叠行有角标', () => {
   const js = read('renderer/map.js');
-  assert.ok(js.includes('questBringList(task, questItemName)'), '明细要用 questBringList');
+  assert.ok(js.includes('questCarryForTask(task, mapId)'), '明细要用 questBringList');
   assert.ok(js.includes('questBringHtml(') && js.includes('questBringBox('), '要有 HTML/节点两种产出（卡片 + 侧边栏）');
   assert.ok(/function questDetail[\s\S]{0,600}?wrap\.appendChild\(questBringBox\(bring\)\)/.test(js), '「进图要带」要放在明细最上面');
   assert.ok(/card\.innerHTML = `[\s\S]{0,200}?questBringHtml\(/.test(js), '点击地图标记的任务卡片里也要有');
   assert.ok(js.includes('qbadge bring'), '折叠状态要有角标（不然要点开才知道）');
-  assert.ok(js.includes('formatBringKeys(bring.keys)'), '钥匙的"或"关系要保留');
+  assert.ok(js.includes('formatBringKeys(bring.keys.map(k => k.names))'), '钥匙的"或"关系要保留');
 
   const importLine = js.match(/import \{([^}]*)\} from '\.\/common\/quest-filter\.js'/);
-  assert.ok(importLine && importLine[1].includes('questBringList') && importLine[1].includes('formatBringKeys'), '要 import 两个纯函数');
+  assert.ok(importLine && importLine[1].includes('mapBringList') && importLine[1].includes('formatBringKeys'), '要 import 两个纯函数');
 
   const css = read('renderer/map.css');
   assert.ok(css.includes('.quest-bring'), '缺少 .quest-bring 样式');

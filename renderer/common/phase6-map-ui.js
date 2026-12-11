@@ -1,6 +1,6 @@
 import { isEditableKeyEvent } from './keyboard-input.js';
 // UI 数据适配：不依赖主进程或地图全局状态。
-import { locationsByMap } from './quest-filter.js';
+import { locationsByMap, mapBringList } from './quest-filter.js';
 
 export function safeWikiLink(value) {
   if (typeof value !== 'string') return null;
@@ -448,4 +448,13 @@ export function createReferenceLightbox(dialog, image, caption, closeButton, win
   }, true);
   win.addEventListener('blur', () => consumedKeys.clear());
   return { open, close };
+}
+
+/** 同一任务在当前地图的真实携带数及全任务数，统一使用汇总算法（含跨图目标及带入提醒）。 */
+export function taskCarryForMap(task, mapId, opts = {}) {
+  const total = mapBringList([task], mapId, { ...opts, allMaps: true });
+  const local = mapBringList([task], mapId, opts);
+  const localCounts = new Map(local.items.map(i => [`${i.id}|${i.alt}`, i.count]));
+  const items = total.items.map(i => ({ ...i, total: i.count, count: localCounts.get(`${i.id}|${i.alt}`) || 0 }));
+  return { keys: total.keys, items, empty: total.empty, mapId };
 }

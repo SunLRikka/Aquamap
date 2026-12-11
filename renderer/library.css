@@ -278,3 +278,14 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
   .brand { display: none; }
   .data-time { display: none; }
 }
+
+/* 收集/藏身处的共享库存及识图入口。 */
+.collection-tools { align-items: center; }
+.collection-tools button { white-space: nowrap; }
+.collection-status { color: var(--red); }
+.collection-level-picker { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.inventory-controls { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.inventory-controls > span { min-width: 2em; text-align: center; font-variant-numeric: tabular-nums; }
+.inventory-controls button { min-width: 22px; padding: 1px 5px; }
+.inventory-controls button:disabled, .collection-tools button:disabled, .mode-switch button:disabled { cursor: default; opacity: .55; }
+.mode-switch button.active:disabled { opacity: 1; }

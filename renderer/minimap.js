@@ -7,7 +7,7 @@ import { isEditableKeyEvent, wireLocalHotkeys } from './common/keyboard-input.js
 wireLocalHotkeys(window, key => window.api.localHotkey(key));
 import { MapView, metersToScreen, panCenterAfterDrag, filterAnnosForMini, isNewLocation, rightPinSignature } from './common/map-view.js';
 import { taskLocation, questsFingerprint } from './common/quest-filter.js';
-import { checkedOf } from './common/quest-progress.js';
+import { checkedOf, progressOf, suppressedObjectives } from './common/quest-progress.js';
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
 
@@ -300,7 +300,7 @@ async function applyState(s) {
     questCfg = {
       checked: checkedOf(q, s.gameMode),
       showKill: !!q.showKill,
-      hiddenObjectives: new Set(Array.isArray(q.hiddenObjectives) ? q.hiddenObjectives : []),
+      hiddenObjectives: suppressedObjectives(progressOf(q, s.gameMode)),
       peerQuests: (room && room.quests) || {},
     };
     view.setQuestOpacity(q.opacity ?? 0.25);

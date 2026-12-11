@@ -318,15 +318,17 @@ function matchingObjectives(task, itemId) {
 
 function taskIndex(tasks) {
   const byName = new Map();
+  const byId = new Map();
   for (const task of Array.isArray(tasks) ? tasks : []) {
     if (!task || !validId(task.id)) continue;
+    byId.set(task.id, task);
     for (const name of new Set([taskName(task.name), taskName(task.nameEn)])) {
       if (!name) continue;
       if (!byName.has(name)) byName.set(name, []);
       byName.get(name).push(task);
     }
   }
-  return byName;
+  return { byName, byId };
 }
 
 function candidateMatches(row, itemId, byName) {
@@ -374,7 +376,7 @@ function resolvedRows(table, itemId, index) {
     .map((row) => {
       // A real task ID in the source is authoritative even if the local quest list is older.
       const explicit = [row.taskId, row.questId, row.task?.id].find(validId);
-      const matches = explicit ? [] : candidateMatches(row, itemId, index);
+      const matches = explicit ? [] : candidateMatches(row, itemId, index.byName);
       const candidates = explicit ? [explicit] : [...new Set(matches.map(({ task }) => task.id))].sort();
       const display = { name: String(row.name), trader: String(row.traderName || ''), count: row.count, fir: row.foundInRaid === true };
       if (candidates.length === 1) display.questId = candidates[0];
@@ -407,9 +409,38 @@ function doneSet(doneIds) {
   return doneIds instanceof Set ? doneIds : new Set(Array.isArray(doneIds) ? doneIds : []);
 }
 
-function summarizeResolved(resolved, itemId, done, slice) {
+/** 收集与提交通常是同一物品需求，只认已提交的目标，且仅在数量能明确归属时扣除。 */
+function submittedCount(task, itemId, rowCount, completed) {
+  const objectives = matchingObjectives(task || {}, itemId).filter(o => ['giveItem', 'giveQuestItem'].includes(o.type)
+    && validCount(o.count) && o.count > 0 && o.optional !== true
+    && (!Array.isArray(o.itemIds) || o.itemIds.length <= 1));
+  if (!objectives.length) return 0;
+  const total = objectives.reduce((sum, o) => sum + o.count, 0);
+  if (total !== rowCount) return 0;
+  return objectives.reduce((sum, o) => sum + (completed.has(o.id) ? o.count : 0), 0);
+}
+
+/** 对同一任务/物品仅有明确的一行需求时才应用子目标完成数。
+ * 同名任务的歧义行，仅在每个候选都能证明相同数量已交时扣除。 */
+function subtractCompletedObjectives(resolved, itemId, index, completedObjectives, done = new Set()) {
+  const completed = doneSet(completedObjectives);
+  if (!completed.size) return resolved;
+  const { byId } = index;
+  const rowCounts = new Map();
+  for (const { candidates } of resolved) for (const id of candidates) rowCounts.set(id, (rowCounts.get(id) || 0) + 1);
+  return resolved.map(entry => {
+    const { candidates, display } = entry;
+    if (!candidates.length) return entry;
+    const credit = Math.min(...candidates.map(id => done.has(id) ? display.count : rowCounts.get(id) === 1
+      ? submittedCount(byId.get(id), itemId, display.count, completed) : 0));
+    return credit ? { ...entry, display: { ...display, count: display.count - credit } } : entry;
+  });
+}
+
+function summarizeResolved(resolved, itemId, done, slice, index, completedObjectives) {
   // Retain unresolved rows. For an ambiguous row, only all candidate IDs completed is sufficient.
-  const rows = resolved.filter(({ candidates }) => !candidates.length || !candidates.every((id) => done.has(id)))
+  const rows = subtractCompletedObjectives(resolved, itemId, index, completedObjectives, done)
+    .filter(({ candidates, display }) => display.count > 0 && (!candidates.length || !candidates.every((id) => done.has(id))))
     .map(({ display }) => display).sort((a, b) => b.count - a.count);
   const { total, fir } = stockAt(slice, itemId);
   const totalRequired = rows.reduce((sum, row) => sum + row.count, 0);
@@ -419,10 +450,23 @@ function summarizeResolved(resolved, itemId, done, slice) {
   return { rows, totalRequired, firRequired, total, fir, held: total, remaining, firRemaining };
 }
 
-function taskNeedSummaryFor({ dump, tasks, mode, itemId, doneIds, inventory }) {
+function taskNeedSummaryFor({ dump, tasks, mode, itemId, doneIds, completedObjectives, inventory }) {
   const table = requirementsTable(dump, mode);
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
-  return summarizeResolved(resolvedRows(table, itemId, taskIndex(tasks)), itemId, doneSet(doneIds), slice);
+  const index = taskIndex(tasks);
+  return summarizeResolved(resolvedRows(table, itemId, index), itemId, doneSet(doneIds), slice, index, completedObjectives);
+}
+
+/** 批量读取与单个物品相同的需求行，避免为每个物品重复构建任务索引和校验库存。 */
+function allTaskNeedRowsFor({ dump, tasks, mode, doneIds, completedObjectives, inventory }) {
+  const table = requirementsTable(dump, mode);
+  const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
+  const index = taskIndex(tasks);
+  const done = doneSet(doneIds);
+  const completed = doneSet(completedObjectives);
+  return Object.fromEntries(Object.keys(table).map(itemId => [itemId,
+    summarizeResolved(resolvedRows(table, itemId, index), itemId, done, slice, index, completed).rows,
+  ]));
 }
 
 function remainingTaskNeedsFor(options) {
@@ -440,7 +484,7 @@ function remainingTaskNeedsFor(options) {
   return remaining.sort((a, b) => b.count - a.count);
 }
 
-function questInventoryFor({ dump, tasks, mode, questId, doneIds, inventory, itemNameById }) {
+function questInventoryFor({ dump, tasks, mode, questId, doneIds, completedObjectives, inventory, itemNameById }) {
   const table = requirementsTable(dump, mode);
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
   const index = taskIndex(tasks);
@@ -448,7 +492,8 @@ function questInventoryFor({ dump, tasks, mode, questId, doneIds, inventory, ite
   const items = [];
   for (const itemId of Object.keys(table)) {
     const resolved = resolvedRows(table, itemId, index);
-    const matching = resolved.filter(({ candidates }) => candidates.includes(questId));
+    const matching = subtractCompletedObjectives(resolved, itemId, index, completedObjectives)
+      .filter(({ candidates }) => candidates.includes(questId));
     const assigned = matching.filter(({ display }) => display.questId === questId)
       .reduce((total, { display }) => total + display.count, 0);
     // An incomplete set proves a possible item requirement, but not the ownership of every row.
@@ -456,11 +501,11 @@ function questInventoryFor({ dump, tasks, mode, questId, doneIds, inventory, ite
       .reduce((count, { display }) => Math.max(count, display.count), 0);
     const questCount = assigned || possible;
     if (questCount === 0) continue;
-    const { rows, ...summary } = summarizeResolved(resolved, itemId, done, slice);
+    const { rows, ...summary } = summarizeResolved(resolved, itemId, done, slice, index, completedObjectives);
     const name = (typeof itemNameById === 'function' && itemNameById(itemId)) || itemId;
     items.push({ itemId, name, questCount, ...summary });
   }
   return { mode, questId, items };
 }
 
-module.exports = { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, remainingTaskNeedsFor };
+module.exports = { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, remainingTaskNeedsFor, allTaskNeedRowsFor };

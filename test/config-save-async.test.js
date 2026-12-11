@@ -66,8 +66,9 @@ test('broadcast 落 state.json 也要异步（它在每次 config:set 的路径�
 test('config:set 慢的时候要能报出是哪一段慢', () => {
   assert.match(main, /\[slow\] config:set 分段/, '没有分段计时，卡了也不知道卡在哪一步');
   const at = main.indexOf("ipcMain.handle('config:set'");
-  // 2026-11-26：又加了 uiScale / ocrEnabled 的处理，函数体继续变长 —— 窗口放到 9000
-  const fn = main.slice(at, at + 9000);
+  const end = main.indexOf("ipcMain.handle('room:test'", at);
+  assert.ok(end > at);
+  const fn = main.slice(at, end);
   assert.match(fn, /const tStart = Date\.now\(\)/, 'config:set 没有起点计时');
   assert.match(fn, /const tSave = Date\.now\(\)/, '没量 saveSettings 那段');
   assert.match(fn, /const tEnd = Date\.now\(\)/, '没量结尾');

@@ -257,6 +257,7 @@ export function mapBringList(tasks, mapId, opts = {}) {
   for (const task of Array.isArray(tasks) ? tasks : []) {
     if (!task || typeof task !== 'object') continue;
     if (checked && !checked.has(task.id)) continue; // 没勾的任务不算
+    if (opts.doneIds?.has(task.id)) continue;
     const taskOnMap = (task.maps || []).includes(mapId);
     // 这个任务已经算过哪些物品（"带入战局"类目标只在没算过时补一次，
     // 否则"将一个 MS2000 标记器带入战局"和"使用 MS2000 标记区域"会被加成 2 个）
@@ -273,7 +274,7 @@ export function mapBringList(tasks, mapId, opts = {}) {
       if (onlyBring !== bringOnly) return;
       // 没有地图归属的"带入战局"类目标（findItem 次要目标）归到任务所在图，
       // 否则"将一个 MS2000 标记器带入战局"永远不会出现在任何一张图的清单里
-      const applies = hasMapInfo ? onMap(o) : (taskOnMap && bringOnly);
+      const applies = opts.allMaps === true || (hasMapInfo ? onMap(o) : (taskOnMap && bringOnly));
       if (!applies) return;
 
       for (const grp of o.requiredKeys || []) {
@@ -282,9 +283,10 @@ export function mapBringList(tasks, mapId, opts = {}) {
         const names = ids.map(nameOf).filter(Boolean);
         if (!names.length) { unknown++; continue; }
         const sig = [...ids].sort().join('|');
-        if (!keyMap.has(sig)) keyMap.set(sig, { names, tasks: [] });
+        if (!keyMap.has(sig)) keyMap.set(sig, { ids, names, tasks: [], taskIds: [] });
         const e = keyMap.get(sig);
         if (task.name && !e.tasks.includes(task.name)) e.tasks.push(task.name);
+        if (!e.taskIds.includes(task.id)) e.taskIds.push(task.id);
       }
 
       // 这个目标已经算过哪些物品 id（结构化数据与文案识别不重复计数）
@@ -294,13 +296,14 @@ export function mapBringList(tasks, mapId, opts = {}) {
         if (!n) { unknown++; return; }
         counted.add(id);
         taskIds.add(id);
-        const k = `${n}|${alt || 0}`;
+        const k = `${id}|${alt || 0}`;
         const cur = itemMap.get(k);
         if (cur) {
           cur.count += count;
           if (task.name && !cur.tasks.includes(task.name)) cur.tasks.push(task.name);
+          if (!cur.taskIds.includes(task.id)) cur.taskIds.push(task.id);
         } else {
-          itemMap.set(k, { name: n, count, alt: alt || 0, tasks: task.name ? [task.name] : [] });
+          itemMap.set(k, { id, name: n, count, alt: alt || 0, tasks: task.name ? [task.name] : [], taskIds: [task.id] });
         }
       };
 
@@ -310,7 +313,7 @@ export function mapBringList(tasks, mapId, opts = {}) {
         if (ids.length) {
           // itemIds 多于一个 = "任意一种都行"（8 种 7.62 弹药包之类），
           // 只拿第一个当代表，另记 alt 表示还有几种可选
-          const cnt = Math.max(1, Number(o.itemTotal) || Number(o.count) || ids.length);
+          const cnt = Math.max(1, Number(o.count) || Number(o.itemTotal) || 1);
           addItem(ids[0], cnt, ids.length > 1 ? ids.length : 0);
         }
       }

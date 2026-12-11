@@ -122,7 +122,7 @@ const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filter
 const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
 const { recognizeHideoutBar, mergeHideoutCards } = require('./src/hideout-shot');
-const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor } = require('./src/quest-inventory');
+const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, allTaskNeedRowsFor } = require('./src/quest-inventory');
 const { recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
 const { requiresFirOnly } = require('./src/stash-shot-needs');
 const { QUEST_INVENTORY_FILENAME, IPC_QUEST_INVENTORY_QUEST, IPC_QUEST_INVENTORY_ADJUST,
@@ -1778,7 +1778,7 @@ function needsOfItem(itemId, mode) {
   if (reqDump) {
     try {
       taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(), mode, itemId,
-        doneIds: inventoryDoneIds(mode), inventory: questInventoryStore.read() });
+        doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), inventory: questInventoryStore.read() });
     } catch (e) {
       inventoryUnavailable = true;
       appLog(`[quest-inventory] 查价库存不可用：${e.message}`);
@@ -1813,6 +1813,10 @@ function inventoryDoneIds(mode) {
   return new Set(progress.done);
 }
 
+function inventoryCompletedObjectives(mode) {
+  return new Set(questSlice(settings, mode).completedObjectives || []);
+}
+
 function inventoryRequest(e, request, idKey) {
   const allowed = [mainWin, bigmapWin].some(win => win && !win.isDestroyed() && e.sender === win.webContents);
   if (!allowed || !e.senderFrame || e.senderFrame !== e.sender.mainFrame) throw new Error('Invalid inventory sender');
@@ -1832,7 +1836,7 @@ function readQuestInventory(e, request) {
   if (!tasks.some(task => task.id === questId)) throw new Error('Unknown quest');
   if (!reqDump) throw new Error('Quest requirements unavailable');
   return questInventoryFor({ dump: reqDump, tasks, mode, questId, doneIds: inventoryDoneIds(mode),
-    inventory: questInventoryStore.read(), itemNameById: id => questItemNames?.[id] || econById?.get(id)?.name });
+    completedObjectives: inventoryCompletedObjectives(mode), inventory: questInventoryStore.read(), itemNameById: id => questItemNames?.[id] || econById?.get(id)?.name });
 }
 
 function adjustQuestInventory(e, request) {
@@ -1919,7 +1923,7 @@ async function previewStashShot(e, request) {
     const hideoutLevels = effectiveHideoutLevels(mode);
     const { matched, unresolved } = mergeStashResults(results);
     const rows = matched.map(row => {
-      const taskNeeds = taskNeedSummaryFor({ dump: reqDump, tasks: taskList, mode, itemId: row.itemId, doneIds, inventory: inventorySnapshot }).rows;
+      const taskNeeds = taskNeedSummaryFor({ dump: reqDump, tasks: taskList, mode, itemId: row.itemId, doneIds, completedObjectives: inventoryCompletedObjectives(mode), inventory: inventorySnapshot }).rows;
       const hideoutNeeds = filterHideoutNeeds(hideoutNeedsFor(hideoutNeedIndex, row.itemId), hideoutLevels);
       const item = econById?.get(row.itemId);
       const icon = item?.icon || `${row.itemId}-icon.webp`;
@@ -1971,7 +1975,7 @@ function reconcileQuestInventoryProgress(previousQuests, onlyMode) {
 
 function notifyInventoryChanged(changed) {
   // 保存成功后独立通知本机地图窗口，不走 room/broadcast。
-  for (const win of [mainWin, bigmapWin]) {
+  for (const win of [mainWin, bigmapWin, typeof libraryWin === 'undefined' ? null : libraryWin]) {
     if (win && !win.isDestroyed()) {
       try { win.webContents.send(IPC_QUEST_INVENTORY_CHANGED, changed); } catch {}
     }
@@ -6324,6 +6328,52 @@ function createMiniWindow(reason = 'startup') {
 // 独立窗口而不是主窗口的一个页签：资料库是"查表"，和地图抢屏幕没有意义，
 // 而且它要加载十来兆 JSON，塞进地图窗口会让首屏变慢。
 let libraryWin = null;
+function verifyLibrarySender(event) {
+  if (!libraryWin || libraryWin.isDestroyed() || event.sender !== libraryWin.webContents ||
+      !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
+      event.senderFrame.url !== 'app://renderer/library.html') throw new Error('Invalid library sender');
+}
+
+function libraryCollectionState(event) {
+  verifyLibrarySender(event);
+  const mode = currentGameMode();
+  const inventory = questInventoryStore.read();
+  ensureNeedsIndex();
+  if (!reqDump) throw new Error('Collection requirements unavailable');
+  const taskNeeds = allTaskNeedRowsFor({ dump: reqDump, tasks: ensureQuestTasks(), mode,
+    doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), inventory });
+  return { mode, inventory, taskNeeds,
+    hideoutLevels: hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode,
+    quests: settings.quests };
+}
+
+function libraryCollectionAdjust(event, request) {
+  verifyLibrarySender(event);
+  const { mode, itemId, delta, basis = 'total' } = request || {};
+  if (!INVENTORY_MODES.includes(mode) || mode !== currentGameMode()) throw new Error('Inventory mode has changed');
+  if (typeof itemId !== 'string' || !itemId || ![1, -1].includes(delta) || !['total', 'fir'].includes(basis)) {
+    throw new Error('Invalid inventory adjustment');
+  }
+  ensureNeedsIndex();
+  const table = reqDump?.modes?.[recipeMode(mode)];
+  if (!Object.hasOwn(table || {}, itemId) && !hideoutNeedIndex?.has(itemId)) throw new Error('Unknown collection item');
+  const changed = questInventoryStore.adjust({ mode, itemId, delta, basis });
+  notifyInventoryChanged(changed);
+  return changed;
+}
+
+function notifyLibraryCollectionChanged() {
+  if (libraryWin && !libraryWin.isDestroyed()) libraryWin.webContents.send('library:collection-changed');
+}
+
+function openCollectionShot(event, tab) {
+  verifyLibrarySender(event);
+  if (!['stash', 'hideout'].includes(tab)) throw new Error('Invalid collection screenshot tab');
+  if (!focusMainWindow()) return false;
+  mainWin.webContents.send('library:collection-shot', tab);
+  return true;
+}
+
 function openLibrary(opts) {
   const o = opts || {};
   const goto = (o.tab || o.id || o.q) ? o : null;
@@ -7388,6 +7438,9 @@ function setupIpc() {
   // 从查价浮窗点「搜」也要把识别框一起收掉（用户："按下搜按钮并没有让识别框消失啊"）。
   // 主窗口自己的「在资料库中打开」走的是同一条路，浮窗没显示时这里无副作用。
   ipcMain.handle('library:open', (_e, opts) => { hideOcrPriceWin(); openLibrary(opts); return true; });
+  ipcMain.handle('library:collection-state', libraryCollectionState);
+  ipcMain.handle('library:collection-adjust', libraryCollectionAdjust);
+  ipcMain.handle('library:collection-shot', openCollectionShot);
   // 资料库顶栏的「刷新」：用户手动抓一次最新数据（跳蚤价/商人价，即 economy + market）。
   // 只走价格这一路 —— 任务/地图属于"结构数据"，重抓会触发整页 reload 把用户的页签和搜索词冲掉。
   // 后台正在跑一轮时不排队（两个脚本同时写同一个 dump 会互相覆盖），直接回报 busy。
@@ -7529,12 +7582,16 @@ function setupIpc() {
         appLog('[quest-inventory] 完成任务库存扣减失败：' + error.message);
         throw error;
       }
-      if (changes) {
-        for (const change of changes) notifyInventoryChanged(change);
-        // 完成/撤销任务即使没有改变持有量，也要刷新 F3 的剩余需求。
-        const itemId = ocrPricePayload?.itemId;
-        if (itemId && !changes.some(change => change.itemId === itemId)) refreshOcrInventory({ mode: inventoryMode, itemId });
+      if (changes) for (const change of changes) notifyInventoryChanged(change);
+      // 子目标提交也会改变需求，即使库存没有变化也要在当前 F3 中立即生效。
+      const oldObjectives = new Set(questSlice({ quests: previousQuests }, inventoryMode).completedObjectives || []);
+      const newObjectives = inventoryCompletedObjectives(inventoryMode);
+      const objectiveChanged = oldObjectives.size !== newObjectives.size || [...oldObjectives].some(id => !newObjectives.has(id));
+      const itemId = ocrPricePayload?.itemId;
+      if (itemId && (changes || objectiveChanged) && !changes?.some(change => change.itemId === itemId)) {
+        refreshOcrInventory({ mode: inventoryMode, itemId });
       }
+      if (objectiveChanged) notifyLibraryCollectionChanged();
     }
     // 图例单独倍率：只收 1~4 的整数，其余丢掉（渲染层会传整个 map 过来，这里再兜一层）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'markerGroupScales')) {
@@ -7851,7 +7908,11 @@ function setupIpc() {
   });
   ipcMain.handle('quest-shot:ocr', async () => questShotRecognize());
   ipcMain.handle('hideout-levels:get', () => hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode);
-  ipcMain.handle('hideout-levels:update', (_e, { mode, levels }) => hideoutLevelStore.update(mode, levels, settings?.hideoutLevelsByMode));
+  ipcMain.handle('hideout-levels:update', (_e, { mode, levels }) => {
+    const result = hideoutLevelStore.update(mode, levels, settings?.hideoutLevelsByMode);
+    notifyLibraryCollectionChanged();
+    return result;
+  });
   // 「日志识别任务」按钮：立刻重扫一次并返回当前快照（渲染层也会收到广播）
   ipcMain.handle('quest:log-diagnostic:get', (event) => {
     return mainWin && event.sender === mainWin.webContents ? questLogDiagnostic : null;

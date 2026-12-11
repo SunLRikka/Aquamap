@@ -108,7 +108,7 @@ test('资料库：顶栏三个模式按钮 + 只有两套的表都走 recipeMode
 
   const js = src('renderer/library.js');
   // 标签
-  assert.match(js, /state\.mode === 'pvps' \? 'PVPS'/, 'modeLabel 没认 pvps');
+  assert.match(js, /mode === 'pvps' \? 'PVPS'/, 'modeLabel 没认 pvps');
   // 切换白名单
   assert.match(js, /mode !== 'regular' && mode !== 'pve' && mode !== 'pvps'/, 'setMode 不接受 pvps');
   // 上次选择 / 主进程模式都要认 pvps
@@ -117,7 +117,8 @@ test('资料库：顶栏三个模式按钮 + 只有两套的表都走 recipeMode
   assert.match(js, /c\.mode !== recipeMode\(state\.mode\)/, '制作表没走 recipeMode');
   assert.match(js, /b\.mode !== recipeMode\(state\.mode\)/, '交换表没走 recipeMode');
   assert.match(js, /dump\.modes\[recipeMode\(state\.mode\)\]/, 'BOSS 表没走 recipeMode');
-  assert.match(js, /req\.modes\[recipeMode\(state\.mode\)\]/, '任务需求表没走 recipeMode（收集页会空白）');
+  assert.match(src('src/quest-inventory.js'), /dump\?\.modes\?\.\[recipeMode\(mode\)\]/, '主进程任务需求表没走 recipeMode');
+  assert.match(js, /api\.libraryCollectionState\(\)/, '收集页未读取当前模式的主进程任务需求');
 });
 
 test('地图窗口：设置里有 PVPS 档，价格索引按 9 个数取值', () => {

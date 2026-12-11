@@ -201,3 +201,20 @@ test('七张新增地图完整覆盖来源刷点，按来源像素复算坐标�
     assert.deepEqual(actualFloors, floors, key);
   }
 });
+
+
+test('独立自定义任务进度 v1 仍仅分区任务级字段，目标 ID 不参与分区', t => {
+  const {dir, settingsFile, settings} = fixture(t);
+  settings.quests.byMode.regular.completedObjectives = ['submit-id'];
+  settings.quests.byMode.regular.hiddenObjectives = ['hide-id'];
+  const store = createCustomQuestProgressStore(settingsFile, data);
+  store.initialize(settings);
+  const persisted = store.forDisk(settings);
+  const local = JSON.parse(fs.readFileSync(path.join(dir, 'custom-quest-progress.json'),'utf8'));
+  assert.deepEqual(Object.keys(local.byMode.regular).sort(), [...QUEST_LIST_KEYS].sort());
+  assert.deepEqual(persisted.quests.byMode.regular.completedObjectives, ['submit-id']);
+  assert.deepEqual(persisted.quests.byMode.regular.hiddenObjectives, ['hide-id']);
+  const reloaded = structuredClone(persisted);
+  createCustomQuestProgressStore(settingsFile, data).initialize(reloaded);
+  assert.deepEqual(reloaded, settings);
+});

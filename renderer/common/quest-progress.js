@@ -12,7 +12,7 @@
  *   - 藏身处等级同理（PVE 的藏身处是另起炉灶的）。
  *
  * 存储形状（settings.quests.byMode）：
- *   { regular: { checked, done, doneSkip, ignored }, pve: {...}, pvps: {...} }
+ *   { regular: { checked, done, doneSkip, ignored, hiddenObjectives, completedObjectives }, pve: {...}, pvps: {...} }
  * UI 偏好（面板开合、筛选、透明度、任务线视图…）**不**在这里 —— 那些跟进度无关，共用一份。
  *
  * 这个文件是纯函数：渲染层拿它把配置读成 Set、把 Set 写回配置；主进程那边对应的
@@ -27,9 +27,9 @@ export function normMode(mode) {
   return QUEST_MODES.includes(String(mode)) ? String(mode) : 'regular';
 }
 
-/** 一份空的进度（四个集合都是数组，方便直接序列化） */
+/** 一份空的进度（六个集合都是数组，方便直接序列化） */
 export function emptyProgress() {
-  return { checked: [], done: [], doneSkip: [], ignored: [] };
+  return { checked: [], done: [], doneSkip: [], ignored: [], completedObjectives: [], hiddenObjectives: [] };
 }
 
 /** 某个模式的进度 -> Set（渲染层用 Set 做增删查） */
@@ -42,6 +42,8 @@ export function progressOf(questsCfg, mode) {
     done: new Set(arr(raw.done)),
     doneSkip: new Set(arr(raw.doneSkip)),
     ignored: new Set(arr(raw.ignored)),
+    completedObjectives: new Set(arr(raw.completedObjectives)),
+    hiddenObjectives: new Set(arr(Array.isArray(raw.hiddenObjectives) ? raw.hiddenObjectives : questsCfg?.hiddenObjectives)),
   };
 }
 
@@ -58,7 +60,7 @@ export function serializeByMode(byMode) {
   for (const m of QUEST_MODES) {
     const p = (byMode && byMode[m]) || {};
     const arr = (s) => (s && typeof s.forEach === 'function' ? [...s] : []);
-    out[m] = { checked: arr(p.checked), done: arr(p.done), doneSkip: arr(p.doneSkip), ignored: arr(p.ignored) };
+    out[m] = { checked: arr(p.checked), done: arr(p.done), doneSkip: arr(p.doneSkip), ignored: arr(p.ignored), completedObjectives: arr(p.completedObjectives), hiddenObjectives: arr(p.hiddenObjectives) };
   }
   return out;
 }
@@ -68,4 +70,9 @@ export function checkedOf(questsCfg, mode) {
   const byMode = (questsCfg && questsCfg.byMode) || {};
   const raw = byMode[normMode(mode)];
   return Array.isArray(raw && raw.checked) ? raw.checked : [];
+}
+
+/** 地图与携带聚合共用：完成目标与隐藏点都退出地点显示。 */
+export function suppressedObjectives(progress) {
+  return new Set([...(progress?.hiddenObjectives || []), ...(progress?.completedObjectives || [])]);
 }

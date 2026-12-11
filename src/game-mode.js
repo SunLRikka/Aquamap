@@ -121,6 +121,7 @@ function resolveModeSignals(token, host) {
 
 /** 按模式分开存的四个集合（顺序无所谓，只用来兜底和迁移） */
 const QUEST_LIST_KEYS = ['checked', 'done', 'doneSkip', 'ignored'];
+const QUEST_OBJECTIVE_KEYS = ['completedObjectives', 'hiddenObjectives'];
 
 /** 拿 mode 那一片；不是对象就现造空对象（老存档 / 坏数据都兜住） */
 function modeSlice(map, mode) {
@@ -133,7 +134,10 @@ function modeSlice(map, mode) {
 function questSlice(settings, mode) {
   const raw = modeSlice(settings && settings.quests && settings.quests.byMode, mode);
   const out = {};
-  for (const k of QUEST_LIST_KEYS) out[k] = Array.isArray(raw[k]) ? raw[k] : [];
+  for (const k of [...QUEST_LIST_KEYS, ...QUEST_OBJECTIVE_KEYS]) out[k] = Array.isArray(raw[k]) ? raw[k] : [];
+  if (!Array.isArray(raw.hiddenObjectives) && Array.isArray(settings?.quests?.hiddenObjectives)) {
+    out.hiddenObjectives = settings.quests.hiddenObjectives;
+  }
   return out;
 }
 
@@ -190,7 +194,7 @@ function migrateLegacyProgress(settings, mode) {
 }
 
 module.exports = {
-  MODES, MODE_LABEL, DEFAULT_MODE, UPSTREAM_MODE, QUEST_LIST_KEYS, isMode, modeLabel, recipeMode,
+  MODES, MODE_LABEL, DEFAULT_MODE, UPSTREAM_MODE, QUEST_LIST_KEYS, QUEST_OBJECTIVE_KEYS, isMode, modeLabel, recipeMode,
   modeFromSessionToken, modeFromGatewayHost, resolveModeSignals,
   modeSlice, questSlice, hideoutSlice, migrateLegacyProgress,
 };

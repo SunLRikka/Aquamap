@@ -160,7 +160,7 @@ test('标注工具条：常驻顶栏、有「取消」退出按钮、没有多�
   assert.match(html, /<button id="anno-cancel"[^>]*disabled>取消<\/button>/, '缺少 #anno-cancel（取消）按钮');
   assert.ok(js.includes("$('#anno-cancel').addEventListener"), '「取消」按钮没接上');
   assert.ok(js.includes("$('#anno-cancel').disabled = !mode"), '「取消」要跟着标注模式启用/禁用');
-  assert.ok(js.includes('view.setDrawMode(null)'), '「取消」应该是退出标注模式');
+  assert.match(js, /\$\('#anno-cancel'\)\.addEventListener[\s\S]{0,100}view\.cancelDraw\(\)/, '「取消」丢弃草稿并退出标注模式');
 
   // 用户明确要求：不要那行说明文字
   assert.ok(!html.includes('anno-hint'), '提示行应该已经删掉');

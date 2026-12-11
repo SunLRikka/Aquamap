@@ -62,7 +62,10 @@ export function createQuestInventory(doc, api) {
 
   function addRow(p, item) {
     const row = el('div', 'qi-item');
-    const name = el('strong', 'qi-name');
+    const name = el('button', 'qi-name quest-item-link');
+    name.type = 'button';
+    name.title = '在物品资料库打开';
+    name.addEventListener('click', e => { e.stopPropagation(); api.openLibrary?.({ tab: 'items', id: item.itemId }); });
     const counts = el('span', 'qi-counts');
     const stock = el('span', 'qi-stock');
     const controls = el('div', 'qi-controls');

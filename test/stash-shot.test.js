@@ -104,7 +104,7 @@ function fixture(t) {
     fs: { ...fs, statSync: file => ['fixture.png', 'other.png'].includes(file) ? { mtimeMs: file === 'fixture.png' ? 1 : 2 } : fs.statSync(file) }, path, DATA_DIR: path.join(repo, 'data'), nativeImage: { createFromPath: () => ({ isEmpty: () => false, getSize: () => ({ width: image.width, height: image.height }), toBitmap: () => image.pixels }) },
     runOcrFile: async (file, box) => { calls.push({ file, box }); return mockOCR(image, box, file === 'other.png' ? { '0,0': '气体分析仪', '2,0': '电源线×4' } : sampleLabels); }, recognizeStashImage, mergeStashResults,
     questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
-    inventoryDoneIds: () => [], ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
+    inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
     taskNeedSummaryFor, requiresFirOnly, filterHideoutNeeds, hideoutNeedsFor,
   });
   vm.runInContext(main.slice(main.indexOf('function inventoryRequest('), main.indexOf('function readQuestInventory(')), context);

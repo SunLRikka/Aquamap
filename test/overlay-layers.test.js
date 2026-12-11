@@ -79,15 +79,30 @@ test('标记分流：图例标记进 marker-layer，任务点进 quest-mark-laye
   assert.match(js, /\(isQuestMark \? questFrag : frag\)\.appendChild\(el\)/, '标记没有按 isQuestMark 分流');
 });
 
-test('任务地点/刷新点也走高层，且只清自己画的那两种', () => {
+test('任务地点、刷新点、名称和定位高亮走高层，且只清理任务渲染器自己的节点', () => {
   // 区域面留底层，地点小框 + 刷新点圈进 quest-mark-layer
   assert.match(js, /markFrag\.appendChild\(box\)/, '任务地点小框没有进 quest-mark-layer');
   assert.match(js, /markFrag\.appendChild\(c\)/, '刷新点圈没有进 quest-mark-layer');
   assert.match(js, /this\.questMarkLayer\.appendChild\(markFrag\)/, 'markFrag 没有挂到 quest-mark-layer');
-  // 同一个层被两个渲染器写：重画任务点时不能把标记渲染刚放进去的 .map-marker 清了
-  // 清层时把任务名文字一起清掉（.quest-name），但绝不能整层清空
-  assert.match(js, /questMarkLayer\.querySelectorAll\('\.quest-dot, \.quest-spot, \.quest-name'\)/, '清层时没清 .quest-name 或没排除 .map-marker');
-  assert.doesNotMatch(js, /this\.questMarkLayer\.innerHTML = ''/, '不能整层清空 quest-mark-layer（会连标记一起清）');
+  const start = js.indexOf('#renderQuests() {');
+  const body = js.slice(start, js.indexOf('\n  }', start));
+  const cleanup = body.match(/this\.questMarkLayer\.querySelectorAll\('([^']+)'\)\.forEach\(\(o\) => o\.remove\(\)\)/);
+  assert.ok(cleanup, '任务重绘必须按节点类型选择性清理高层');
+  // 严格限制清理集合，确保 .map-marker 等其他渲染器的节点留在共享层中。
+  const selectors = cleanup[1].split(',').map(s => s.trim()).sort();
+  assert.deepStrictEqual(selectors, ['.quest-dot', '.quest-focus', '.quest-name', '.quest-spot']);
+  assert.doesNotMatch(js, /this\.questMarkLayer\.innerHTML\s*=|this\.questMarkLayer\.replaceChildren\(/,
+    '不能整层清空 quest-mark-layer（会连标记一起清）');
+
+  // 定位不依赖任务勾选，任务列表为空时也应画出高亮。
+  const redrawFocus = body.indexOf('this.#renderQuestFocus()');
+  assert.ok(redrawFocus > cleanup.index && redrawFocus < body.indexOf('if (!this.proj || !items.length) return'),
+    '清理旧高亮后应重画当前焦点，即使没有勾选任务');
+  const focusStart = js.indexOf('#renderQuestFocus() {');
+  const focusBody = js.slice(focusStart, js.indexOf('\n  }', focusStart));
+  assert.match(focusBody, /ring\.setAttribute\('class', 'quest-focus'\)/);
+  assert.match(focusBody, /ring\.setAttribute\('pointer-events', 'none'\)/, '高亮不能拦截已有标记的点击');
+  assert.match(focusBody, /this\.questMarkLayer\.appendChild\(ring\)/, '定位高亮必须挂在任务高层');
 });
 
 test('CSS 里新层的地点小框仍然可点', () => {

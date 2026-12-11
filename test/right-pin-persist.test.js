@@ -35,16 +35,16 @@ test('MapView#setMap：首次加载不能抹掉右键标点', () => {
   // 必须先把旧图 id 存下来，再判断
   assert.match(body, /const prevId = this\.detail && this\.detail\.id/,
     'setMap 没记下上一张图的 id，就没法区分"首次加载"和"换图"');
-  // 清空必须发生在条件里，且条件是"换了图"
-  assert.match(body, /if \(prevId && detail && prevId !== detail\.id\) \{[\s\S]{0,200}?this\.rightPin = null/,
-    'setMap 还在无条件清空 rightPin（首次加载会把刚推过来的标点抹掉）');
-  // 无条件那句必须没了（`this.rightPin = null;` 前面不能是分号/花括号以外的裸语句）
-  const unconditional = /(^|[{};]\s*)this\.rightPin = null;/m.test(
-    body.replace(/if \(prevId[^{]*\{[\s\S]*?\n    \}/, ''),
-  );
-  assert.ok(!unconditional, 'setMap 里还留着无条件的 this.rightPin = null');
-  // 清空时指纹也要清，否则下一帧会以为"没变"而不重建节点
-  assert.match(body, /this\.rightPinKey = null/, '清标点时没清 rightPinKey（旧指纹会让新图不重绘）');
+  // 换图时可能有多个同条件的清理块，必须找到真正负责标点的那个。
+  // 检查同一个条件块内同时清空标点、指纹，并核对所有清空赋值均在该块内。
+  const changedMapBlocks = [...body.matchAll(/if \(prevId && detail && prevId !== detail\.id\) \{([^{}]*?)\n    \}/g)];
+  const pinClearBlocks = changedMapBlocks.filter(m => /this\.rightPin\s*=\s*null;/.test(m[1]));
+  assert.strictEqual(pinClearBlocks.length, 1, '只有真的换图时才可清空 rightPin');
+  assert.match(pinClearBlocks[0][1], /this\.rightPinKey\s*=\s*null;/,
+    '清标点时必须清 rightPinKey（旧指纹会让新图不重绘）');
+  const allPinClears = [...body.matchAll(/this\.rightPin\s*=\s*null;/g)];
+  assert.strictEqual(allPinClears.length, 1, '首次加载或同图更新不得另行清空 rightPin');
+
 });
 
 test('setMap 结束时会重画覆盖层（标点才能真的画出来）', () => {

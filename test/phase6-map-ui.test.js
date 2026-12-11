@@ -237,20 +237,20 @@ async function objectiveHarness(guide = null) {
     { id: 'e', type: 'visit', text: '第五张地图目标', maps: ['mapE'] },
   ] };
   const state = { map: 'mapA', maps: task.maps.map(id => ({ id, name: id })) }, calls = [];
-  const view = { clearKeyLink() {}, clearSwitchLink() {}, player: null, setStoryPin(pin) { this.storyPin = pin; }, clearStoryPin() { this.storyPin = null; } };
+  const view = { clearKeyLink() {}, clearSwitchLink() {}, player: null, setQuestFocus(pin) { this.questFocus = pin; }, clearQuestFocus() { this.questFocus = null; } };
   const ctx = vm.createContext({
     document: doc, $: () => doc.card,
-    quest: { dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), guides: {}, priceIndex: {} },
+    quest: { dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), completedObjectives: new Set(), guides: {}, priceIndex: {} },
     questLine: { ignored: new Set(), done: new Set() },
-    api: { gotoMap: sel => calls.push(['goto', sel.id, sel.x, sel.z]), selectMap: sel => calls.push(['select', sel.id]) },
+    api: { gotoMap: sel => calls.push(['goto', sel.id, sel.x, sel.z]), selectMap: sel => calls.push(['select', sel.id]), openLibrary: sel => calls.push(['library', sel.tab, sel.id]) },
     view,
     state, questObjectiveModel, objectiveMapGroups, resolveQuestPoint, groupGuideImages, createQuestMapResolver, guideNavigationTarget, wireLightboxImage,
     openReferenceImage() {}, currentMapId: () => state.map, focusWorld: (x, z) => calls.push(['focus', x, z]),
     typeLabel: t => t, mapNameOf: id => id, questItemName: id => id, questOwnersOf: () => new Set(),
-    questBringList: () => ({ empty: true }), questInventory: { create: () => { const panel = doc.createElement('div'); panel.className = 'test-inventory-panel'; return panel; } },
+    questCarryForTask: () => ({ empty: true }), questInventory: { create: () => { const panel = doc.createElement('div'); panel.className = 'test-inventory-panel'; return panel; } },
     guideOf: () => guide, zhWikiUrl: () => 'https://example.test/', escapeHtml: String,
     questBringHtml: () => '', questValueHtml: () => '', wireGuideContent(card, task, mapId, guide, focus) { card.guideFocus = focus; },
-    syncQuestLayer() {}, renderQuestCarry() {}, saveQuestCfg() {},
+    syncQuestLayer() {}, renderQuestCarry() {}, saveQuestCfg() { calls.push(['save']); return Promise.resolve(); }, refreshQuests() { calls.push(['refresh']); },
   });
   const start = source.indexOf('let pendingQuestTarget = null;');
   const end = source.indexOf('/** 状态栏临时说一句话', start);
@@ -337,11 +337,11 @@ test('地图点位卡在元数据下置顶命中目标，定位到实际点击�
   panel.querySelector('.quest-objectives-toggle').click();
   assert.ok(objectiveLabels(panel).includes('本图文字目标'));
   // 已隐藏/完成的命中目标仍可置顶。再次从列表打开恢复原本的本图机制。
-  ctx.quest.hiddenObjectives.add('a');
+  ctx.quest.completedObjectives.add('a');
   ctx.showQuestCard({ id: task.id }, point);
   assert.ok(doc.card.querySelector('.quest-point-focus').querySelector('.quest-obj-target'));
   assert.ok(doc.card.querySelectorAll('.quest-objective-map-group').every(group => !group.open));
-  ctx.quest.hiddenObjectives.delete('a');
+  ctx.quest.completedObjectives.delete('a');
   ctx.showQuestCard({ id: task.id }, null);
   assert.equal(doc.card.querySelector('.quest-point-focus'), null);
   assert.deepEqual(objectiveLabels(doc.card), ['本图与两张外图的混合目标', '本图文字目标']);
@@ -449,7 +449,7 @@ test('无本图目标、无地图的旧数据与坏坐标可查阅全部文字�
 
 test('当前地图已完成目标独立折叠，其他图可单独打开并定位', async () => {
   const { ctx, task, calls } = await objectiveHarness();
-  ctx.quest.hiddenObjectives.add('a');
+  ctx.quest.completedObjectives.add('a');
   const panel = ctx.questObjectives(task, 'mapA');
   assert.deepEqual(objectiveLabels(panel), ['本图文字目标']);
   const groups = panel.querySelectorAll('.quest-objective-map-group');
@@ -682,24 +682,28 @@ test('目标选中与图钉定位同图即时生效，跨图等待目标地图�
   const { doc, ctx, task, state, view, calls } = await objectiveHarness();
   const panel = ctx.questObjectives(task, 'mapA'); doc.root.appendChild(panel);
   panel.querySelector('.quest-obj-go').click();
-  assert.equal(view.storyPin.x, 1);
-  assert.equal(view.storyPin.z, 2);
+  assert.equal(view.questFocus.x, 1);
+  assert.equal(view.questFocus.z, 2);
   assert.equal(panel.querySelector('.quest-obj-target').dataset.objectiveIndex, '0');
   const other = panel.querySelectorAll('.quest-objective-map-group').find(group => group.dataset.mapId === 'mapD');
   other.querySelector('.quest-obj-go').click();
   assert.deepEqual(calls.at(-1), ['goto', 'mapD', 40, 50]);
-  assert.equal(view.storyPin.x, 1);
+  assert.equal(view.questFocus.x, 1);
   state.map = 'mapD'; ctx.applyPendingQuestTarget();
-  assert.equal(view.storyPin.x, 40);
-  assert.equal(view.storyPin.z, 50);
+  assert.equal(view.questFocus.x, 40);
+  assert.equal(view.questFocus.z, 50);
   assert.equal(panel.querySelector('.quest-obj-target').dataset.objectiveIndex, '1');
   const current = ctx.questObjectives(task, 'mapD');
   assert.equal(current.querySelector('.quest-obj-target').dataset.objectiveIndex, '1');
   state.map = 'mapA';
   const text = panel.querySelectorAll('.quest-obj').find(row => row.dataset.objectiveIndex === '2');
   text.querySelector('.quest-obj-go').click();
-  assert.equal(view.storyPin, null);
+  assert.equal(view.questFocus, null);
   assert.equal(panel.querySelector('.quest-obj-target').dataset.objectiveIndex, '2');
+  text.querySelector('.quest-obj-go').click();
+  assert.equal(view.questFocus, null);
+  assert.equal(panel.querySelector('.quest-obj-target'), null);
+  assert.equal(text.querySelector('.quest-obj-go').getAttribute('aria-pressed'), 'false');
 });
 
 
@@ -719,4 +723,28 @@ test('目标行攻略按钮打开对应地图的图文并高亮原目标段落',
   assert.ok(paragraph.classList.contains('quest-guide-target'));
   assert.equal(wrap.scrollTop, 80);
   assert.equal(doc.card.scrollTop, 0);
+});
+
+
+test('提交物品目标与隐藏地点独立，手动完成并撤销，目标物品链接打开资料库', async () => {
+  const { ctx, task, doc, calls } = await objectiveHarness();
+  task.objectives[1].itemIds = ['test-item'];
+  const panel = ctx.questObjectives(task, 'mapD'); doc.root.appendChild(panel);
+  let control = panel.querySelector('.quest-obj-complete');
+  assert.ok(!control.checked);
+  panel.querySelector('.quest-item-link').click();
+  assert.deepEqual(calls.at(-1), ['library','items','test-item']);
+  control.checked = true; control.click();
+  await Promise.resolve();
+  assert.ok(ctx.quest.completedObjectives.has('b'));
+  assert.ok(!ctx.quest.hiddenObjectives.has('b'));
+  assert.ok(calls.some(call=>call[0]==='save'));
+  panel.refreshGroups();
+  const completed = panel.querySelectorAll('.quest-objective-map-group').find(g=>g.dataset.completed==='true');
+  assert.ok(completed);
+  control = completed.querySelector('.quest-obj-complete');
+  assert.ok(control.checked);
+  control.checked = false; control.click();
+  await Promise.resolve();
+  assert.ok(!ctx.quest.completedObjectives.has('b'));
 });

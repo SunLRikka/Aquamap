@@ -61,7 +61,7 @@
       <div class="anno-row">
         <span class="anno-tag">标注</span>
         <button class="anno-tool" data-tool="pen" title="自由画笔：按住拖动">✎ 画笔</button>
-        <button class="anno-tool" data-tool="path" title="路径规划：点击加点，双击或回车结束">⌇ 路径</button>
+        <button class="anno-tool" data-tool="path" title="路径规划：点击加点，双击、右键或回车保存">⌇ 路径</button>
         <button class="anno-tool" data-tool="line" title="直线：按住拖动">／ 直线</button>
         <button class="anno-tool" data-tool="arrow" title="箭头：按住拖动">➤ 箭头</button>
         <button class="anno-tool" data-tool="ellipse" title="椭圆：拖出对角线；Shift 画正圆">◯ 椭圆</button>
@@ -75,7 +75,7 @@
         </span>
         <button id="anno-undo" title="撤销上一笔（Ctrl+Z）">撤销</button>
         <button id="anno-clear" title="清空本图所有标注">清空</button>
-        <button id="anno-cancel" title="退出标注模式（Esc）：地图恢复拖动与自动居中" disabled>取消</button>
+        <button id="anno-cancel" title="取消当前草稿并退出（Esc）：保留已保存标注" disabled>取消</button>
       </div>
     </div>
   </header>
@@ -128,6 +128,7 @@
         <p class="sub">启动游戏后会自动识别你所在的图；局内按 <b id="hint-shot-key">你绑定的键</b> 即可在图上定位</p>
       </div>
       <div id="info-card" class="info-card hidden"></div>
+      <button type="button" id="quest-focus-clear" class="quest-focus-clear" hidden title="按 Esc 清除任务定位">清除定位 ×</button>
       <dialog id="shot-viewer" class="shot-viewer hidden" aria-label="参考配图查看器">
         <img id="shot-viewer-img" alt="位置参考截图" />
         <div class="shot-viewer-bar">

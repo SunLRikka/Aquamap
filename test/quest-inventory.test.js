@@ -8,7 +8,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const vm = require('node:vm');
 const { isProtected } = require('../src/update-apply');
-const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, remainingTaskNeedsFor } = require('../src/quest-inventory');
+const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, remainingTaskNeedsFor, allTaskNeedRowsFor } = require('../src/quest-inventory');
 const { emptyQuestInventory, QUEST_INVENTORY_FILENAME } = require('../src/quest-inventory-contract');
 const { buildHideoutIndex, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds } = require('../src/ocr-needs');
 
@@ -503,4 +503,26 @@ test('FIR shortage remains even with excess ordinary copies, completion and undo
   assert.deepEqual(store.read().completed.regular, { ordinary: { a: { total: 2, fir: 0 } }, fir: { a: { total: 3, fir: 3 } } });
   assert.deepEqual(store.reconcileDone({ ...request, before: ['ordinary', 'fir'], after: ['fir'] }), [{ mode: 'regular', itemId: 'a', total: 2, fir: 0, held: 2 }]);
   assert.deepEqual(store.reconcileDone({ ...request, before: ['fir'], after: [] }), [{ mode: 'regular', itemId: 'a', total: 5, fir: 3, held: 5 }]);
+});
+
+
+test('手动提交目标扣除对应收集需求，撤销恢复且批量/F3/卡片保持一致', () => {
+  const tasks = [{ id:'q', name:'任务', objectives:[
+    {id:'found',type:'findItem',itemIds:['a'],count:5},
+    {id:'first',type:'giveItem',itemIds:['a'],count:2},
+    {id:'second',type:'giveItem',itemIds:['a'],count:3},
+    {id:'other',type:'giveItem',itemIds:['b'],count:1},
+  ]}];
+  const dump = makeDump({a:[row('任务',5,true,'q')],b:[row('任务',1,false,'q')]});
+  const opts = projection(dump,tasks,undefined,{completedObjectives:['first','found']});
+  assert.equal(taskNeedSummaryFor(opts).totalRequired,3);
+  assert.equal(taskNeedSummaryFor(opts).firRequired,3);
+  assert.equal(remainingTaskNeedsFor(opts)[0].count,3);
+  assert.equal(questInventoryFor({...opts,questId:'q'}).items[0].questCount,3);
+  assert.deepEqual(allTaskNeedRowsFor(opts), {
+    a:taskNeedSummaryFor(opts).rows, b:taskNeedSummaryFor({...opts,itemId:'b'}).rows,
+  });
+  assert.equal(taskNeedSummaryFor({...opts,completedObjectives:[]}).totalRequired,5);
+  assert.equal(taskNeedSummaryFor({...opts,completedObjectives:['first','second']}).totalRequired,0);
+  assert.equal(taskNeedSummaryFor({...opts,doneIds:['q']}).totalRequired,0);
 });

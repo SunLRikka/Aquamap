@@ -108,6 +108,19 @@ contextBridge.exposeInMainWorld('api', {
   },
   // 资料库窗口（物品/价格/弹药/藏身处/制作/交换/BOSS…）：tab/id 用来直接跳转
   openLibrary: (opts) => ipcRenderer.invoke('library:open', opts),
+  libraryCollectionState: () => ipcRenderer.invoke('library:collection-state'),
+  libraryCollectionAdjust: (request) => ipcRenderer.invoke('library:collection-adjust', request),
+  onLibraryCollectionChanged: (cb) => {
+    const h = () => cb();
+    ipcRenderer.on('library:collection-changed', h);
+    return () => ipcRenderer.removeListener('library:collection-changed', h);
+  },
+  openCollectionShot: (tab) => ipcRenderer.invoke('library:collection-shot', tab),
+  onCollectionShot: (cb) => {
+    const h = (_e, tab) => cb(tab);
+    ipcRenderer.on('library:collection-shot', h);
+    return () => ipcRenderer.removeListener('library:collection-shot', h);
+  },
   // 资料库 →「在地图上查看」：切到主窗口、换图、把视野对准某个坐标
   gotoMap: (sel) => ipcRenderer.invoke('map:goto', sel),
   onMapFocus: (cb) => {

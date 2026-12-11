@@ -322,7 +322,7 @@ test('接线：底栏挂在任务列表最下面、每次 refreshQuests 都重�
   const importLine = js.match(/import \{([^}]*)\} from '\.\/common\/quest-filter\.js'/);
   assert.ok(importLine && importLine[1].includes('mapBringList'), 'import 行要包含 mapBringList');
   assert.ok(/function refreshQuests[\s\S]{0,2000}?renderQuestCarry\(\)/.test(js), 'refreshQuests 里要重算（勾选/取消勾选/切图都走它）');
-  assert.ok(/function renderQuestCarry\(\)[\s\S]{0,1200}?hiddenObjectives: quest\.hiddenObjectives/.test(js), '渲染时要带上目标级取消勾选');
+  assert.ok(/function renderQuestCarry\(\)[\s\S]{0,1200}?hiddenObjectives: questSuppressedObjectives\(\)/.test(js), '渲染时要带上目标级取消勾选');
   assert.ok(js.includes('carryOpen'), '收起状态要能记在本机');
   assert.ok(js.includes('applyCarryCollapsed'), '收起/展开要有单独的实现');
 
@@ -334,4 +334,23 @@ test('接线：底栏挂在任务列表最下面、每次 refreshQuests 都重�
   assert.ok(css.includes('.qcarry-chip'), '缺少物品/钥匙小标签样式');
   assert.ok(/\.quest-carry \{[\s\S]{0,160}?flex: 0 0 auto/.test(css), '底栏不能被列表挤走');
   assert.ok(/\.qcarry-body \{[\s\S]{0,160}?max-height/.test(css), '清单太长要自己滚，别把面板撑爆');
+});
+
+
+test('跨图携带按点所属地图扣除完成/隐藏目标且保留全任务数量与跳转 ID', async () => {
+  const { taskCarryForMap } = await import('../renderer/common/phase6-map-ui.js');
+  const { mapBringList } = await import('../renderer/common/quest-filter.js');
+  const task = { id:'task', name:'任务', maps:['a','b'], objectives:[
+    { id:'o1', type:'plantItem', maps:['a'], item:'x', count:2 },
+    { id:'o2', type:'plantItem', maps:['b'], item:'x', count:3 },
+    { id:'o3', type:'plantItem', maps:['a'], item:'x', count:1 },
+  ]};
+  const opts = { itemName:id=>id, hiddenObjectives:new Set(['o3']) };
+  const result = taskCarryForMap(task, 'a', opts);
+  assert.equal(result.items[0].count, 2);
+  assert.equal(result.items[0].total, 5);
+  assert.deepEqual(result.items[0].taskIds, ['task']);
+  const all = mapBringList([task, {...task,id:'other'}], 'a', opts);
+  assert.deepEqual(all.items[0].taskIds, ['task','other']);
+  assert.equal(all.items[0].count, 4);
 });

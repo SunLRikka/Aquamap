@@ -34,14 +34,14 @@ test('主进程：questSlice 按模式取，缺字段兜成空数组', () => {
       },
     },
   };
-  assert.deepStrictEqual(gm.questSlice(settings, 'regular'), { checked: ['a'], done: ['b'], doneSkip: [], ignored: ['c'] });
-  assert.deepStrictEqual(gm.questSlice(settings, 'pve'), { checked: ['x'], done: ['y'], doneSkip: ['z'], ignored: [] });
+  assert.deepStrictEqual(gm.questSlice(settings, 'regular'), { checked: ['a'], done: ['b'], doneSkip: [], ignored: ['c'], completedObjectives: [], hiddenObjectives: [] });
+  assert.deepStrictEqual(gm.questSlice(settings, 'pve'), { checked: ['x'], done: ['y'], doneSkip: ['z'], ignored: [], completedObjectives: [], hiddenObjectives: [] });
   // pvps 没存过：四个字段都得是空数组（不然下游 .length / forEach 会炸）
-  assert.deepStrictEqual(gm.questSlice(settings, 'pvps'), { checked: [], done: [], doneSkip: [], ignored: [] });
+  assert.deepStrictEqual(gm.questSlice(settings, 'pvps'), { checked: [], done: [], doneSkip: [], ignored: [], completedObjectives: [], hiddenObjectives: [] });
   // 认不出的模式 -> regular
   assert.deepStrictEqual(gm.questSlice(settings, 'nope'), gm.questSlice(settings, 'regular'));
   // 完全没有配置
-  assert.deepStrictEqual(gm.questSlice(null, 'pve'), { checked: [], done: [], doneSkip: [], ignored: [] });
+  assert.deepStrictEqual(gm.questSlice(null, 'pve'), { checked: [], done: [], doneSkip: [], ignored: [], completedObjectives: [], hiddenObjectives: [] });
 });
 
 test('主进程：hideoutSlice 按模式取，只留 1~n 的正整数等级', () => {
@@ -117,7 +117,7 @@ test('渲染层：三份进度互不串味（Set 读写 + 序列化往返）', a
   assert.deepStrictEqual(out.pvps.checked, []);
   // 四个字段都要写（少一个就丢一类状态）
   for (const m of MODES) {
-    assert.deepStrictEqual(Object.keys(out[m]).sort(), ['checked', 'done', 'doneSkip', 'ignored']);
+    assert.deepStrictEqual(Object.keys(out[m]).sort(), ['checked', 'completedObjectives', 'done', 'doneSkip', 'hiddenObjectives', 'ignored']);
   }
 });
 
@@ -167,6 +167,23 @@ test('接线：渲染层切模式会换集合并重画（列表/任务线/藏身
 
 test('接线：雷达读当前模式的勾选（否则主图和雷达画的不是同一批任务）', () => {
   const mm = read('renderer/minimap.js');
-  assert.match(mm, /import \{ checkedOf \} from '\.\/common\/quest-progress\.js'/, '雷达没引入 checkedOf');
+  assert.match(mm, /import \{[^}]*\bcheckedOf\b[^}]*\} from '\.\/common\/quest-progress\.js'/, '雷达没引入 checkedOf');
+  assert.match(mm, /suppressedObjectives\(progressOf\(q, s\.gameMode\)\)/, '雷达应同步当前模式的目标显示状态');
   assert.match(mm, /checked: checkedOf\(q, s\.gameMode\)/, '雷达没按模式取勾选');
+});
+
+
+test('目标状态和隐藏点按模式持久化，旧隐藏配置独立继承且完成不混入任务级分区', async () => {
+  const P = await import('../renderer/common/quest-progress.js');
+  const cfg = { hiddenObjectives: ['old'], byMode: { pve: { completedObjectives: ['submitted'] } } };
+  const modes = P.loadProgressByMode(cfg);
+  modes.pve.hiddenObjectives.delete('old');
+  modes.pve.hiddenObjectives.add('other');
+  modes.pve.completedObjectives.add('new');
+  const saved = { byMode: P.serializeByMode(modes) };
+  assert.deepEqual(gm.questSlice({quests:saved}, 'pve').completedObjectives, ['submitted', 'new']);
+  assert.deepEqual(gm.questSlice({quests:saved}, 'regular').completedObjectives, []);
+  assert.deepEqual(gm.questSlice({quests:saved}, 'pvps').hiddenObjectives, ['old']);
+  assert.deepEqual([...P.suppressedObjectives(P.progressOf(saved, 'pve'))], ['other', 'submitted', 'new']);
+  assert.deepEqual(gm.QUEST_LIST_KEYS, ['checked', 'done', 'doneSkip', 'ignored']);
 });
