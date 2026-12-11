@@ -164,7 +164,8 @@ export function questObjectiveModel(task, currentMap) {
     return maps.get(id);
   };
   for (const id of Array.isArray(task.maps) ? task.maps : []) if (id) ensureMap(id);
-  const entries = (Array.isArray(task.objectives) ? task.objectives : []).filter(Boolean).map((objective, index) => {
+  const entries = (Array.isArray(task.objectives) ? task.objectives : []).flatMap((objective, index) => {
+    if (!objective) return [];
     const mapIds = new Set(Array.isArray(objective.maps) ? objective.maps.filter(Boolean) : []);
     const points = [];
     for (const [kind, values] of [['区域', objective.zones], ['刷新点', objective.spots]]) {
@@ -176,7 +177,7 @@ export function questObjectiveModel(task, currentMap) {
     }
     const entry = { objective, index, maps: [...mapIds], points };
     for (const id of mapIds) ensureMap(id).entries.push(entry);
-    return entry;
+    return [entry];
   });
   return {
     entries,
@@ -185,11 +186,34 @@ export function questObjectiveModel(task, currentMap) {
   };
 }
 
+/** 地图点可能来自重建后的图层。先认原引用，再在当前图内按唯一标识或坐标找原始目标。 */
+export function resolveQuestPoint(model, mapId, hit, kind = null) {
+  if (!hit || !mapId || (hit.map && hit.map !== mapId)) return null;
+  const candidates = model.entries.flatMap(entry => entry.points.map(({ point, kind }) => ({ entry, point, kind })))
+    .filter(candidate => candidate.point.map === mapId && (!kind || candidate.kind === kind));
+  const direct = candidates.filter(candidate => candidate.point === hit);
+  if (direct.length === 1) return direct[0];
+  if (direct.length > 1) return null;
+  const ids = [hit.id, hit.markerId].filter(Boolean);
+  if (ids.length) {
+    const matches = candidates.filter(({ point }) => ids.includes(point.id) || ids.includes(point.markerId));
+    if (matches.length === 1) return matches[0];
+  }
+  if (!Number.isFinite(hit.x) || !Number.isFinite(hit.z)) return null;
+  const matches = candidates.filter(({ point }) => Math.hypot(point.x - hit.x, point.z - hit.z) <= 0.01 &&
+    ['y', 'top', 'bottom'].every(key => !Number.isFinite(hit[key]) ||
+      (Number.isFinite(point[key]) && Math.abs(point[key] - hit[key]) <= 0.01)));
+  return matches.length === 1 ? matches[0] : null;
+}
+
 /** 当前图的未完成目标直接显示，其他目标按地图独立展开。跨图目标在每个关联图都有入口。 */
-export function objectiveMapGroups(model, currentMap, completed) {
-  const current = model.current.filter(entry => !completed(entry));
+export function objectiveMapGroups(model, currentMap, completed, focusedIndex = null) {
+  const remaining = model.current.filter(entry => entry.index !== focusedIndex);
+  const active = remaining.filter(entry => !completed(entry));
+  const current = focusedIndex == null ? active : [];
   const collapsed = [];
-  const done = model.current.filter(completed);
+  if (focusedIndex != null && active.length) collapsed.push({ mapId: currentMap, entries: active });
+  const done = remaining.filter(completed);
   if (done.length) collapsed.push({ mapId: currentMap, completed: true, entries: done });
   for (const map of model.maps) {
     if (map.id !== currentMap && map.entries.length) {
@@ -228,14 +252,14 @@ export function matchGuideObjective(model, mapId, text, marker) {
 }
 
 /** 攻略正文和图片按原先顺序整体归组；切图后当前地图自动在最上方展开。 */
-export function groupGuideImages(rich, model, currentMap, mapName, completed, guideMaps, resolver = null) {
+export function groupGuideImages(rich, model, currentMap, mapName, completed, guideMaps, resolver = null, focus = null) {
   const doc = rich.ownerDocument;
   const maps = model.maps;
   const resolve = value => resolver?.resolve(value) || maps.find(map => map.id === value)?.id || null;
   const fromText = text => resolver?.fromText(text) || maps.filter(map => mapName(map.id) && String(text).includes(mapName(map.id))).map(map => map.id);
   const wikiMatches = fromText(guideMaps);
   const fallback = wikiMatches.length === 1 ? wikiMatches[0] : !wikiMatches.length && maps.length === 1 ? maps[0].id : null;
-  let context = fallback, entry = null;
+  let context = fallback, entry = null, linkedPoint = null;
   const groups = new Map();
   for (const block of [...rich.children]) {
     const linked = [...block.querySelectorAll('a[data-map]')];
@@ -244,16 +268,39 @@ export function groupGuideImages(rich, model, currentMap, mapName, completed, gu
     if (!ids.size && !block.querySelector('img') && !block.matches('img')) for (const id of fromText(block.textContent)) ids.add(id);
     if (ids.size || linked.length) {
       const nextContext = ids.size === 1 ? [...ids][0] : null;
-      if (nextContext !== context || linked.length) entry = null;
+      if (nextContext !== context || linked.length) { entry = null; linkedPoint = null; }
       context = nextContext;
     }
-    const matched = matchGuideObjective(model, context, block.textContent, linked[0]?.getAttribute('data-marker'));
+    const mapEntries = maps.find(map => map.id === context)?.entries || [];
+    const link = linked.length === 1 ? linked[0] : null;
+    let pointMatch = null;
+    if (link && context) {
+      const marker = link.getAttribute('data-marker');
+      const x = link.getAttribute('data-x'), z = link.getAttribute('data-z');
+      const coordinates = x != null && z != null && String(x).trim() && String(z).trim();
+      const points = mapEntries.flatMap(entry => entry.points.map(({ point }) => ({ entry, point })))
+        .filter(({ point }) => point.map === context);
+      const byMarker = marker ? points.filter(({ point }) => point.id === marker || point.markerId === marker) : [];
+      const byCoords = coordinates ? points.filter(({ point }) => Math.hypot(point.x - Number(x), point.z - Number(z)) <= 1) : [];
+      if (byMarker.length === 1) pointMatch = byMarker[0];
+      else if (byCoords.length === 1) pointMatch = byCoords[0];
+    }
+    const matched = pointMatch?.entry || matchGuideObjective(model, context, block.textContent, linked[0]?.getAttribute('data-marker'));
     if (matched) {
+      if (entry !== matched) linkedPoint = null;
       entry = matched;
       if (!context && matched.maps.length === 1) context = matched.maps[0];
     }
-    const mapEntries = maps.find(map => map.id === context)?.entries || [];
-    const done = entry ? completed(entry) : mapEntries.length > 0 && mapEntries.every(completed);
+    // 该图只有一个目标时，地图标题和后续配图有明确归属，即便 Wiki 没有重复目标原文。
+    if (focus && !entry && mapEntries.length === 1) entry = mapEntries[0];
+    if (pointMatch) linkedPoint = pointMatch.point;
+    if (entry) block.dataset.objectiveIndex = String(entry.index);
+    if (focus && entry?.index === focus.index && context === focus.mapId && (!linkedPoint || linkedPoint === focus.point)) {
+      focus.container.append(block);
+      continue;
+    }
+    const groupedEntries = maps.find(map => map.id === context)?.entries || [];
+    const done = entry ? completed(entry) : groupedEntries.length > 0 && groupedEntries.every(completed);
     const key = `${context || ''}:${done ? 'done' : 'other'}`;
     let group = groups.get(key);
     if (!group) {
@@ -261,13 +308,12 @@ export function groupGuideImages(rich, model, currentMap, mapName, completed, gu
       group.className = 'quest-guide-map-group';
       group.dataset.mapId = context || '';
       group.dataset.completed = String(done);
-      group.open = Boolean(context && context === currentMap && !done);
+      group.open = Boolean(!focus && context && context === currentMap && !done);
       const summary = doc.createElement('summary');
       summary.textContent = `${context ? mapName(context) : '通用 / 未指定地图'}${done ? ' · 已完成' : ''} · 攻略图文`;
       group.append(summary);
       groups.set(key, group);
     }
-    if (entry) block.dataset.objectiveIndex = String(entry.index);
     group.append(block);
   }
   const priority = group => group.dataset.mapId === currentMap ? (group.open ? 0 : 1) : group.dataset.mapId ? 2 : 3;

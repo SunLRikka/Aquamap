@@ -220,3 +220,20 @@ test('楼层选择器永不消失 + 切换卫星/抽象后提示会刷新（用�
   const ld = js.slice(js.indexOf('async function loadMapDetail'), start);
   assert.ok(ld.includes('renderFloorPicker()'), 'loadMapDetail 没刷新楼层选择器（切模式提示不更新）');
 });
+
+
+test('海关混合 id / data-layer 的底图允许 2F/3F，淡化地面而不新增虚假楼层', async () => {
+  const { svgFloors, svgLayerGroups, upperFloorContext } = await load();
+  const detail = detailOf('customs');
+  const groups = svgLayerGroups(read('data/maps/Customs.svg'));
+  const floors = svgFloors(detail.svgLayer, detail.layers, groups).map(f => f.key);
+  assert.deepEqual(floors, ['Underground_Level', 'Ground_Level', 'Second_Floor', 'Third_Floor']);
+  assert.ok(upperFloorContext('customs', 'Third_Floor') > 0 && upperFloorContext('customs', 'Third_Floor') < .5);
+  assert.equal(upperFloorContext('customs', 'Ground_Level'), 0);
+  assert.equal(upperFloorContext('customs', 'Underground_Level'), 0);
+  assert.equal(upperFloorContext('reserve', 'Third_Floor'), 0);
+  const src = read('renderer/common/map-view.js');
+  const body = src.slice(src.indexOf('#applyFloor() {'), src.indexOf('#applyRasterFloor() {'));
+  assert.match(body, /Array\.from\(this\.baseSvg\.children\)/);
+  assert.match(body, /data-floor-context/);
+});

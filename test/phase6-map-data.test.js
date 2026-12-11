@@ -43,17 +43,17 @@ test('13 张地图的 Wiki 刷点有实际来源详情，链接仅使用 HTTPS',
   assert.equal(wikiDetails({ image_url: '/uploads/infoImg/example.webp' }, []).imageUrl, 'https://www.eftarkov.com/uploads/infoImg/example.webp');
 });
 
-test('区域仿射从墙体控制点复算一层刷点及房号，保留其余楼层和地图', () => {
+test('区域仿射从墙体控制点复算原有刷点，房号使用独立登记', () => {
   const crypto = require('node:crypto');
-  const { regions, regionFor, calibrateRegion, projectWikiPoint, updateSnapshot } = require('../tools/calibrate-wiki-markers');
-  const expected = { 'car-showroom': [4, 1, 0], 'old-interior': [11, 5, 0], 'insight-capital': [16, 5, 0], 'customs-dorms': [10, 3, 33] };
+  const { regions, roomRegions, roomRegionFor, regionFor, calibrateRegion, projectWikiPoint, projectRoomPoint, updateSnapshot } = require('../tools/calibrate-wiki-markers');
+  const expected = { 'car-showroom': [4, 1], 'old-interior': [11, 5], 'insight-capital': [16, 5], 'customs-dorms': [10, 3] };
   assert.equal(all.filter(p => p.wikiPositionCorrection).length, 0);
   assert.equal(all.filter(p => p.wikiCalibrationRegion).length, 14);
   assert.ok(overlay._phase6Audit.historicalScreenshotCorrection);
   for (const region of regions) {
     const detail = dump.maps.find(m => m.detail.id === region.mapId).detail;
     const entry = overlay.maps[region.mapId];
-    const [controls, markers, rooms] = expected[region.id];
+    const [controls, markers] = expected[region.id];
     const actualBaseHash = crypto.createHash('sha256').update(fs.readFileSync(path.join(data, 'maps', region.baseSvg))).digest('hex');
     assert.equal(actualBaseHash, region.baseSha256, region.id);
     const { transform, leaveOneOut } = calibrateRegion(detail, region);
@@ -70,22 +70,26 @@ test('区域仿射从墙体控制点复算一层刷点及房号，保留其余�
       assert.ok(Math.abs(predicted.z - marker.position.z) <= .00051, marker.id);
       markerCount++;
     }
-    let roomCount = 0;
-    for (const room of entry.roomLabels || []) {
-      const [, , floor, , px, py] = room.id.split(':');
-      const actualRegion = regionFor(detail, floor, +px, +py);
-      assert.equal(room.wikiCalibrationRegion, actualRegion?.id);
-      if (actualRegion !== region) continue;
-      const predicted = transform(+px, +py);
-      assert.ok(Math.abs(predicted.x - room.position.x) <= .00051, room.id);
-      assert.ok(Math.abs(predicted.z - room.position.z) <= .00051, room.id);
-      roomCount++;
-    }
     assert.equal(markerCount, markers, region.id);
-    assert.equal(roomCount, rooms, region.id);
     const fallback = () => ({ x: 12, z: 34 });
     assert.deepEqual(projectWikiPoint(detail, fallback, '2', region.bounds[0], region.bounds[1]), fallback());
     assert.deepEqual(projectWikiPoint(detail, fallback, '1', 0, 0), fallback());
+  }
+  for (const region of roomRegions) {
+    const detail = dump.maps.find(m => m.detail.id === region.mapId).detail;
+    const { leaveOneOut } = calibrateRegion(detail, region);
+    assert.ok(leaveOneOut.max <= 1, region.id);
+    for (const room of overlay.maps[region.mapId].roomLabels) {
+      const [, , floor, , px, py] = room.id.split(':');
+      assert.equal(roomRegionFor(detail, floor, +px, +py), region);
+      const predicted = projectRoomPoint(detail, () => { throw new Error('unregistered room'); }, floor, +px, +py, room.wikiLabelLayout);
+      assert.equal(room.wikiCalibrationRegion, region.id);
+      assert.ok(Math.abs(predicted.x - room.position.x) <= .00051, room.id);
+      assert.ok(Math.abs(predicted.z - room.position.z) <= .00051, room.id);
+      assert.equal(room.labelAngle, predicted.labelAngle);
+      assert.equal(room.labelWidth, predicted.labelWidth);
+      assert.ok(room.labelWidth > 0 && Math.abs(room.labelAngle) <= 90);
+    }
   }
   assert.deepEqual(updateSnapshot(structuredClone(overlay), dump.maps), overlay);
 });
@@ -107,24 +111,26 @@ test('海关和海岸线房号按实际地图和楼层加载，一样的房号�
   const maps = structuredClone(dump.maps);
   const first = mapsData.applyOverlay(maps, data, 'custom_markers.json');
   assert.equal(first.applied, 393);
-  assert.equal(first.roomLabelsApplied, 226);
+  assert.equal(first.roomLabelsApplied, 235);
   assert.equal(first.roomLabelsSkipped, 0);
   const second = mapsData.applyOverlay(maps, data, 'custom_markers.json');
   assert.equal(second.applied, 0);
   assert.equal(second.roomLabelsApplied, 0);
-  assert.equal(second.roomLabelsSkipped, 226);
+  assert.equal(second.roomLabelsSkipped, 235);
   mapsData.load(path.join(data, 'maps-dump.json'));
-  for (const [key, counts] of [['customs', [33, 40, 15]], ['shoreline', [31, 54, 53]]]) {
+  for (const [key, counts] of [['customs', [36, 44, 17]], ['shoreline', [31, 54, 53]]]) {
     const rooms = roomsFor(key);
     assert.deepEqual(mapsData.getByKey(key).roomLabels, rooms);
     assert.equal(new Set(rooms.map(p => p.id)).size, rooms.length);
     for (const [index, floor] of ['Ground_Level', 'Second_Floor', 'Third_Floor'].entries()) {
       const labels = rooms.filter(p => p.wikiFloorLayer === floor);
       assert.equal(labels.length, counts[index]);
-      assert.ok(labels.every(p => p.name[0] === String(index + 1)));
+      assert.ok(labels.every(p => ['WC', '\u7ba1\u7406\u5458'].includes(p.name) || p.name[0] === String(index + 1)));
     }
   }
   assert.equal(roomsFor('customs').filter(p => p.name === '101').length, 2);
+  assert.equal(roomsFor('customs').filter(p => p.name === '\u7ba1\u7406\u5458' && p.wikiFloorLayer === 'Second_Floor').length, 1);
+  assert.deepEqual(['Ground_Level', 'Second_Floor', 'Third_Floor'].map(f => roomsFor('customs').filter(p => p.name === 'WC' && p.wikiFloorLayer === f).length), [3, 3, 2]);
   assert.equal(mapsData.getByKey('ground-zero').roomLabels?.length || 0, 0);
   assert.ok(mapsData.getByKey('customs').lootLoose.some(p => p.wikiDetails?.imageUrl));
 });

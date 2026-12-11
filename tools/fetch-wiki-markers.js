@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const root = path.join(__dirname, '..');
 const { affineFit, applyX } = require('./build-coords');
-const { regions, projectWikiPoint, recordAudit } = require('./calibrate-wiki-markers');
+const { regions, projectWikiPoint, projectRoomPoint, recordAudit } = require('./calibrate-wiki-markers');
 const source = 'https://www.eftarkov.com/map/';
 const origin = new URL(source).origin;
 const groundZero = '653e6760052c01c1c805532f';
@@ -97,14 +97,15 @@ function convertRooms(detail, transform, sourceRooms) {
   const ids = new Set();
   return sourceRooms.map(room => {
     const floor = floors[String(room.floor)];
-    if (!floor || !room.id || ids.has(room.id) || !/^\d{3}$/.test(room.name)) throw new Error('Invalid room label: ' + room.id);
+    if (!floor || !room.id || ids.has(room.id) || !(/^[123]\d{2}$/.test(room.name) || ['WC', '\u7ba1\u7406\u5458'].includes(room.name))) throw new Error('Invalid room label: ' + room.id);
     ids.add(room.id);
-    const { x, z, region } = projectWikiPoint(detail, transform, room.floor, room.x, room.y);
+    const wikiLabelLayout = { angle: room.angle || 0, width: room.width || 4.8 };
+    const { x, z, region, labelAngle, labelWidth } = projectRoomPoint(detail, transform, room.floor, room.x, room.y, wikiLabelLayout);
     if (!containsPoint(detail, x, z)) throw new Error('Room outside map: ' + room.id);
     // Shoreline's published first-floor room numbers are the resort rooms.
     const y = detail.id === shoreline && room.floor === '1' ? -2.7 : detail.id === customs ? dormHeight(x, z, room.floor) ?? extentHeight(detail, floor, x, z) : extentHeight(detail, floor, x, z);
     if (!Number.isFinite(y)) throw new Error('Unknown room height: ' + room.id);
-    return { id: room.id, name: room.name, position: { x: +x.toFixed(3), y: +y.toFixed(3), z: +z.toFixed(3) }, wikiFloorLayer: floor.layer, ...(region ? { wikiCalibrationRegion: region } : {}) };
+    return { id: room.id, name: room.name, position: { x: +x.toFixed(3), y: +y.toFixed(3), z: +z.toFixed(3) }, wikiFloorLayer: floor.layer, wikiLabelLayout, ...(region ? { wikiCalibrationRegion: region, labelAngle, labelWidth } : {}) };
   });
 }
 

@@ -63,8 +63,8 @@ test('估算公式宁可给多不给少（差几像素就切圆角）', () => {
   const more = { tasks: 2, hideout: 3 };
   assert.strictEqual(withNeeds({ rows, more }), baseline + 12 + 5 * 20);
   for (const inventory of [{ held: 0, remaining: 2 }, { held: 2, remaining: 0 }]) {
-    assert.strictEqual(withNeeds({ inventory }), baseline + 12 + 20);
-    assert.strictEqual(withNeeds({ rows, more, inventory }), baseline + 12 + 6 * 20);
+    assert.strictEqual(withNeeds({ inventory }), baseline + 12 + 20 + 56);
+    assert.strictEqual(withNeeds({ rows, more, inventory }), baseline + 12 + 6 * 20 + 56);
   }
   assert.strictEqual(withNeeds({ inventoryUnavailable: true }), baseline + 12 + 20);
   assert.strictEqual(withNeeds({ rows, more, inventoryUnavailable: true }), baseline + 12 + 6 * 20);

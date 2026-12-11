@@ -155,7 +155,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   // 沙盒 preload 只加载 electron。通道字面量与共享契约由无界面测试校对。
   questInventoryQuest: ({ mode, questId }) => ipcRenderer.invoke('quest-inventory:quest', { mode, questId }),
-  ocrInventoryAdjust: ({ mode, itemId, action }) => ipcRenderer.invoke('ocr:inventory-adjust', { mode, itemId, action }),
+  ocrInventoryAdjust: ({ mode, itemId, action, basis }) => ipcRenderer.invoke('ocr:inventory-adjust', { mode, itemId, action, ...(basis !== undefined ? { basis } : {}) }),
   questInventoryStashPreview: ({ mode, roiMode, screenshotIds }) => ipcRenderer.invoke('quest-inventory:stash-preview', { mode, roiMode, screenshotIds }),
   stashShotStart: () => ipcRenderer.invoke('stash-shot:start'),
   stashShotStop: () => ipcRenderer.invoke('stash-shot:stop'),
@@ -167,7 +167,7 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('stash-shot:file', h);
   },
   questInventoryStashConfirm: ({ mode, rows }) => ipcRenderer.invoke('quest-inventory:stash-confirm', { mode, rows }),
-  questInventoryAdjust: ({ mode, itemId, delta }) => ipcRenderer.invoke('quest-inventory:adjust', { mode, itemId, delta }),
+  questInventoryAdjust: ({ mode, itemId, delta, basis }) => ipcRenderer.invoke('quest-inventory:adjust', { mode, itemId, delta, ...(basis !== undefined ? { basis } : {}) }),
   onQuestInventoryChanged: (cb) => {
     const h = (_event, data) => cb(data);
     ipcRenderer.on('quest-inventory:changed', h);

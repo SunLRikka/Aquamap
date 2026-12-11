@@ -37,3 +37,6 @@
 
 .stash-shot-recognized { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .stash-shot-description .stash-shot-count-basis { color: #b7c1cd; }
+
+.stash-shot-edits { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 12px; }
+.stash-shot-edits .stash-shot-edit input { width: min(92px, 100%); }

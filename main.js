@@ -1792,8 +1792,16 @@ function needsOfItem(itemId, mode) {
   const hideout = filterHideoutNeeds(hideoutRaw, effectiveHideoutLevels(mode))
     .map((h) => ({ ...h, module: hideoutName(h.module) }));
   const result = summarizeNeeds(tasks, hideout, 3);
-  if (taskSummary && taskSummary.totalRequired > 0) {
-    result.inventory = { held: taskSummary.held, remaining: taskSummary.remaining, totalRequired: taskSummary.totalRequired };
+  if (taskSummary && (tasks.length || hideout.length)) {
+    // FIR 需求优先占用带√库存，其余需求可使用任何剩余库存。
+    const { total, fir } = taskSummary;
+    const needs = [...tasks, ...hideout];
+    const totalRequired = needs.reduce((sum, row) => sum + row.count, 0);
+    const firRequired = needs.reduce((sum, row) => sum + (row.fir ? row.count : 0), 0);
+    const firUsed = Math.min(fir, firRequired);
+    const held = firUsed + Math.min(total - firUsed, totalRequired - firRequired);
+    result.inventory = { total, fir, held, remaining: totalRequired - held, totalRequired, firRequired,
+      firRemaining: firRequired - firUsed };
   }
   if (inventoryUnavailable) result.inventoryUnavailable = true;
   return result;
@@ -1828,12 +1836,13 @@ function readQuestInventory(e, request) {
 }
 
 function adjustQuestInventory(e, request) {
-  const { mode, itemId, delta } = inventoryRequest(e, request, 'itemId');
+  const { mode, itemId, delta, basis = 'total' } = inventoryRequest(e, request, 'itemId');
   if (delta !== 1 && delta !== -1) throw new Error('Invalid inventory delta');
+  if (!['total', 'fir'].includes(basis)) throw new Error('Invalid inventory basis');
   ensureNeedsIndex();
   const table = reqDump?.modes?.[recipeMode(mode)];
   if (!table || !Object.prototype.hasOwnProperty.call(table, itemId)) throw new Error('Unknown task inventory item');
-  const changed = questInventoryStore.adjust({ mode, itemId, delta });
+  const changed = questInventoryStore.adjust({ mode, itemId, delta, basis });
   notifyInventoryChanged(changed);
   return changed;
 }
@@ -1915,7 +1924,9 @@ async function previewStashShot(e, request) {
       const item = econById?.get(row.itemId);
       const icon = item?.icon || `${row.itemId}-icon.webp`;
       const safeIcon = /^[a-zA-Z0-9_.-]+$/.test(icon) && fs.existsSync(path.join(DATA_DIR, 'item-icons', icon));
-      return { ...row, requiresFirOnly: requiresFirOnly(taskNeeds, hideoutNeeds), expected: inventory[row.itemId] || 0, previousHeld: inventory[row.itemId] || 0,
+      const previous = inventory[row.itemId] ?? { total: 0, fir: 0 };
+      return { ...row, requiresFirOnly: requiresFirOnly(taskNeeds, hideoutNeeds), expected: previous,
+        previousTotal: previous.total, previousFir: previous.fir, previousHeld: previous.total,
         firstSeen: !Object.hasOwn(inventory, row.itemId), iconUrl: safeIcon ? `app://data/item-icons/${icon}` : '' };
     });
     stashPreview = { mode, sender: e.sender, rows };
@@ -1926,10 +1937,10 @@ function confirmStashShot(e, request) {
   const { mode } = inventoryRequest(e, { ...request, scope: 'stash' }, 'scope');
   if (!stashPreview || stashPreview.mode !== mode || stashPreview.sender !== e.sender || !Array.isArray(request.rows)) throw new Error('识别预览已失效');
   const allowed = new Map(stashPreview.rows.map(row => [row.itemId, row]));
-  const rows = request.rows.map(({ itemId, held }) => {
+  const rows = request.rows.map(({ itemId, total, fir }) => {
     const row = allowed.get(itemId);
     if (!row) throw new Error('未知仓库物品');
-    return { itemId, held, expected: row.expected };
+    return { itemId, total, fir, expected: row.expected };
   });
   const changes = questInventoryStore.setCounts({ mode, rows });
   stashPreview = null;
@@ -1973,10 +1984,21 @@ function adjustOcrInventory(e, request) {
   if (!ocrPriceWin || ocrPriceWin.isDestroyed() || e.sender !== ocrPriceWin.webContents || e.senderFrame !== e.sender.mainFrame || e.senderFrame.url !== 'app://renderer/ocr-price.html') throw new Error('Invalid OCR inventory sender');
   if (!p || !request || request.mode !== p.mode || request.itemId !== p.itemId || p.mode !== currentGameMode()) throw new Error('OCR item or mode has changed');
   const iv = needsOfItem(p.itemId, p.mode).inventory;
-  if (!iv) throw new Error('No task inventory requirement');
-  const delta = request.action === 'fill' ? iv.remaining : request.action === 'add' ? 1 : request.action === 'remove' ? -1 : null;
-  if (delta == null) throw new Error('Invalid OCR inventory action');
-  const changed = questInventoryStore.applyDelta({ mode: p.mode, itemId: p.itemId, delta });
+  if (!iv) throw new Error('No inventory requirement');
+  const { mode, itemId } = p;
+  const basis = request.basis ?? 'total';
+  if (!['total', 'fir'].includes(basis)) throw new Error('Invalid inventory basis');
+  let changed;
+  if (request.action === 'fill') {
+    const row = { itemId, total: iv.total + iv.remaining, fir: iv.fir + iv.firRemaining,
+      expected: { total: iv.total, fir: iv.fir } };
+    [changed] = questInventoryStore.setCounts({ mode, rows: [row] });
+    if (!changed) return { mode, itemId, total: iv.total, fir: iv.fir, held: iv.total };
+  } else {
+    const delta = request.action === 'add' ? 1 : request.action === 'remove' ? -1 : null;
+    if (delta == null) throw new Error('Invalid OCR inventory action');
+    changed = questInventoryStore.applyDelta({ mode, itemId, delta, basis });
+  }
   notifyInventoryChanged(changed);
   return changed;
 }
@@ -6496,6 +6518,7 @@ function ocrPriceHeight(payload) {
   // .needs 块：margin-top 6 + padding-top 6；每条 .need 是 line-height 18 + 上下 padding 1+1
   const inventoryRows = nd.inventory || nd.inventoryUnavailable ? 1 : 0;
   if (rows || more || inventoryRows) h += 12 + (rows + more + inventoryRows) * 20;
+  if (nd.inventory) h += 56; // 双计数调数控件及各自的 +/- 按钮
   return Math.max(120, Math.min(560, Math.round(h)));
 }
 
@@ -6588,8 +6611,13 @@ function ocrPriceHtml() {
     .need.more { color: #7c8595; font-size: 10.5px; padding-left: 2px; }
   </style></head><body><div class="card">
     <div class="head"><div class="title" id="t"></div><button class="lib-btn" id="lib" title="在资料库中搜索匹配到的物品名（不是 OCR 原文）">搜</button></div>
-    <div id="inventory-controls" hidden style="align-items:center;gap:5px;margin-bottom:6px;">
-      <button class="lib-btn" data-inventory-action="remove">−1</button><span id="inventory-held"></span><button class="lib-btn" data-inventory-action="add">+1</button><button class="lib-btn" data-inventory-action="fill">已集齐</button>
+    <div id="inventory-controls" hidden style="flex-direction:column;gap:4px;margin-bottom:6px;">
+      <div style="display:flex;align-items:center;gap:5px;">
+        <button class="lib-btn" data-inventory-action="remove" data-inventory-basis="total">−1</button><span id="inventory-held"></span><button class="lib-btn" data-inventory-action="add" data-inventory-basis="total">+1</button><button class="lib-btn" data-inventory-action="fill">已集齐</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:5px;">
+        <button class="lib-btn" data-inventory-action="remove" data-inventory-basis="fir">−1</button><span id="inventory-fir"></span><button class="lib-btn" data-inventory-action="add" data-inventory-basis="fir">+1</button>
+      </div>
     </div>
     <div id="rows"></div>
   </div>
@@ -6603,7 +6631,7 @@ function ocrPriceHtml() {
     inventoryButtons.forEach(function(button){ button.addEventListener('click', async function(){
       if (inventoryBusy || !inventoryItem) return;
       inventoryBusy = true; inventoryButtons.forEach(function(b){b.disabled = true;});
-      try { await window.api.ocrInventoryAdjust({ mode: inventoryItem.mode, itemId: inventoryItem.itemId, action: button.dataset.inventoryAction }); }
+      try { await window.api.ocrInventoryAdjust({ mode: inventoryItem.mode, itemId: inventoryItem.itemId, action: button.dataset.inventoryAction, basis: button.dataset.inventoryBasis }); }
       catch (error) { document.getElementById('inventory-held').textContent = '保存失败'; }
       finally { inventoryBusy = false; inventoryButtons.forEach(function(b){b.disabled = false;}); }
     }); });
@@ -6620,7 +6648,8 @@ function ocrPriceHtml() {
       var inventory = p.needs && p.needs.inventory;
       inventoryItem = !p.notice && inventory && p.itemId ? { mode: p.mode, itemId: p.itemId } : null;
       inventoryControls.style.display = inventoryItem ? 'flex' : 'none';
-      document.getElementById('inventory-held').textContent = inventoryItem ? '持有 ' + inventory.held : '';
+      document.getElementById('inventory-held').textContent = inventoryItem ? '总数 ' + inventory.total : '';
+      document.getElementById('inventory-fir').textContent = inventoryItem ? '带√ ' + inventory.fir : '';
       // 提示型浮窗：不渲染价格区，只显示一句说明（见 showOcrNotice）
       if (p.notice) {
         lastText = '';
@@ -6683,7 +6712,7 @@ function ocrPriceHtml() {
         if (nd.inventory) {
           var iv = nd.inventory;
           var complete = iv.remaining === 0;
-          nb.push('<div class="need inventory'+(complete?' complete':'')+'">任务仓库已有 '+iv.held+' / '+iv.totalRequired+' · '+(complete?'已集齐（可不捡）':'还缺 '+iv.remaining)+'</div>');
+          nb.push('<div class="need inventory'+(complete?' complete':'')+'">需求进度 '+iv.held+' / '+iv.totalRequired+'（√ '+Math.min(iv.fir,iv.firRequired)+' / '+iv.firRequired+'） · '+(complete?'已集齐':'还缺 '+iv.remaining)+'</div>');
         } else if (nd.inventoryUnavailable) nb.push('<div class="need inventory">仓库库存读取失败</div>');
         for (var i=0;i<nr.length;i++){
           var r = nr[i];

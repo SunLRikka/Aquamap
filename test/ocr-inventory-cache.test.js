@@ -26,8 +26,8 @@ function fixture(withHideout = false) {
   const sender = { mainFrame: frame, send() {} };
   const event = { sender, senderFrame: frame };
   const inventory = contract.emptyQuestInventory();
-  inventory.byMode.pvps.a = 1;
-  inventory.byMode.regular.a = 2;
+  inventory.byMode.pvps.a = { total: 1, fir: 1 };
+  inventory.byMode.regular.a = { total: 2, fir: 2 };
   const tasks = [{ id: 'q1', name: '任务', objectives: [{ itemIds: ['a'], count: 2 }] }];
   const rows = [{ questId: 'q1', name: '任务', count: 2, foundInRaid: true }];
   let pt = { x: 100, y: 100 }, nextOcr;
@@ -40,9 +40,11 @@ function fixture(withHideout = false) {
     questLogProgress: null, questLogEvents: [], questInventoryLogStart: 1000, state: { gameMode: 'pvps' }, settings: { quests: { byMode: { pvps: { done: [] }, regular: { done: [] }, pve: { done: [] } } } },
     mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null,
     ocrPriceWin: { isDestroyed: () => false, isVisible: () => true }, ocrPricePayload: null,
-    doneTaskNames: () => new Set(), questInventoryStore: { read: () => inventory, adjust({ mode, itemId, delta }) {
-      const held = Math.max(0, (inventory.byMode[mode][itemId] || 0) + delta);
-      inventory.byMode[mode][itemId] = held; return { mode, itemId, held };
+    doneTaskNames: () => new Set(), questInventoryStore: { read: () => inventory, adjust({ mode, itemId, delta, basis }) {
+      const before = inventory.byMode[mode][itemId] || { total: 0, fir: 0 };
+      const total = Math.max(0, before.total + delta);
+      const fir = basis === 'fir' ? Math.max(0, before.fir + delta) : Math.min(before.fir, total);
+      inventory.byMode[mode][itemId] = { total, fir }; return { mode, itemId, total, fir, held: total };
     } },
     resolvedGameMode: () => ({ mode: ctx.state.gameMode }), questShotBusy: false, econFetchedAt: 'snapshot1',
     screen: { getCursorScreenPoint: () => pt, getDisplayNearestPoint: () => ({ scaleFactor: 1 }), dipToScreenPoint: p => p },
@@ -64,7 +66,7 @@ function fixture(withHideout = false) {
   vm.runInContext(segment('async function triggerOcrPrice()', '// ===========================================================================\n//  自动更新'), ctx);
   const trigger = async () => { await ctx.triggerOcrPrice(); assert.ok(!logs.some(s => s.includes('OCR 查价失败')), logs.join('\n')); };
   return { ctx, shown, calls, timers, trigger, hideoutByMode, boxVisible: () => boxVisible, move: (x) => { pt = { x, y: 100 }; }, deferNext: promise => { nextOcr = promise; },
-    adjust: delta => ctx.adjustQuestInventory(event, { mode: ctx.state.gameMode, itemId: 'a', delta }) };
+    adjust: delta => ctx.adjustQuestInventory(event, { mode: ctx.state.gameMode, itemId: 'a', delta, basis: 'fir' }) };
 }
 
 test('同点 F3 缓存命中实时读取持有和完成集合，+1、-1、完成任务无需重抓屏', async () => {
@@ -163,11 +165,11 @@ test('实际库存文件：F3 完成扣减、缓存重用、取消恢复与模�
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aq-f3-regression-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const store = createQuestInventoryStore(dir);
-  store.applyDelta({ mode: 'pvps', itemId: 'a', delta: 3 });
-  store.applyDelta({ mode: 'regular', itemId: 'a', delta: 5 });
+  store.applyDelta({ mode: 'pvps', itemId: 'a', delta: 3, basis: 'fir' });
+  store.applyDelta({ mode: 'regular', itemId: 'a', delta: 5, basis: 'fir' });
   f.ctx.questInventoryStore = store;
   await f.trigger();
-  assert.equal(f.shown.at(-1).needs.inventory.held, 3);
+  assert.equal(f.shown.at(-1).needs.inventory.total, 3);
   const before = f.ctx.settings.quests;
   f.ctx.settings.quests = { byMode: { ...before.byMode, pvps: { done: ['q1'] } } };
   const changes = f.ctx.reconcileQuestInventoryProgress(before, 'pvps');
@@ -176,11 +178,11 @@ test('实际库存文件：F3 完成扣减、缓存重用、取消恢复与模�
   assert.equal(f.shown.at(-1).needs.inventory, undefined);
   await f.trigger();
   assert.equal(f.calls.length, 1);
-  assert.equal(store.read().byMode.regular.a, 5);
+  assert.deepEqual(store.read().byMode.regular.a, { total: 5, fir: 5 });
   const completed = f.ctx.settings.quests;
   f.ctx.settings.quests = before;
   for (const change of f.ctx.reconcileQuestInventoryProgress(completed, 'pvps')) f.ctx.notifyInventoryChanged(change);
-  assert.equal(f.shown.at(-1).needs.inventory.held, 3);
+  assert.equal(f.shown.at(-1).needs.inventory.total, 3);
   assert.equal(f.calls.length, 1);
 });
 
@@ -190,7 +192,7 @@ test('日志历史恢复、实时完成和手动完成经 config:set 写回，�
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aq-f3-log-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const store = createQuestInventoryStore(dir);
-  for (const mode of ['pvps', 'regular', 'pve']) store.applyDelta({ mode, itemId: 'a', delta: 4 });
+  for (const mode of ['pvps', 'regular', 'pve']) store.applyDelta({ mode, itemId: 'a', delta: 4, basis: 'fir' });
   f.ctx.questInventoryStore = store;
   const body = segment('    const previousQuests = settings.quests;', '    // 图例单独倍率');
   vm.runInContext('function configSet(patch) { const markerToggles = {}, labelToggles = {}; ' + body + ' }', f.ctx);
@@ -205,20 +207,20 @@ test('日志历史恢复、实时完成和手动完成经 config:set 写回，�
   const history = { modes: { pvps: { done: ['q1'] } } };
   f.ctx.questLogProgress = history; f.ctx.questLogEvents = [{ mode: 'pvps', status: 'completed', questId: 'q1', dt: 900 }];
   logContext.applyQuestLogProgress(history);
-  assert.equal(store.read().byMode.pvps.a, 4);
+  assert.deepEqual(store.read().byMode.pvps.a, { total: 4, fir: 4 });
   const live = { modes: { regular: { done: ['q1'] } } };
   f.ctx.questLogProgress = live; f.ctx.questLogEvents.push({ mode: 'regular', status: 'completed', questId: 'q1', dt: 1100 });
   // Renderer still holds the previous mode while the main process has already switched.
   f.ctx.state.gameMode = 'pve'; logContext.quest.progressMode = 'regular'; logContext.questLine.done.clear();
   logContext.applyQuestLogProgress(live);
   logContext.applyQuestLogProgress(live);
-  assert.equal(store.read().byMode.regular.a, 2);
-  assert.equal(store.read().byMode.pve.a, 4);
+  assert.deepEqual(store.read().byMode.regular.a, { total: 2, fir: 2 });
+  assert.deepEqual(store.read().byMode.pve.a, { total: 4, fir: 4 });
   const byMode = f.ctx.settings.quests.byMode;
   f.ctx.configSet({ quests: { byMode: { ...byMode, pve: { done: ['q1'] } } } });
-  assert.equal(store.read().byMode.pve.a, 2);
+  assert.deepEqual(store.read().byMode.pve.a, { total: 2, fir: 2 });
   f.ctx.configSet({ quests: { byMode: { ...byMode, pve: { done: [] }, regular: { done: [] } } } });
-  assert.equal(store.read().byMode.pve.a, 4);
-  assert.equal(store.read().byMode.regular.a, 4);
-  assert.equal(store.read().byMode.pvps.a, 4);
+  assert.deepEqual(store.read().byMode.pve.a, { total: 4, fir: 4 });
+  assert.deepEqual(store.read().byMode.regular.a, { total: 4, fir: 4 });
+  assert.deepEqual(store.read().byMode.pvps.a, { total: 4, fir: 4 });
 });

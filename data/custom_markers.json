@@ -4909,7 +4909,13 @@
       "z": 131.829
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 7.506,
+      "width": 9.111
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:103:1151.43:865.485",
@@ -4920,7 +4926,13 @@
       "z": 134.776
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -172.494,
+      "width": 9.11
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:105:1150.564:871.851",
@@ -4931,7 +4943,13 @@
       "z": 137.966
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 7.512,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:107:1148.087:890.796",
@@ -4942,7 +4960,13 @@
       "z": 147.461
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 7.506,
+      "width": 9.11
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:108:1147.012:897.006",
@@ -4953,7 +4977,13 @@
       "z": 150.573
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -172.494,
+      "width": 9.11
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:109:1146.298:903.439",
@@ -4964,7 +4994,13 @@
       "z": 153.797
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -172.489,
+      "width": 9.111
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:110:1143.926:922.436",
@@ -4975,7 +5011,13 @@
       "z": 163.317
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 7.512,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:111:1143.274:928.73",
@@ -4986,7 +5028,13 @@
       "z": 166.472
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -172.494,
+      "width": 9.11
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:112:1142.272:934.651",
@@ -4997,7 +5045,13 @@
       "z": 169.439
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 7.506,
+      "width": 9.111
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:113:1124.942:926.315",
@@ -5008,7 +5062,13 @@
       "z": 165.258
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 7.508,
+      "width": 9.081
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.54
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:114:1125.909:920.004",
@@ -5019,7 +5079,13 @@
       "z": 162.095
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 7.512,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:116:1131.789:875.83",
@@ -5030,7 +5096,13 @@
       "z": 139.957
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -172.489,
+      "width": 9.116
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.558
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:104:1132.636:869.401",
@@ -5041,7 +5113,13 @@
       "z": 136.735
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 7.512,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:102:1133.409:863.071",
@@ -5052,7 +5130,30 @@
       "z": 133.562
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -172.493,
+      "width": 9.116
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.558
+    },
+    {
+     "id": "room:56f40101d2720b2a4d8b45d6:1:WC:1135.093:856.669",
+     "name": "WC",
+     "position": {
+      "x": 232.74,
+      "y": 0.91,
+      "z": 130.354
+     },
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": -172.493,
+      "width": 9.116
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.558
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:102:1260.769:895.187",
@@ -5063,7 +5164,13 @@
       "z": 149.683
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 8.446,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:101:1243.165:892.574",
@@ -5074,7 +5181,13 @@
       "z": 148.37
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -171.554,
+      "width": 9.045
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.523
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:103:1242.288:898.596",
@@ -5085,7 +5198,13 @@
       "z": 151.388
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:104:1259.889:901.109",
@@ -5096,7 +5215,13 @@
       "z": 152.651
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -171.558,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:105:1241.142:904.797",
@@ -5107,7 +5232,13 @@
       "z": 154.496
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -171.554,
+      "width": 9.044
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.522
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:106:1258.854:907.436",
@@ -5118,7 +5249,30 @@
       "z": 155.822
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -171.558,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
+    },
+    {
+     "id": "room:56f40101d2720b2a4d8b45d6:1:WC:1238.461:929.393",
+     "name": "WC",
+     "position": {
+      "x": 180.912,
+      "y": 0.91,
+      "z": 166.823
+     },
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": -171.558,
+      "width": 9.044
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.522
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:107:1236.301:935.897",
@@ -5129,7 +5283,13 @@
       "z": 170.082
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -171.554,
+      "width": 9.045
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.523
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:108:1251.614:957.523",
@@ -5140,7 +5300,13 @@
       "z": 180.924
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:109:1250.655:963.575",
@@ -5151,7 +5317,13 @@
       "z": 183.957
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:110:1249.875:969.701",
@@ -5162,7 +5334,13 @@
       "z": 187.027
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:111:1235.539:964.109",
@@ -5173,7 +5351,13 @@
       "z": 184.222
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -81.556,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:112:1229.133:963.68",
@@ -5184,7 +5368,13 @@
       "z": 184.005
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -81.55,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.79,
+     "labelWidth": 4.006
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:113:1222.887:962.759",
@@ -5195,7 +5385,13 @@
       "z": 183.542
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -81.556,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:115:1216.575:961.835",
@@ -5206,7 +5402,13 @@
       "z": 183.078
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 98.444,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:117:1210.413:960.821",
@@ -5217,7 +5419,13 @@
       "z": 182.569
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": 98.444,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:119:1204.491:959.735",
@@ -5228,7 +5436,30 @@
       "z": 182.023
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -81.551,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.79,
+     "labelWidth": 4.564
+    },
+    {
+     "id": "room:56f40101d2720b2a4d8b45d6:1:WC:1206.978:940.85",
+     "name": "WC",
+     "position": {
+      "x": 196.611,
+      "y": 0.91,
+      "z": 172.559
+     },
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": -81.555,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.79,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:118:1213.132:942.559",
@@ -5239,7 +5470,13 @@
       "z": 173.416
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -81.55,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.79,
+     "labelWidth": 4.006
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:116:1219.571:943.67",
@@ -5250,7 +5487,13 @@
       "z": 173.975
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -81.556,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:1:114:1225.67:944.65",
@@ -5261,557 +5504,1050 @@
       "z": 174.467
      },
      "wikiFloorLayer": "Ground_Level",
-     "wikiCalibrationRegion": "customs-dorms"
+     "wikiLabelLayout": {
+      "angle": -81.556,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:201:1152.623:859.527",
      "name": "201",
      "position": {
-      "x": 223.718,
+      "x": 223.975,
       "y": 3.87,
-      "z": 129.672
+      "z": 131.79
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 7.506,
+      "width": 9.111
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:203:1151.611:865.51",
      "name": "203",
      "position": {
-      "x": 224.218,
+      "x": 224.466,
       "y": 3.87,
-      "z": 132.671
+      "z": 134.788
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -172.494,
+      "width": 9.11
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:205:1150.859:871.82",
      "name": "205",
      "position": {
-      "x": 224.589,
+      "x": 224.825,
       "y": 3.87,
-      "z": 135.834
+      "z": 137.951
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 7.506,
+      "width": 9.111
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:207:1149.847:878.022",
      "name": "207",
      "position": {
-      "x": 225.09,
+      "x": 225.315,
       "y": 3.87,
-      "z": 138.943
+      "z": 141.059
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -172.494,
+      "width": 9.111
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:208:1149.014:884.33",
      "name": "208",
      "position": {
-      "x": 225.501,
+      "x": 225.715,
       "y": 3.87,
-      "z": 142.105
+      "z": 144.22
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 7.506,
+      "width": 9.111
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:209:1148.081:890.636",
      "name": "209",
      "position": {
-      "x": 225.962,
+      "x": 226.164,
       "y": 3.87,
-      "z": 145.266
+      "z": 147.38
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 7.506,
+      "width": 9.11
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:210:1147.242:897.103",
      "name": "210",
      "position": {
-      "x": 226.375,
+      "x": 226.567,
       "y": 3.87,
-      "z": 148.508
+      "z": 150.621
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -172.494,
+      "width": 9.11
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:211:1146.527:903.517",
      "name": "211",
      "position": {
-      "x": 226.727,
+      "x": 226.908,
       "y": 3.87,
-      "z": 151.723
+      "z": 153.836
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -172.489,
+      "width": 9.111
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:212:1144.008:922.419",
      "name": "212",
      "position": {
-      "x": 227.971,
+      "x": 228.117,
       "y": 3.87,
-      "z": 161.198
+      "z": 163.309
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 7.506,
+      "width": 9.111
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:213:1142.974:928.742",
      "name": "213",
      "position": {
-      "x": 228.482,
+      "x": 228.618,
       "y": 3.87,
-      "z": 164.367
+      "z": 166.478
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -172.494,
+      "width": 9.11
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:214:1142.413:934.675",
      "name": "214",
      "position": {
-      "x": 228.757,
+      "x": 228.883,
       "y": 3.87,
-      "z": 167.342
+      "z": 169.451
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 7.506,
+      "width": 9.111
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
+    },
+    {
+     "id": "room:56f40101d2720b2a4d8b45d6:2:WC:1125.198:932.06",
+     "name": "WC",
+     "position": {
+      "x": 237.49,
+      "y": 3.87,
+      "z": 168.137
+     },
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 7.508,
+      "width": 9.081
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.54
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:215:1125.253:926.191",
      "name": "215",
      "position": {
-      "x": 237.34,
+      "x": 237.477,
       "y": 3.87,
-      "z": 163.051
+      "z": 165.196
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 7.508,
+      "width": 9.081
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.54
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:216:1126.065:919.941",
      "name": "216",
      "position": {
-      "x": 236.94,
+      "x": 237.088,
       "y": 3.87,
-      "z": 159.918
+      "z": 162.063
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -172.492,
+      "width": 9.081
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.54
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:217:1126.79:913.639",
      "name": "217",
      "position": {
-      "x": 236.583,
+      "x": 236.742,
       "y": 3.87,
-      "z": 156.759
+      "z": 158.905
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -172.493,
+      "width": 9.087
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.543
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:218:1127.653:907.355",
      "name": "218",
      "position": {
-      "x": 236.157,
+      "x": 236.327,
       "y": 3.87,
-      "z": 153.609
+      "z": 155.756
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 7.51,
+      "width": 9.111
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.555
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:206:1131.712:875.692",
      "name": "206",
      "position": {
-      "x": 234.155,
+      "x": 234.381,
       "y": 3.87,
-      "z": 137.737
+      "z": 139.887
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 7.512,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:204:1132.574:869.313",
      "name": "204",
      "position": {
-      "x": 233.729,
+      "x": 233.966,
       "y": 3.87,
-      "z": 134.539
+      "z": 136.69
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -172.494,
+      "width": 9.116
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.558
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:202:1133.27:863.115",
      "name": "202",
      "position": {
-      "x": 233.386,
+      "x": 233.635,
       "y": 3.87,
-      "z": 131.432
+      "z": 133.584
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -172.493,
+      "width": 9.116
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.558
+    },
+    {
+     "id": "room:56f40101d2720b2a4d8b45d6:2:WC:1134.962:856.806",
+     "name": "WC",
+     "position": {
+      "x": 232.806,
+      "y": 3.87,
+      "z": 130.423
+     },
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -172.493,
+      "width": 9.116
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 7.48,
+     "labelWidth": 4.558
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:210:1251.752:957.5",
      "name": "210",
      "position": {
-      "x": 174.096,
+      "x": 174.2,
       "y": 3.87,
-      "z": 179.017
+      "z": 180.912
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:202:1261.035:895.178",
      "name": "202",
      "position": {
-      "x": 169.508,
+      "x": 169.723,
       "y": 3.87,
-      "z": 147.779
+      "z": 149.679
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.446,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:204:1260.244:901.12",
      "name": "204",
      "position": {
-      "x": 169.899,
+      "x": 170.103,
       "y": 3.87,
-      "z": 150.757
+      "z": 152.657
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:206:1259.311:907.416",
      "name": "206",
      "position": {
-      "x": 170.36,
+      "x": 170.553,
       "y": 3.87,
-      "z": 153.913
+      "z": 155.812
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -171.558,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:208:1258.316:913.652",
      "name": "208",
      "position": {
-      "x": 170.852,
+      "x": 171.034,
       "y": 3.87,
-      "z": 157.039
+      "z": 158.937
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.442,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:201:1243.149:892.506",
      "name": "201",
      "position": {
-      "x": 178.449,
+      "x": 178.665,
       "y": 3.87,
-      "z": 146.401
+      "z": 148.336
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -171.554,
+      "width": 9.045
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.523
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:203:1242.011:898.484",
      "name": "203",
      "position": {
-      "x": 179.013,
+      "x": 179.219,
       "y": 3.87,
-      "z": 149.397
+      "z": 151.332
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:205:1241.093:904.664",
      "name": "205",
      "position": {
-      "x": 179.467,
+      "x": 179.661,
       "y": 3.87,
-      "z": 152.495
+      "z": 154.429
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -171.554,
+      "width": 9.044
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.522
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:207:1240.181:910.854",
      "name": "207",
      "position": {
-      "x": 179.917,
+      "x": 180.101,
       "y": 3.87,
-      "z": 155.598
+      "z": 157.532
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -171.554,
+      "width": 9.045
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.523
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:209:1239.096:917.108",
      "name": "209",
      "position": {
-      "x": 180.454,
+      "x": 180.627,
       "y": 3.87,
-      "z": 158.732
+      "z": 160.666
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.446,
+      "width": 9.045
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.523
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:211:1236.675:936.027",
      "name": "211",
      "position": {
-      "x": 181.648,
+      "x": 181.788,
       "y": 3.87,
-      "z": 168.216
+      "z": 170.147
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -171.554,
+      "width": 9.045
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.523
+    },
+    {
+     "id": "room:56f40101d2720b2a4d8b45d6:2:管理员:1237.588:929.832",
+     "name": "管理员",
+     "position": {
+      "x": 181.347,
+      "y": 3.87,
+      "z": 167.043
+     },
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 10
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 5
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:212:1250.885:963.781",
      "name": "212",
      "position": {
-      "x": 174.524,
+      "x": 174.617,
       "y": 3.87,
-      "z": 182.166
+      "z": 184.06
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.446,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:214:1249.898:969.786",
      "name": "214",
      "position": {
-      "x": 175.012,
+      "x": 175.095,
       "y": 3.87,
-      "z": 185.176
+      "z": 187.07
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:213:1235.36:964.362",
      "name": "213",
      "position": {
-      "x": 182.282,
+      "x": 182.371,
       "y": 3.87,
-      "z": 182.425
+      "z": 184.348
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -81.556,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:215:1229.141:963.427",
      "name": "215",
      "position": {
-      "x": 185.391,
+      "x": 185.481,
       "y": 3.87,
-      "z": 181.943
+      "z": 183.878
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 98.444,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:217:1223.035:962.551",
      "name": "217",
      "position": {
-      "x": 188.443,
+      "x": 188.533,
       "y": 3.87,
-      "z": 181.491
+      "z": 183.438
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -81.556,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:219:1216.781:961.55",
      "name": "219",
      "position": {
-      "x": 191.569,
+      "x": 191.66,
       "y": 3.87,
-      "z": 180.976
+      "z": 182.935
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 98.444,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:221:1210.444:960.428",
      "name": "221",
      "position": {
-      "x": 194.737,
+      "x": 194.829,
       "y": 3.87,
-      "z": 180.4
+      "z": 182.372
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 98.444,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:223:1204.565:959.665",
      "name": "223",
      "position": {
-      "x": 197.676,
+      "x": 197.768,
       "y": 3.87,
-      "z": 180.005
+      "z": 181.988
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -81.551,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.79,
+     "labelWidth": 4.564
+    },
+    {
+     "id": "room:56f40101d2720b2a4d8b45d6:2:WC:1207.004:940.646",
+     "name": "WC",
+     "position": {
+      "x": 196.599,
+      "y": 3.87,
+      "z": 172.457
+     },
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -81.555,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.79,
+     "labelWidth": 4.564
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:220:1213.215:942.277",
      "name": "220",
      "position": {
-      "x": 193.367,
+      "x": 193.492,
       "y": 3.87,
-      "z": 171.302
+      "z": 173.275
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -81.55,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.79,
+     "labelWidth": 4.006
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:218:1219.551:943.273",
      "name": "218",
      "position": {
-      "x": 190.2,
+      "x": 190.324,
       "y": 3.87,
-      "z": 171.815
+      "z": 173.776
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -81.55,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.79,
+     "labelWidth": 4.006
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:2:216:1225.663:944.318",
      "name": "216",
      "position": {
-      "x": 187.145,
+      "x": 187.268,
       "y": 3.87,
-      "z": 172.352
+      "z": 174.301
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -81.556,
+      "width": 9.115
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": -81.8,
+     "labelWidth": 4.564
+    },
+    {
+     "id": "room:56f40101d2720b2a4d8b45d6:3:WC:1261.863:894.816",
+     "name": "WC",
+     "position": {
+      "x": 169.31,
+      "y": 6.85,
+      "z": 149.498
+     },
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.446,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:302:1260.378:901.201",
      "name": "302",
      "position": {
-      "x": 169.832,
+      "x": 170.036,
       "y": 6.85,
-      "z": 150.798
+      "z": 152.698
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -171.558,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:304:1259.25:907.398",
      "name": "304",
      "position": {
-      "x": 170.39,
+      "x": 170.583,
       "y": 6.85,
-      "z": 153.904
+      "z": 155.803
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -171.558,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:306:1258.199:913.659",
      "name": "306",
      "position": {
-      "x": 170.91,
+      "x": 171.092,
       "y": 6.85,
-      "z": 157.042
+      "z": 158.941
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:309:1237.414:929.743",
      "name": "309",
      "position": {
-      "x": 181.284,
+      "x": 181.435,
       "y": 6.85,
-      "z": 165.066
+      "z": 166.998
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.446,
+      "width": 9.045
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.523
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:311:1236.669:936.027",
      "name": "311",
      "position": {
-      "x": 181.651,
+      "x": 181.791,
       "y": 6.85,
-      "z": 168.216
+      "z": 170.147
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -171.554,
+      "width": 9.045
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.523
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:313:1235.385:942.299",
      "name": "313",
      "position": {
-      "x": 182.288,
+      "x": 182.416,
       "y": 6.85,
-      "z": 171.359
+      "z": 173.291
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.446,
+      "width": 9.045
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.523
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:314:1231.642:967.072",
      "name": "314",
      "position": {
-      "x": 184.138,
+      "x": 184.222,
       "y": 6.85,
-      "z": 183.776
+      "z": 185.706
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:316:1232.644:961.057",
      "name": "316",
      "position": {
-      "x": 183.642,
+      "x": 183.737,
       "y": 6.85,
-      "z": 180.762
+      "z": 182.691
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
+    },
+    {
+     "id": "room:56f40101d2720b2a4d8b45d6:3:WC:1250.761:969.387",
+     "name": "WC",
+     "position": {
+      "x": 174.664,
+      "y": 6.85,
+      "z": 186.87
+     },
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.446,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:310:1250.686:963.721",
      "name": "310",
      "position": {
-      "x": 174.623,
+      "x": 174.717,
       "y": 6.85,
-      "z": 182.135
+      "z": 184.03
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.446,
+      "width": 9.039
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.52
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:301:1243.04:892.513",
      "name": "301",
      "position": {
-      "x": 178.504,
+      "x": 178.72,
       "y": 6.85,
-      "z": 146.405
+      "z": 148.34
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -171.554,
+      "width": 9.045
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.523
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:303:1241.977:898.459",
      "name": "303",
      "position": {
-      "x": 179.03,
+      "x": 179.236,
       "y": 6.85,
-      "z": 149.385
+      "z": 151.32
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:305:1241.03:904.77",
      "name": "305",
      "position": {
-      "x": 179.498,
+      "x": 179.692,
       "y": 6.85,
-      "z": 152.548
+      "z": 154.483
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -171.554,
+      "width": 9.044
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.522
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:307:1240.154:910.995",
      "name": "307",
      "position": {
-      "x": 179.931,
+      "x": 180.114,
       "y": 6.85,
-      "z": 155.668
+      "z": 157.602
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -171.554,
+      "width": 9.045
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4.523
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:315:1234.352:948.54",
      "name": "315",
      "position": {
-      "x": 182.799,
+      "x": 182.916,
       "y": 6.85,
-      "z": 174.487
+      "z": 176.418
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     },
     {
      "id": "room:56f40101d2720b2a4d8b45d6:3:308:1251.663:957.539",
      "name": "308",
      "position": {
-      "x": 174.14,
+      "x": 174.244,
       "y": 6.85,
-      "z": 179.037
+      "z": 180.932
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 8.45,
+      "width": 8
+     },
+     "wikiCalibrationRegion": "customs-dorms",
+     "labelAngle": 8.41,
+     "labelWidth": 4
     }
    ],
    "_roomLabelsSource": "eftarkov.com/assets/maps/<mapId>/<floor>.svg — visible floor room text"
@@ -16648,1381 +17384,2347 @@
      "id": "room:5704e554d2720bac5b8b456e:1:103:719.071:360.298",
      "name": "103",
      "position": {
-      "x": -149.335,
+      "x": -149.755,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.482
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:104:725.478:360.298",
      "name": "104",
      "position": {
-      "x": -155.738,
+      "x": -156.166,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.481
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:105:735.252:360.298",
      "name": "105",
      "position": {
-      "x": -165.505,
+      "x": -165.945,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.48
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:108:744.69:360.298",
      "name": "108",
      "position": {
-      "x": -174.937,
+      "x": -175.389,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.478
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:110:751.115:360.298",
      "name": "110",
      "position": {
-      "x": -181.357,
+      "x": -181.817,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.477
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:112:757.696:360.298",
      "name": "112",
      "position": {
-      "x": -187.934,
+      "x": -188.402,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.476
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:101:719.286:375.405",
      "name": "101",
      "position": {
-      "x": -149.55,
+      "x": -149.971,
       "y": -2.7,
-      "z": -74.502
+      "z": -74.409
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:102:725.692:375.369",
      "name": "102",
      "position": {
-      "x": -155.951,
+      "x": -156.38,
       "y": -2.7,
-      "z": -74.538
+      "z": -74.443
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:106:731.982:375.369",
      "name": "106",
      "position": {
-      "x": -162.237,
+      "x": -162.674,
       "y": -2.7,
-      "z": -74.538
+      "z": -74.442
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:107:744.69:375.369",
      "name": "107",
      "position": {
-      "x": -174.937,
+      "x": -175.389,
       "y": -2.7,
-      "z": -74.538
+      "z": -74.44
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:109:751.126:375.369",
      "name": "109",
      "position": {
-      "x": -181.368,
+      "x": -181.828,
       "y": -2.7,
-      "z": -74.538
+      "z": -74.439
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:111:757.657:375.369",
      "name": "111",
      "position": {
-      "x": -187.895,
+      "x": -188.363,
       "y": -2.7,
-      "z": -74.538
+      "z": -74.438
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:113:764.007:375.369",
      "name": "113",
      "position": {
-      "x": -194.241,
+      "x": -194.716,
       "y": -2.7,
-      "z": -74.538
+      "z": -74.437
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:116:795.292:361.53",
      "name": "116",
      "position": {
-      "x": -225.505,
+      "x": -226.018,
       "y": -2.7,
-      "z": -88.268
+      "z": -88.24
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:115:788.851:361.565",
      "name": "115",
      "position": {
-      "x": -219.068,
+      "x": -219.574,
       "y": -2.7,
-      "z": -88.233
+      "z": -88.206
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:117:801.882:361.6",
      "name": "117",
      "position": {
-      "x": -232.09,
+      "x": -232.612,
       "y": -2.7,
-      "z": -88.199
+      "z": -88.169
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:117:841.366:361.6",
      "name": "117",
      "position": {
-      "x": -271.548,
+      "x": -272.118,
       "y": -2.7,
-      "z": -88.199
+      "z": -88.162
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:115:854.133:361.53",
      "name": "115",
      "position": {
-      "x": -284.306,
+      "x": -284.892,
       "y": -2.7,
-      "z": -88.268
+      "z": -88.23
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:116:847.665:361.53",
      "name": "116",
      "position": {
-      "x": -277.842,
+      "x": -278.42,
       "y": -2.7,
-      "z": -88.268
+      "z": -88.231
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:106:911.144:375.44",
      "name": "106",
      "position": {
-      "x": -341.279,
+      "x": -341.934,
       "y": -2.7,
-      "z": -74.468
+      "z": -74.341
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:112:885.722:375.475",
      "name": "112",
      "position": {
-      "x": -315.874,
+      "x": -316.498,
       "y": -2.7,
-      "z": -74.433
+      "z": -74.31
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:101:924.061:375.44",
      "name": "101",
      "position": {
-      "x": -354.187,
+      "x": -354.858,
       "y": -2.7,
-      "z": -74.468
+      "z": -74.338
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:110:891.983:375.51",
      "name": "110",
      "position": {
-      "x": -322.131,
+      "x": -322.763,
       "y": -2.7,
-      "z": -74.398
+      "z": -74.274
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:107:898.388:375.545",
      "name": "107",
      "position": {
-      "x": -328.531,
+      "x": -329.171,
       "y": -2.7,
-      "z": -74.363
+      "z": -74.238
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:102:917.538:375.51",
      "name": "102",
      "position": {
-      "x": -347.668,
+      "x": -348.332,
       "y": -2.7,
-      "z": -74.398
+      "z": -74.27
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:103:923.959:360.298",
      "name": "103",
      "position": {
-      "x": -354.085,
+      "x": -354.756,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.447
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:104:917.658:360.298",
      "name": "104",
      "position": {
-      "x": -347.788,
+      "x": -348.452,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.448
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:108:908.05:360.298",
      "name": "108",
      "position": {
-      "x": -338.187,
+      "x": -338.839,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.45
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:109:898.16:360.298",
      "name": "109",
      "position": {
-      "x": -328.303,
+      "x": -328.943,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.451
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:111:892.197:360.298",
      "name": "111",
      "position": {
-      "x": -322.345,
+      "x": -322.977,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.453
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:1:113:885.678:360.298",
      "name": "113",
      "position": {
-      "x": -315.83,
+      "x": -316.454,
       "y": -2.7,
-      "z": -89.49
+      "z": -89.454
      },
-     "wikiFloorLayer": "Ground_Level"
+     "wikiFloorLayer": "Ground_Level",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:204:850.703:347.969",
      "name": "204",
      "position": {
-      "x": -280.878,
+      "x": -281.46,
       "y": 0.14,
-      "z": -101.722
+      "z": -101.761
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:207:857.047:347.969",
      "name": "207",
      "position": {
-      "x": -287.218,
+      "x": -287.807,
       "y": 0.14,
-      "z": -101.722
+      "z": -101.76
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:201:845.959:348.967",
      "name": "201",
      "position": {
-      "x": -276.138,
+      "x": -276.713,
       "y": 0.14,
-      "z": -100.732
+      "z": -100.766
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:203:844.27:361.943",
      "name": "203",
      "position": {
-      "x": -274.45,
+      "x": -275.023,
       "y": 0.14,
-      "z": -87.858
+      "z": -87.819
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:205:850.771:361.978",
      "name": "205",
      "position": {
-      "x": -280.946,
+      "x": -281.528,
       "y": 0.14,
-      "z": -87.823
+      "z": -87.783
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:206:856.861:361.916",
      "name": "206",
      "position": {
-      "x": -287.032,
+      "x": -287.621,
       "y": 0.14,
-      "z": -87.885
+      "z": -87.844
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:202:839.631:360.722",
      "name": "202",
      "position": {
-      "x": -269.814,
+      "x": -270.382,
       "y": 0.14,
-      "z": -89.07
+      "z": -89.038
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:208:863.388:362.014",
      "name": "208",
      "position": {
-      "x": -293.555,
+      "x": -294.152,
       "y": 0.14,
-      "z": -87.788
+      "z": -87.745
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:212:881.843:373.976",
      "name": "212",
      "position": {
-      "x": -311.997,
+      "x": -312.617,
       "y": 0.14,
-      "z": -75.92
+      "z": -75.806
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:216:894.666:373.976",
      "name": "216",
      "position": {
-      "x": -324.812,
+      "x": -325.447,
       "y": 0.14,
-      "z": -75.92
+      "z": -75.804
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:219:901.021:373.976",
      "name": "219",
      "position": {
-      "x": -331.163,
+      "x": -331.806,
       "y": 0.14,
-      "z": -75.92
+      "z": -75.803
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:220:907.456:373.976",
      "name": "220",
      "position": {
-      "x": -337.593,
+      "x": -338.244,
       "y": 0.14,
-      "z": -75.92
+      "z": -75.802
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:223:913.795:373.976",
      "name": "223",
      "position": {
-      "x": -343.928,
+      "x": -344.587,
       "y": 0.14,
-      "z": -75.92
+      "z": -75.801
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:224:920.143:373.976",
      "name": "224",
      "position": {
-      "x": -350.272,
+      "x": -350.938,
       "y": 0.14,
-      "z": -75.92
+      "z": -75.8
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:228:926.471:373.976",
      "name": "228",
      "position": {
-      "x": -356.595,
+      "x": -357.27,
       "y": 0.14,
-      "z": -75.92
+      "z": -75.799
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:226:920.199:360.283",
      "name": "226",
      "position": {
-      "x": -350.328,
+      "x": -350.994,
       "y": 0.14,
-      "z": -89.505
+      "z": -89.463
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:222:913.863:360.283",
      "name": "222",
      "position": {
-      "x": -343.996,
+      "x": -344.655,
       "y": 0.14,
-      "z": -89.505
+      "z": -89.464
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:221:907.38:360.283",
      "name": "221",
      "position": {
-      "x": -337.517,
+      "x": -338.168,
       "y": 0.14,
-      "z": -89.505
+      "z": -89.465
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:218:901.088:360.283",
      "name": "218",
      "position": {
-      "x": -331.23,
+      "x": -331.873,
       "y": 0.14,
-      "z": -89.505
+      "z": -89.466
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:213:881.911:360.283",
      "name": "213",
      "position": {
-      "x": -312.065,
+      "x": -312.685,
       "y": 0.14,
-      "z": -89.505
+      "z": -89.469
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:209:877.203:361.447",
      "name": "209",
      "position": {
-      "x": -307.361,
+      "x": -307.975,
       "y": 0.14,
-      "z": -88.35
+      "z": -88.309
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:210:872.304:374.011",
      "name": "210",
      "position": {
-      "x": -302.465,
+      "x": -303.073,
       "y": 0.14,
-      "z": -75.885
+      "z": -75.773
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:215:888.274:374.046",
      "name": "215",
      "position": {
-      "x": -318.424,
+      "x": -319.052,
       "y": 0.14,
-      "z": -75.851
+      "z": -75.736
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:214:888.341:360.318",
      "name": "214",
      "position": {
-      "x": -318.491,
+      "x": -319.119,
       "y": 0.14,
-      "z": -89.47
+      "z": -89.433
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:217:894.733:360.318",
      "name": "217",
      "position": {
-      "x": -324.879,
+      "x": -325.514,
       "y": 0.14,
-      "z": -89.47
+      "z": -89.432
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:211:877.202:373.615",
      "name": "211",
      "position": {
-      "x": -307.36,
+      "x": -307.974,
       "y": 0.14,
-      "z": -76.278
+      "z": -76.167
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:202:803.857:360.722",
      "name": "202",
      "position": {
-      "x": -234.064,
+      "x": -234.588,
       "y": 0.14,
-      "z": -89.07
+      "z": -89.045
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:201:797.592:347.939",
      "name": "201",
      "position": {
-      "x": -227.803,
+      "x": -228.32,
       "y": 0.14,
-      "z": -101.752
+      "z": -101.801
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:203:799.167:361.875",
      "name": "203",
      "position": {
-      "x": -229.377,
+      "x": -229.896,
       "y": 0.14,
-      "z": -87.926
+      "z": -87.895
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:204:792.727:348.004",
      "name": "204",
      "position": {
-      "x": -222.941,
+      "x": -223.452,
       "y": 0.14,
-      "z": -101.687
+      "z": -101.737
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:205:792.795:361.875",
      "name": "205",
      "position": {
-      "x": -223.009,
+      "x": -223.52,
       "y": 0.14,
-      "z": -87.926
+      "z": -87.896
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:206:786.311:361.875",
      "name": "206",
      "position": {
-      "x": -216.53,
+      "x": -217.032,
       "y": 0.14,
-      "z": -87.926
+      "z": -87.897
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:208:779.963:361.875",
      "name": "208",
      "position": {
-      "x": -210.186,
+      "x": -210.681,
       "y": 0.14,
-      "z": -87.926
+      "z": -87.898
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:207:786.379:348.004",
      "name": "207",
      "position": {
-      "x": -216.598,
+      "x": -217.101,
       "y": 0.14,
-      "z": -101.687
+      "z": -101.738
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:209:766.367:361.52",
      "name": "209",
      "position": {
-      "x": -196.599,
+      "x": -197.077,
       "y": 0.14,
-      "z": -88.278
+      "z": -88.255
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:213:761.423:360.283",
      "name": "213",
      "position": {
-      "x": -191.658,
+      "x": -192.131,
       "y": 0.14,
-      "z": -89.505
+      "z": -89.49
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:214:755.036:360.283",
      "name": "214",
      "position": {
-      "x": -185.276,
+      "x": -185.74,
       "y": 0.14,
-      "z": -89.505
+      "z": -89.491
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:218:742.294:360.283",
      "name": "218",
      "position": {
-      "x": -172.542,
+      "x": -172.991,
       "y": 0.14,
-      "z": -89.505
+      "z": -89.493
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:221:735.907:360.283",
      "name": "221",
      "position": {
-      "x": -166.16,
+      "x": -166.601,
       "y": 0.14,
-      "z": -89.505
+      "z": -89.494
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:222:729.523:360.318",
      "name": "222",
      "position": {
-      "x": -159.78,
+      "x": -160.213,
       "y": 0.14,
-      "z": -89.47
+      "z": -89.461
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:226:718.461:361.784",
      "name": "226",
      "position": {
-      "x": -148.725,
+      "x": -149.145,
       "y": 0.14,
-      "z": -88.016
+      "z": -88
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:227:925.036:361.474",
      "name": "227",
      "position": {
-      "x": -355.161,
+      "x": -355.834,
       "y": 0.14,
-      "z": -88.324
+      "z": -88.273
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:225:723.08:360.283",
      "name": "225",
      "position": {
-      "x": -153.341,
+      "x": -153.767,
       "y": 0.14,
-      "z": -89.505
+      "z": -89.497
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:210:771.186:374.081",
      "name": "210",
      "position": {
-      "x": -201.415,
+      "x": -201.899,
       "y": 0.14,
-      "z": -75.816
+      "z": -75.721
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:211:766.367:373.556",
      "name": "211",
      "position": {
-      "x": -196.599,
+      "x": -197.077,
       "y": 0.14,
-      "z": -76.337
+      "z": -76.245
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:212:761.491:374.081",
      "name": "212",
      "position": {
-      "x": -191.726,
+      "x": -192.199,
       "y": 0.14,
-      "z": -75.816
+      "z": -75.722
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:215:755.104:374.081",
      "name": "215",
      "position": {
-      "x": -185.344,
+      "x": -185.808,
       "y": 0.14,
-      "z": -75.816
+      "z": -75.723
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:216:748.652:374.081",
      "name": "216",
      "position": {
-      "x": -178.896,
+      "x": -179.353,
       "y": 0.14,
-      "z": -75.816
+      "z": -75.725
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:219:742.362:374.081",
      "name": "219",
      "position": {
-      "x": -172.61,
+      "x": -173.059,
       "y": 0.14,
-      "z": -75.816
+      "z": -75.726
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:220:735.975:374.081",
      "name": "220",
      "position": {
-      "x": -166.228,
+      "x": -166.669,
       "y": 0.14,
-      "z": -75.816
+      "z": -75.727
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:223:729.591:374.081",
      "name": "223",
      "position": {
-      "x": -159.848,
+      "x": -160.281,
       "y": 0.14,
-      "z": -75.816
+      "z": -75.728
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:224:723.148:374.081",
      "name": "224",
      "position": {
-      "x": -153.409,
+      "x": -153.835,
       "y": 0.14,
-      "z": -75.816
+      "z": -75.729
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:227:716.931:374.116",
      "name": "227",
      "position": {
-      "x": -147.196,
+      "x": -147.614,
       "y": 0.14,
-      "z": -75.781
+      "z": -75.695
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:2:217:748.72:360.283",
      "name": "217",
      "position": {
-      "x": -178.964,
+      "x": -179.421,
       "y": 0.14,
-      "z": -89.505
+      "z": -89.492
      },
-     "wikiFloorLayer": "Second_Floor"
+     "wikiFloorLayer": "Second_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:306:786.052:361.751",
      "name": "306",
      "position": {
-      "x": -216.271,
+      "x": -216.773,
       "y": 3.02,
-      "z": -88.049
+      "z": -88.021
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:308:779.675:361.751",
      "name": "308",
      "position": {
-      "x": -209.898,
+      "x": -210.393,
       "y": 3.02,
-      "z": -88.049
+      "z": -88.022
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:305:792.496:361.751",
      "name": "305",
      "position": {
-      "x": -222.711,
+      "x": -223.221,
       "y": 3.02,
-      "z": -88.049
+      "z": -88.02
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:303:798.901:361.751",
      "name": "303",
      "position": {
-      "x": -229.111,
+      "x": -229.629,
       "y": 3.02,
-      "z": -88.049
+      "z": -88.019
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:302:803.678:360.729",
      "name": "302",
      "position": {
-      "x": -233.885,
+      "x": -234.409,
       "y": 3.02,
-      "z": -89.063
+      "z": -89.038
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:301:797.46:349.076",
      "name": "301",
      "position": {
-      "x": -227.671,
+      "x": -228.188,
       "y": 3.02,
-      "z": -100.624
+      "z": -100.666
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:304:792.496:348.115",
      "name": "304",
      "position": {
-      "x": -222.711,
+      "x": -223.221,
       "y": 3.02,
-      "z": -101.577
+      "z": -101.626
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:307:786.155:348.115",
      "name": "307",
      "position": {
-      "x": -216.374,
+      "x": -216.876,
       "y": 3.02,
-      "z": -101.577
+      "z": -101.627
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:310:770.676:374.062",
      "name": "310",
      "position": {
-      "x": -200.905,
+      "x": -201.389,
       "y": 3.02,
-      "z": -75.835
+      "z": -75.74
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:312:761.186:374.027",
      "name": "312",
      "position": {
-      "x": -191.422,
+      "x": -191.894,
       "y": 3.02,
-      "z": -75.869
+      "z": -75.776
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:311:766.116:373.45",
      "name": "311",
      "position": {
-      "x": -196.348,
+      "x": -196.826,
       "y": 3.02,
-      "z": -76.442
+      "z": -76.351
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:313:761.264:360.238",
      "name": "313",
      "position": {
-      "x": -191.5,
+      "x": -191.972,
       "y": 3.02,
-      "z": -89.55
+      "z": -89.535
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:309:766.086:359.153",
      "name": "309",
      "position": {
-      "x": -196.318,
+      "x": -196.796,
       "y": 3.02,
-      "z": -90.626
+      "z": -90.617
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:314:754.844:360.238",
      "name": "314",
      "position": {
-      "x": -185.084,
+      "x": -185.548,
       "y": 3.02,
-      "z": -89.55
+      "z": -89.536
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:317:748.482:360.238",
      "name": "317",
      "position": {
-      "x": -178.726,
+      "x": -179.183,
       "y": 3.02,
-      "z": -89.55
+      "z": -89.537
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:318:742.046:360.238",
      "name": "318",
      "position": {
-      "x": -172.294,
+      "x": -172.743,
       "y": 3.02,
-      "z": -89.55
+      "z": -89.538
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:321:735.732:360.238",
      "name": "321",
      "position": {
-      "x": -165.985,
+      "x": -166.426,
       "y": 3.02,
-      "z": -89.55
+      "z": -89.539
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:325:723.006:360.238",
      "name": "325",
      "position": {
-      "x": -153.267,
+      "x": -153.693,
       "y": 3.02,
-      "z": -89.55
+      "z": -89.541
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:326:718.289:361.581",
      "name": "326",
      "position": {
-      "x": -148.553,
+      "x": -148.973,
       "y": 3.02,
-      "z": -88.217
+      "z": -88.202
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:315:754.947:374.097",
      "name": "315",
      "position": {
-      "x": -185.187,
+      "x": -185.651,
       "y": 3.02,
-      "z": -75.8
+      "z": -75.708
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:316:748.38:374.027",
      "name": "316",
      "position": {
-      "x": -178.624,
+      "x": -179.081,
       "y": 3.02,
-      "z": -75.869
+      "z": -75.779
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:319:742.149:374.027",
      "name": "319",
      "position": {
-      "x": -172.397,
+      "x": -172.846,
       "y": 3.02,
-      "z": -75.869
+      "z": -75.78
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:320:735.665:374.027",
      "name": "320",
      "position": {
-      "x": -165.918,
+      "x": -166.359,
       "y": 3.02,
-      "z": -75.869
+      "z": -75.781
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:323:729.246:374.027",
      "name": "323",
      "position": {
-      "x": -159.503,
+      "x": -159.936,
       "y": 3.02,
-      "z": -75.869
+      "z": -75.782
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:324:722.955:374.027",
      "name": "324",
      "position": {
-      "x": -153.216,
+      "x": -153.642,
       "y": 3.02,
-      "z": -75.869
+      "z": -75.783
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:327:716.584:374.097",
      "name": "327",
      "position": {
-      "x": -146.85,
+      "x": -147.267,
       "y": 3.02,
-      "z": -75.8
+      "z": -75.714
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:304:850.415:348.15",
      "name": "304",
      "position": {
-      "x": -280.591,
+      "x": -281.172,
       "y": 3.02,
-      "z": -101.542
+      "z": -101.581
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:301:845.766:349.076",
      "name": "301",
      "position": {
-      "x": -275.945,
+      "x": -276.52,
       "y": 3.02,
-      "z": -100.624
+      "z": -100.658
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:307:856.814:348.185",
      "name": "307",
      "position": {
-      "x": -286.985,
+      "x": -287.574,
       "y": 3.02,
-      "z": -101.508
+      "z": -101.545
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:303:844.221:361.751",
      "name": "303",
      "position": {
-      "x": -274.401,
+      "x": -274.974,
       "y": 3.02,
-      "z": -88.049
+      "z": -88.011
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:305:850.491:361.751",
      "name": "305",
      "position": {
-      "x": -280.667,
+      "x": -281.248,
       "y": 3.02,
-      "z": -88.049
+      "z": -88.01
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:306:856.917:361.75",
      "name": "306",
      "position": {
-      "x": -287.088,
+      "x": -287.677,
       "y": 3.02,
-      "z": -88.05
+      "z": -88.01
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:302:839.633:360.564",
      "name": "302",
      "position": {
-      "x": -269.816,
+      "x": -270.384,
       "y": 3.02,
-      "z": -89.226
+      "z": -89.196
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:308:863.271:361.75",
      "name": "308",
      "position": {
-      "x": -293.438,
+      "x": -294.035,
       "y": 3.02,
-      "z": -88.05
+      "z": -88.009
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:309:877.106:361.581",
      "name": "309",
      "position": {
-      "x": -307.264,
+      "x": -307.877,
       "y": 3.02,
-      "z": -88.217
+      "z": -88.175
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:310:872.318:374.027",
      "name": "310",
      "position": {
-      "x": -302.479,
+      "x": -303.087,
       "y": 3.02,
-      "z": -75.869
+      "z": -75.757
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:312:881.738:374.027",
      "name": "312",
      "position": {
-      "x": -311.893,
+      "x": -312.512,
       "y": 3.02,
-      "z": -75.869
+      "z": -75.756
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:315:888.028:374.027",
      "name": "315",
      "position": {
-      "x": -318.178,
+      "x": -318.806,
       "y": 3.02,
-      "z": -75.869
+      "z": -75.755
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:316:894.361:374.027",
      "name": "316",
      "position": {
-      "x": -324.507,
+      "x": -325.142,
       "y": 3.02,
-      "z": -75.869
+      "z": -75.753
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:328:926.451:374.026",
      "name": "328",
      "position": {
-      "x": -356.575,
+      "x": -357.25,
       "y": 3.02,
-      "z": -75.87
+      "z": -75.749
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:319:900.756:374.062",
      "name": "319",
      "position": {
-      "x": -330.898,
+      "x": -331.541,
       "y": 3.02,
-      "z": -75.835
+      "z": -75.717
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:320:907.264:374.062",
      "name": "320",
      "position": {
-      "x": -337.401,
+      "x": -338.052,
       "y": 3.02,
-      "z": -75.835
+      "z": -75.716
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:323:913.675:374.062",
      "name": "323",
      "position": {
-      "x": -343.808,
+      "x": -344.467,
       "y": 3.02,
-      "z": -75.835
+      "z": -75.715
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:324:920.106:374.062",
      "name": "324",
      "position": {
-      "x": -350.235,
+      "x": -350.901,
       "y": 3.02,
-      "z": -75.835
+      "z": -75.714
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:313:881.841:360.274",
      "name": "313",
      "position": {
-      "x": -311.995,
+      "x": -312.615,
       "y": 3.02,
-      "z": -89.514
+      "z": -89.478
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:314:888.131:360.274",
      "name": "314",
      "position": {
-      "x": -318.281,
+      "x": -318.909,
       "y": 3.02,
-      "z": -89.514
+      "z": -89.477
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:318:900.858:360.274",
      "name": "318",
      "position": {
-      "x": -331,
+      "x": -331.643,
       "y": 3.02,
-      "z": -89.514
+      "z": -89.475
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:321:907.366:360.274",
      "name": "321",
      "position": {
-      "x": -337.503,
+      "x": -338.154,
       "y": 3.02,
-      "z": -89.514
+      "z": -89.474
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:322:913.778:360.274",
      "name": "322",
      "position": {
-      "x": -343.911,
+      "x": -344.57,
       "y": 3.02,
-      "z": -89.514
+      "z": -89.473
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:326:919.939:360.274",
      "name": "326",
      "position": {
-      "x": -350.068,
+      "x": -350.734,
       "y": 3.02,
-      "z": -89.514
+      "z": -89.472
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:317:894.464:360.309",
      "name": "317",
      "position": {
-      "x": -324.61,
+      "x": -325.245,
       "y": 3.02,
-      "z": -89.479
+      "z": -89.441
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": 0,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 0.01,
+     "labelWidth": 4.803
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:327:924.928:361.581",
      "name": "327",
      "position": {
-      "x": -355.053,
+      "x": -355.726,
       "y": 3.02,
-      "z": -88.217
+      "z": -88.167
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     },
     {
      "id": "room:5704e554d2720bac5b8b456e:3:311:877.106:373.511",
      "name": "311",
      "position": {
-      "x": -307.264,
+      "x": -307.877,
       "y": 3.02,
-      "z": -76.381
+      "z": -76.271
      },
-     "wikiFloorLayer": "Third_Floor"
+     "wikiFloorLayer": "Third_Floor",
+     "wikiLabelLayout": {
+      "angle": -90,
+      "width": 4.8
+     },
+     "wikiCalibrationRegion": "shoreline-resort-footprint",
+     "labelAngle": 90,
+     "labelWidth": 4.789
     }
    ],
    "_roomLabelsSource": "eftarkov.com/assets/maps/<mapId>/<floor>.svg — visible floor room text"
@@ -20425,9 +22127,11 @@
    "Other local offsets cannot be independently registered without paired map crops.",
    "Room numbers outside verified Customs and Shoreline source groups are omitted.",
    "Missing Wiki descriptions, images and unambiguous English item links are omitted.",
-   "Regional geometry is visually sampled; other floors and in-game spawn locations are unverified."
+   "Regional geometry is visually sampled; other floors and in-game spawn locations are unverified.",
+   "Room fit residuals measure registered footprint, not independent interior-wall or in-game accuracy."
   ],
   "historicalScreenshotCorrection": "Ground Zero floor 1, five matched source IDs; approximate wall registration of c73117b7-2019-45c6-9c3c-9f1f7c3e16e9.png and 5f4e6b0a-3395-4f60-8adb-a3db2d079d65.png from 2026-12-11, median world adjustment +2.822 X / -0.469 Z.",
-  "regionalCalibration": "Floor 1 wall geometry controls and validation in wiki-marker-calibration.json; regional affine replaces the historical five-marker correction."
+  "regionalCalibration": "Floor 1 wall geometry controls and validation in wiki-marker-calibration.json; regional affine replaces the historical five-marker correction.",
+  "roomRegistration": "Customs room-only registration transfers shared floor-1 dorm boundary controls to 2F/3F; Shoreline uses paired 3F wing extents across floors. WC uses visible Wiki text and source room geometry."
  }
 }

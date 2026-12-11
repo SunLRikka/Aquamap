@@ -1980,6 +1980,14 @@ body.bigmap #bigmap-floors button.active {
 .quest-objective-map-group[open] > summary { margin-bottom: 4px; }
 .quest-obj.obj-hidden > .quest-obj-text { opacity: 0.65; }
 
+/* 点位卡从元数据下开始显示命中目标，整个卡片使用同一个滚动容器。 */
+.info-card:has(.quest-point-focus) { max-height: calc(100% - 24px); overflow-y: auto; overflow-anchor: none; }
+.info-card:has(.quest-point-focus) .qg-wrap { max-height: none; overflow: visible; }
+.quest-point-focus { margin: 8px 0; padding: 6px; border: 1px solid var(--accent); border-radius: 4px; }
+.quest-point-focus .quest-obj { margin: 0; }
+.quest-focused-guide { margin-top: 6px; }
+.quest-dialogue > summary { cursor: pointer; }
+
 /* 任务攻略的图文与地图目标保持同组，当前地图优先。 */
 .quest-guide-map-group[open] > summary { margin-bottom: 5px; }
 .quest-guide-map-group > :not(summary) { margin-inline: 5px; }

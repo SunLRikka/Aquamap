@@ -42,16 +42,16 @@ test('real Collector snapshot: 1/1, FIR retained in raw summary, no remaining ro
   assert.equal(target.count, 1);
   assert.equal(target.fir, true);
   assert.equal(initial.totalRequired, 1);
-  inventory.byMode.regular[itemId] = 1;
+  inventory.byMode.regular[itemId] = { total: 1, fir: 1 };
   const full = taskNeedSummaryFor(opts);
-  assert.deepEqual(full, { rows: initial.rows, totalRequired: 1, held: 1, remaining: 0 });
+  assert.deepEqual(full, { rows: initial.rows, totalRequired: 1, firRequired: 1, total: 1, fir: 1, held: 1, remaining: 0, firRemaining: 0 });
   assert.deepEqual(remainingTaskNeedsFor(opts), []);
   const detail = questInventoryFor({ ...opts, questId: collector.id, itemNameById: (id) => quests.items[id] });
   assert.deepEqual(detail.items.find((r) => r.itemId === itemId), {
-    itemId, name: quests.items[itemId], questCount: 1, totalRequired: 1, held: 1, remaining: 0,
+    itemId, name: quests.items[itemId], questCount: 1, totalRequired: 1, firRequired: 1, total: 1, fir: 1, held: 1, remaining: 0, firRemaining: 0,
   });
   assert.deepEqual(taskNeedSummaryFor({ ...opts, doneIds: [collector.id] }), {
-    rows: [], totalRequired: 0, held: 1, remaining: 0,
+    rows: [], totalRequired: 0, firRequired: 0, total: 1, fir: 1, held: 1, remaining: 0, firRemaining: 0,
   });
 });
 
@@ -88,14 +88,14 @@ test('ambiguous identical old rows remain until all candidate IDs are completed'
 test('stock is deducted once across tasks and raw FIR and hideout semantics are preserved', () => {
   const tasks = [makeTask('a1', 'First', 'a', 4), makeTask('a2', 'Second', 'a', 3)];
   const inventory = emptyQuestInventory();
-  inventory.byMode.regular.a = 5;
+  inventory.byMode.regular.a = { total: 5, fir: 5 };
   const opts = projection(makeDump({ a: [row('First', 4), row('Second', 3, true)] }), tasks, inventory);
   const summary = taskNeedSummaryFor(opts);
   assert.equal(summary.totalRequired, 7);
   assert.equal(summary.held, 5);
   assert.equal(summary.remaining, 2);
   assert.deepEqual(summary.rows.map((r) => r.count), [4, 3]);
-  assert.deepEqual(remainingTaskNeedsFor(opts), [{ name: 'Second', trader: 'Fence', count: 2, fir: true, questId: 'a2' }]);
+  assert.deepEqual(remainingTaskNeedsFor(opts), [{ name: 'First', trader: 'Fence', count: 2, fir: false, questId: 'a1' }]);
   for (const questId of ['a1', 'a2']) {
     assert.equal(questInventoryFor({ ...opts, questId }).items[0].remaining, 2);
   }
@@ -103,7 +103,7 @@ test('stock is deducted once across tasks and raw FIR and hideout semantics are 
     { level: 1, requirements: [{ item: 'a', count: 1 }] },
     { level: 2, requirements: [{ item: 'a', count: 3, fir: true }] },
   ] }]), 'a'), { medstation: 1 });
-  inventory.byMode.regular.a = 7;
+  inventory.byMode.regular.a = { total: 7, fir: 7 };
   assert.equal(taskNeedSummaryFor(opts).rows.length, 2);
   assert.deepEqual(remainingTaskNeedsFor(opts), []);
   assert.deepEqual(summarizeNeeds(remainingTaskNeedsFor(opts), hideout).rows, [
@@ -121,16 +121,16 @@ test('three independent modes, persisted across store recreation, decrement clam
   const subprocess = execFileSync(process.execPath, ['-e',
     'const {createQuestInventoryStore}=require(process.argv[1]); console.log(JSON.stringify(createQuestInventoryStore(process.argv[2]).read()));',
     require.resolve('../src/quest-inventory'), dir], { encoding: 'utf8' });
-  assert.deepEqual(JSON.parse(subprocess).byMode, { regular: { a: 2 }, pve: { a: 1, b: 1 }, pvps: { a: 1 } });
+  assert.deepEqual(JSON.parse(subprocess).byMode, { regular: { a: { total: 2, fir: 0 } }, pve: { a: { total: 1, fir: 0 }, b: { total: 1, fir: 0 } }, pvps: { a: { total: 1, fir: 0 } } });
   const reopened = createQuestInventoryStore(dir);
-  assert.deepEqual(reopened.read().byMode, { regular: { a: 2 }, pve: { a: 1, b: 1 }, pvps: { a: 1 } });
+  assert.deepEqual(reopened.read().byMode, { regular: { a: { total: 2, fir: 0 } }, pve: { a: { total: 1, fir: 0 }, b: { total: 1, fir: 0 } }, pvps: { a: { total: 1, fir: 0 } } });
   const dump = makeDump({ a: [row('Task', 4, false, 'task')] }, { a: [row('Task', 6, false, 'task')] });
   for (const [mode, remaining] of [['regular', 2], ['pve', 5], ['pvps', 3]]) {
     assert.equal(taskNeedSummaryFor(projection(dump, [], reopened.read(), { mode })).remaining, remaining);
   }
   assert.equal(reopened.adjust({ mode: 'pve', itemId: 'a', delta: -1 }).held, 0);
   assert.equal(reopened.adjust({ mode: 'pve', itemId: 'a', delta: -1 }).held, 0);
-  assert.deepEqual(reopened.read().byMode, { regular: { a: 2 }, pve: { b: 1 }, pvps: { a: 1 } });
+  assert.deepEqual(reopened.read().byMode, { regular: { a: { total: 2, fir: 0 } }, pve: { b: { total: 1, fir: 0 } }, pvps: { a: { total: 1, fir: 0 } } });
   assert.deepEqual(fs.readdirSync(dir), [QUEST_INVENTORY_FILENAME]);
 });
 
@@ -265,7 +265,8 @@ test('corrupt sidecar and invalid adjustments never overwrite existing bytes', (
   store.adjust({ mode: 'regular', itemId: 'a', delta: 1 });
   const file = path.join(dir, QUEST_INVENTORY_FILENAME);
   for (const bytes of ['{bad', JSON.stringify({ version: 1, byMode: { regular: { a: -1 }, pve: {}, pvps: {} } }),
-    JSON.stringify({ version: 2, byMode: { regular: {}, pve: {}, pvps: {} } }),
+    JSON.stringify({ version: 2, byMode: { regular: { a: 1 }, pve: {}, pvps: {} } }),
+    JSON.stringify({ version: 2, byMode: { regular: { a: { total: 1, fir: 2 } }, pve: {}, pvps: {} } }),
     '{"version":1,"byMode":{"regular":{"__proto__":1},"pve":{},"pvps":{}}}']) {
     fs.writeFileSync(file, bytes);
     assert.throws(() => store.read());
@@ -306,9 +307,9 @@ test('real same-name battery requirements cover both IDs in regular, pve and pvp
   const itemId = variants[0].objectives.find((o) => o.type === 'giveItem').itemIds[0];
   const [first, second] = variants.map((task) => task.id);
   const inventory = emptyQuestInventory();
-  inventory.byMode.regular[itemId] = 1;
-  inventory.byMode.pve[itemId] = 2;
-  inventory.byMode.pvps[itemId] = 0;
+  inventory.byMode.regular[itemId] = { total: 1, fir: 1 };
+  inventory.byMode.pve[itemId] = { total: 2, fir: 2 };
+  inventory.byMode.pvps[itemId] = { total: 0, fir: 0 };
   for (const mode of ['regular', 'pve', 'pvps']) {
     const opts = projection(dump, quests.tasks, inventory, { itemId, mode });
     const batteryRows = (doneIds) => taskNeedSummaryFor({ ...opts, doneIds }).rows.filter((r) => r.name === '电池换新');
@@ -334,7 +335,7 @@ test('complete identical multi-to-multi groups assign each ID once, partial comp
   const tasks = ['one', 'two', 'three'].map((id) => makeTask(id, 'Same', 'a', 2));
   const dump = makeDump({ a: tasks.map(() => row('Same', 2)) });
   const inventory = emptyQuestInventory();
-  inventory.byMode.regular.a = 1;
+  inventory.byMode.regular.a = { total: 1, fir: 1 };
   const opts = projection(dump, tasks, inventory);
   for (let n = 0; n <= tasks.length; n++) {
     const doneIds = tasks.slice(0, n).map((t) => t.id);
@@ -438,10 +439,68 @@ test('completion deduction is atomic, idempotent, mode-local and reversible by t
   store.applyDelta({ mode: 'pve', itemId: 'a', delta: 3 });
   store.applyDelta({ mode: 'regular', itemId: 'a', delta: 7 });
   const request = { mode: 'pve', before: [], after: ['one'], dump, tasks };
-  assert.deepEqual(store.reconcileDone(request), [{ mode: 'pve', itemId: 'a', held: 0 }]);
+  assert.deepEqual(store.reconcileDone(request), [{ mode: 'pve', itemId: 'a', total: 0, fir: 0, held: 0 }]);
   assert.deepEqual(store.reconcileDone(request), []);
-  assert.equal(store.read().byMode.regular.a, 7);
+  assert.deepEqual(store.read().byMode.regular.a, { total: 7, fir: 0 });
   store.applyDelta({ mode: 'pve', itemId: 'a', delta: 1 });
-  assert.deepEqual(store.reconcileDone({ ...request, before: ['one'], after: [] }), [{ mode: 'pve', itemId: 'a', held: 4 }]);
+  assert.deepEqual(store.reconcileDone({ ...request, before: ['one'], after: [] }), [{ mode: 'pve', itemId: 'a', total: 4, fir: 0, held: 4 }]);
   assert.deepEqual(store.reconcileDone({ ...request, before: ['one'], after: [] }), []);
+});
+
+
+test('v1 stock and completion ledger migrate on read without modifying original bytes, then write v2 and undo', t => {
+  const dir = temp(t);
+  const file = path.join(dir, QUEST_INVENTORY_FILENAME);
+  const legacy = { version: 1, byMode: { regular: { a: 3 }, pve: {}, pvps: { a: 2 } },
+    completed: { regular: { q: { a: 4 } }, pve: {}, pvps: {} } };
+  const bytes = JSON.stringify(legacy);
+  fs.writeFileSync(file, bytes);
+  const store = createQuestInventoryStore(dir);
+  assert.deepEqual(store.read().byMode.regular.a, { total: 3, fir: 3 });
+  assert.deepEqual(store.read().completed.regular.q.a, { total: 4, fir: 4 });
+  assert.equal(fs.readFileSync(file, 'utf8'), bytes);
+  assert.deepEqual(store.applyDelta({ mode: 'regular', itemId: 'a', delta: 2 }),
+    { mode: 'regular', itemId: 'a', total: 5, fir: 3, held: 5 });
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).version, 2);
+  assert.deepEqual(store.reconcileDone({ mode: 'regular', before: ['q'], after: [], tasks: [], dump: makeDump({}) }),
+    [{ mode: 'regular', itemId: 'a', total: 9, fir: 7, held: 9 }]);
+  assert.deepEqual(store.read().byMode.pvps.a, { total: 2, fir: 2 });
+});
+
+test('dual-count adjustments clamp safely and compare both expected counts atomically', t => {
+  const store = createQuestInventoryStore(temp(t));
+  const adjust = (delta, basis) => store.applyDelta({ mode: 'pve', itemId: 'a', delta, basis });
+  assert.deepEqual(adjust(3, 'fir'), { mode: 'pve', itemId: 'a', total: 3, fir: 3, held: 3 });
+  assert.deepEqual(adjust(4, 'total'), { mode: 'pve', itemId: 'a', total: 7, fir: 3, held: 7 });
+  assert.deepEqual(adjust(-2, 'total'), { mode: 'pve', itemId: 'a', total: 5, fir: 3, held: 5 });
+  assert.deepEqual(adjust(-9, 'fir'), { mode: 'pve', itemId: 'a', total: 2, fir: 0, held: 2 });
+  store.setCounts({ mode: 'pve', rows: [{ itemId: 'a', total: 2, fir: 1, expected: { total: 2, fir: 0 } }] });
+  assert.throws(() => store.setCounts({ mode: 'pve', rows: [
+    { itemId: 'b', total: 3, fir: 1, expected: { total: 0, fir: 0 } },
+    { itemId: 'a', total: 4, fir: 2, expected: { total: 2, fir: 0 } },
+  ] }), /库存已变化/);
+  assert.deepEqual(store.read().byMode.pve, { a: { total: 2, fir: 1 } });
+  assert.throws(() => store.setCounts({ mode: 'pve', rows: [{ itemId: 'a', total: 0, fir: 1, expected: { total: 2, fir: 1 } }] }), /Invalid inventory row/);
+  assert.deepEqual(adjust(-9, 'total'), { mode: 'pve', itemId: 'a', total: 0, fir: 0, held: 0 });
+});
+
+test('FIR shortage remains even with excess ordinary copies, completion and undo consume the exact split', t => {
+  const tasks = [makeTask('ordinary', 'Ordinary', 'a', 4), makeTask('fir', 'FIR', 'a', 3)];
+  const dump = makeDump({ a: [row('Ordinary', 4), row('FIR', 3, true)] });
+  const store = createQuestInventoryStore(temp(t));
+  const set = (total, fir, expected) => store.setCounts({ mode: 'regular', rows: [{ itemId: 'a', total, fir, expected }] });
+  set(9, 2, { total: 0, fir: 0 });
+  const opts = projection(dump, tasks, store.read());
+  const summary = taskNeedSummaryFor(opts);
+  assert.equal(summary.totalRequired, 7);
+  assert.equal(summary.firRequired, 3);
+  assert.equal(summary.remaining, 1);
+  assert.equal(summary.firRemaining, 1);
+  assert.deepEqual(remainingTaskNeedsFor(opts), [{ name: 'FIR', trader: 'Fence', count: 1, fir: true, questId: 'fir' }]);
+  set(5, 3, { total: 9, fir: 2 });
+  const request = { mode: 'regular', before: [], after: ['ordinary', 'fir'], dump, tasks };
+  assert.deepEqual(store.reconcileDone(request), [{ mode: 'regular', itemId: 'a', total: 0, fir: 0, held: 0 }]);
+  assert.deepEqual(store.read().completed.regular, { ordinary: { a: { total: 2, fir: 0 } }, fir: { a: { total: 3, fir: 3 } } });
+  assert.deepEqual(store.reconcileDone({ ...request, before: ['ordinary', 'fir'], after: ['fir'] }), [{ mode: 'regular', itemId: 'a', total: 2, fir: 0, held: 2 }]);
+  assert.deepEqual(store.reconcileDone({ ...request, before: ['fir'], after: [] }), [{ mode: 'regular', itemId: 'a', total: 5, fir: 3, held: 5 }]);
 });

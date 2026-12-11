@@ -18,15 +18,30 @@ function checkMode(mode) {
   if (!MODES.includes(mode)) throw new Error(`Invalid inventory mode: ${mode}`);
 }
 
+const ZERO = Object.freeze({ total: 0, fir: 0 });
+const validPair = value => record(value) && Object.keys(value).length === 2
+  && validCount(value.total) && validCount(value.fir) && value.fir <= value.total;
+const samePair = (a, b) => a.total === b.total && a.fir === b.fir;
+const stockAt = (slice, id) => own(slice, id) ? slice[id] : ZERO;
+const resultFor = (mode, itemId, counts) => ({ mode, itemId, ...counts, held: counts.total });
+function setStock(slice, id, counts) {
+  if (!validPair(counts)) throw new Error('Quest inventory count overflow');
+  if (counts.total) slice[id] = counts;
+  else delete slice[id];
+}
+function legacyPair(n) { return { total: n, fir: n }; }
+
 function validateInventory(value) {
-  if (!record(value) || value.version !== 1 || !record(value.byMode)
+  if (!record(value) || ![1, 2].includes(value.version) || !record(value.byMode)
       || Object.keys(value).some(key => !['version', 'byMode', 'completed'].includes(key)) || Object.keys(value.byMode).length !== MODES.length) {
     throw new Error('Invalid quest inventory schema');
   }
+  const isLegacy = value.version === 1;
+  const valid = isLegacy ? validCount : validPair;
   for (const mode of MODES) {
     if (!own(value.byMode, mode) || !record(value.byMode[mode])) throw new Error(`Invalid inventory mode: ${mode}`);
     for (const [id, count] of Object.entries(value.byMode[mode])) {
-      if (!validId(id) || !validCount(count)) throw new Error(`Invalid inventory count: ${mode}/${id}`);
+      if (!validId(id) || !valid(count)) throw new Error(`Invalid inventory count: ${mode}/${id}`);
     }
   }
   if (own(value, 'completed')) {
@@ -34,11 +49,17 @@ function validateInventory(value) {
     for (const mode of MODES) {
       if (!own(value.completed, mode) || !record(value.completed[mode])) throw new Error('Invalid completion mode');
       for (const [questId, items] of Object.entries(value.completed[mode])) {
-        if (!validId(questId) || !record(items) || Object.entries(items).some(([id, count]) => !validId(id) || !validCount(count))) throw new Error('Invalid completion entry');
+        if (!validId(questId) || !record(items) || Object.entries(items).some(([id, count]) => !validId(id) || !valid(count))) throw new Error('Invalid completion entry');
       }
     }
   }
-  return value;
+  if (!isLegacy) return value;
+  const convert = items => Object.fromEntries(Object.entries(items).map(([id, n]) => [id, legacyPair(n)]));
+  const migrated = { version: 2, byMode: Object.fromEntries(MODES.map(mode => [mode, convert(value.byMode[mode])])) };
+  if (value.completed) migrated.completed = Object.fromEntries(MODES.map(mode => [mode,
+    Object.fromEntries(Object.entries(value.completed[mode]).map(([id, items]) => [id, convert(items)])),
+  ]));
+  return migrated;
 }
 
 // ENOENT alone denotes absence. Permission, I/O and parsing errors must propagate.
@@ -180,35 +201,42 @@ function createQuestInventoryStore(userDataDir) {
     return { backupDir: complete ? backupDir : null };
   }
   function read() { return readInventory(dir); }
-  function applyDelta({ mode, itemId, delta }) {
+  function applyDelta({ mode, itemId, delta, basis = 'total' }) {
     checkMode(mode);
-    if (!validId(itemId) || !Number.isSafeInteger(delta)) throw new Error('Invalid quest inventory adjustment');
+    if (!validId(itemId) || !Number.isSafeInteger(delta) || !['total', 'fir'].includes(basis)) throw new Error('Invalid quest inventory adjustment');
     prepare();
     const value = read();
     const slice = value.byMode[mode];
-    const held = Math.max(0, (own(slice, itemId) ? slice[itemId] : 0) + delta);
-    if (!validCount(held)) throw new Error('Quest inventory count overflow');
-    if (held === 0) delete slice[itemId];
-    else slice[itemId] = held;
+    const current = stockAt(slice, itemId);
+    let next;
+    if (basis === 'fir') {
+      const fir = Math.max(0, current.fir + delta);
+      next = { total: current.total + (fir - current.fir), fir };
+    } else {
+      const total = Math.max(0, current.total + delta);
+      next = { total, fir: Math.min(current.fir, total) };
+    }
+    setStock(slice, itemId, next);
     atomicWriteInventory(dir, value);
-    return { mode, itemId, held };
+    return resultFor(mode, itemId, next);
   }
-  // 确认截图后写绝对数量。并发手动调整会使旧预览失效，整批原子落盘。
+  // 确认截图后写绝对数量。并发调整任一计数都会使旧预览失效，整批原子落盘。
   function setCounts({ mode, rows }) {
     checkMode(mode);
     if (!Array.isArray(rows) || rows.length === 0) throw new Error('Invalid inventory rows');
     prepare();
     const value = read(), slice = value.byMode[mode], seen = new Set();
     const changes = [];
-    for (const { itemId, held, expected } of rows) {
-      if (!validId(itemId) || !validCount(held) || !validCount(expected) || seen.has(itemId)) throw new Error('Invalid inventory row');
+    for (const { itemId, total, fir, held, expected } of rows) {
+      const next = total === undefined && fir === undefined ? legacyPair(held) : { total, fir };
+      const prior = typeof expected === 'number' ? legacyPair(expected) : expected;
+      if (!validId(itemId) || !validPair(next) || !validPair(prior) || seen.has(itemId)) throw new Error('Invalid inventory row');
       seen.add(itemId);
-      const current = own(slice, itemId) ? slice[itemId] : 0;
-      if (current !== expected) throw new Error('库存已变化，请重新识别');
-      if (held === current) continue;
-      if (held) slice[itemId] = held;
-      else delete slice[itemId];
-      changes.push({ mode, itemId, held });
+      const current = stockAt(slice, itemId);
+      if (!samePair(current, prior)) throw new Error('库存已变化，请重新识别');
+      if (samePair(current, next)) continue;
+      setStock(slice, itemId, next);
+      changes.push(resultFor(mode, itemId, next));
     }
     if (changes.length) atomicWriteInventory(dir, value);
     return changes;
@@ -230,39 +258,41 @@ function createQuestInventoryStore(userDataDir) {
     const changed = new Set();
     let dirty = false;
     function change(itemId, delta) {
-      const held = (own(slice, itemId) ? slice[itemId] : 0) + delta;
-      if (!validCount(held)) throw new Error('Quest inventory count overflow');
-      if (held === 0) delete slice[itemId];
-      else slice[itemId] = held;
-      if (delta) changed.add(itemId);
+      const current = stockAt(slice, itemId);
+      setStock(slice, itemId, { total: current.total + delta.total, fir: current.fir + delta.fir });
+      if (delta.total || delta.fir) changed.add(itemId);
     }
     for (const questId of removed) {
       if (!own(ledger, questId)) continue;
-      for (const [itemId, count] of Object.entries(ledger[questId])) change(itemId, count);
+      for (const [itemId, counts] of Object.entries(ledger[questId])) change(itemId, counts);
       delete ledger[questId];
       dirty = true;
     }
     const table = requirementsTable(dump, mode);
     const index = taskIndex(tasks);
     if (!dump?.modes?.[recipeMode(mode)] && added.length) throw new Error('Quest requirements unavailable');
-    const known = new Set(tasks.map(task => task.id));
-    for (const questId of added) {
-      if (!validId(questId) || !known.has(questId) || own(ledger, questId)) continue;
-      const consumed = {};
-      for (const itemId of Object.keys(table)) {
-        if (!validId(itemId) || !own(slice, itemId)) continue;
-        const required = resolvedRows(table, itemId, index)
-          .filter(({ display }) => display.questId === questId)
-          .reduce((total, { display }) => total + display.count, 0);
-        const count = Math.min(slice[itemId], required);
-        if (!count) continue;
-        change(itemId, -count);
-        consumed[itemId] = count;
+    const known = new Set((tasks || []).map(task => task.id));
+    const completing = added.filter(id => validId(id) && known.has(id) && !own(ledger, id));
+    const completingSet = new Set(completing);
+    for (const questId of completing) ledger[questId] = {};
+    if (completing.length) dirty = true;
+    for (const itemId of Object.keys(table)) {
+      if (!validId(itemId) || !own(slice, itemId)) continue;
+      const rows = resolvedRows(table, itemId, index).map(({ display }) => display)
+        .filter(row => completingSet.has(row.questId));
+      // 同一批完成的任务先扣 FIR，再用非 FIR 满足普通需求，必要时才使用剩余 FIR。
+      for (const row of rows.sort((a, b) => Number(b.fir) - Number(a.fir))) {
+        const stock = stockAt(slice, itemId);
+        const total = Math.min(row.count, row.fir ? stock.fir : stock.total);
+        const fir = row.fir ? total : Math.max(0, total - (stock.total - stock.fir));
+        if (!total) continue;
+        change(itemId, { total: -total, fir: -fir });
+        const consumed = ledger[row.questId];
+        const prior = stockAt(consumed, itemId);
+        consumed[itemId] = { total: prior.total + total, fir: prior.fir + fir };
       }
-      ledger[questId] = consumed;
-      dirty = true;
     }
-    return { dirty, changes: [...changed].map(itemId => ({ mode, itemId, held: own(slice, itemId) ? slice[itemId] : 0 })) };
+    return { dirty, changes: [...changed].map(itemId => resultFor(mode, itemId, stockAt(slice, itemId))) };
   }
   function reconcileDoneBatch(requests) {
     if (!requests.length) return [];
@@ -381,9 +411,12 @@ function summarizeResolved(resolved, itemId, done, slice) {
   // Retain unresolved rows. For an ambiguous row, only all candidate IDs completed is sufficient.
   const rows = resolved.filter(({ candidates }) => !candidates.length || !candidates.every((id) => done.has(id)))
     .map(({ display }) => display).sort((a, b) => b.count - a.count);
-  const totalRequired = rows.reduce((total, row) => total + row.count, 0);
-  const held = own(slice, itemId) ? slice[itemId] : 0;
-  return { rows, totalRequired, held, remaining: Math.max(0, totalRequired - held) };
+  const { total, fir } = stockAt(slice, itemId);
+  const totalRequired = rows.reduce((sum, row) => sum + row.count, 0);
+  const firRequired = rows.reduce((sum, row) => sum + (row.fir ? row.count : 0), 0);
+  const firRemaining = Math.max(0, firRequired - fir);
+  const remaining = Math.max(firRemaining, totalRequired - total);
+  return { rows, totalRequired, firRequired, total, fir, held: total, remaining, firRemaining };
 }
 
 function taskNeedSummaryFor({ dump, tasks, mode, itemId, doneIds, inventory }) {
@@ -394,13 +427,14 @@ function taskNeedSummaryFor({ dump, tasks, mode, itemId, doneIds, inventory }) {
 
 function remainingTaskNeedsFor(options) {
   const summary = taskNeedSummaryFor(options);
-  let available = summary.held;
-  // The inventory has no FIR attribute. Consume non-FIR requirements first so outstanding FIR is visible.
-  const ordered = [...summary.rows].sort((a, b) => Number(a.fir) - Number(b.fir));
+  let total = summary.total, fir = summary.fir;
+  const ordered = [...summary.rows].sort((a, b) => Number(b.fir) - Number(a.fir));
   const remaining = [];
   for (const row of ordered) {
-    const used = Math.min(available, row.count);
-    available -= used;
+    const used = Math.min(row.fir ? fir : total, row.count);
+    if (row.fir) fir -= used;
+    total -= used;
+    fir = Math.min(fir, total);
     if (row.count > used) remaining.push({ ...row, count: row.count - used });
   }
   return remaining.sort((a, b) => b.count - a.count);
@@ -422,9 +456,9 @@ function questInventoryFor({ dump, tasks, mode, questId, doneIds, inventory, ite
       .reduce((count, { display }) => Math.max(count, display.count), 0);
     const questCount = assigned || possible;
     if (questCount === 0) continue;
-    const { totalRequired, held, remaining } = summarizeResolved(resolved, itemId, done, slice);
+    const { rows, ...summary } = summarizeResolved(resolved, itemId, done, slice);
     const name = (typeof itemNameById === 'function' && itemNameById(itemId)) || itemId;
-    items.push({ itemId, name, questCount, totalRequired, held, remaining });
+    items.push({ itemId, name, questCount, ...summary });
   }
   return { mode, questId, items };
 }

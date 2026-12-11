@@ -598,7 +598,7 @@ export function svgFloors(baseLayer, layers, groups) {
   for (const l of layers || []) {
     const key = (l && (l.svgLayer || l.name)) || '';
     if (!key || seen.has(key)) continue;
-    if (!groupNames.has(key)) continue;   // SVG 里没这层：不占下拉位（单层 SVG 只剩 base）
+    if (!groupNames.has(key) || (groups || []).some(g => g.name === key && (g.keepWith || g.hidden))) continue;   // SVG 里没这层：不占下拉位（单层 SVG 只剩 base）
     seen.add(key);
     out.push({ key, name: l.name || key, title: l.name || key, extents: l.extents || [] });
   }
@@ -608,6 +608,11 @@ export function svgFloors(baseLayer, layers, groups) {
     out.push({ key: g.name, name: g.name, title: g.name, extents: [] });
   }
   return orderFloors(out);
+}
+
+/** 上层只绘制局部建筑时，以淡化地面保留地理上下文。 */
+export function upperFloorContext(mapKey, floor) {
+  return ['customs', 'shoreline'].includes(mapKey) && ['Second_Floor', 'Third_Floor'].includes(floor) ? 0.28 : 0;
 }
 
 /**
@@ -670,7 +675,9 @@ export function roomLabelMarkers(rooms) {
     if (!pos || ![pos.x, pos.y, pos.z].every(Number.isFinite) ||
         typeof room.name !== 'string' || !room.name.trim() ||
         typeof room.wikiFloorLayer !== 'string' || !room.wikiFloorLayer) continue;
-    result.push({ x: pos.x, z: pos.z, y: pos.y, label: room.name, wikiFloorLayer: room.wikiFloorLayer });
+    result.push({ x: pos.x, z: pos.z, y: pos.y, label: room.name, wikiFloorLayer: room.wikiFloorLayer,
+      ...(Number.isFinite(room.labelAngle) ? { labelAngle: room.labelAngle } : {}),
+      ...(Number.isFinite(room.labelWidth) && room.labelWidth > 0 ? { labelWidth: room.labelWidth } : {}) });
   }
   return result;
 }
@@ -687,7 +694,14 @@ export function roomLabelAtZoom(scale, mapFitScale) {
 
 export function roomLabelFontSize(scale, mapFitScale, mini = false) {
   const zoom = mapFitScale > 0 ? scale / mapFitScale : ROOM_LABEL_MIN_ZOOM;
-  return Math.max(mini ? 9 : 11, Math.min(mini ? 14 : 19, 10 + 1.5 * (zoom - ROOM_LABEL_MIN_ZOOM)));
+  return Math.max(mini ? 6 : 7, Math.min(mini ? 10 : 13, 7 + 0.85 * (zoom - ROOM_LABEL_MIN_ZOOM)));
+}
+
+/** 房号采用独立细描边，按可用空间限制字宽，并随地图转动保持正向。 */
+export function roomLabelLayout(fontSize, label, angle = 0, widthPx = Infinity, rotation = 0) {
+  const size = Math.min(fontSize, widthPx / Math.max(1, [...String(label)].reduce((n, char) => n + (/[^\x00-\x7f]/.test(char) ? 1 : .65), 0)));
+  const degrees = ((angle + rotation + 90) % 180 + 180) % 180 - 90;
+  return { size, angle: degrees, strokeWidth: Math.min(1.2, size * 0.12) };
 }
 
 /** 平面范围判定：ext.bounds 是一串 [[x1,z1],[x2,z2]] 矩形对角点 */
@@ -1313,15 +1327,17 @@ export class MapView {
     if (this.tiles) return this.#applyRasterFloor();
     if (!this.baseSvg) return;
     const target = this.#resolveFloorLayer();
-    // 只切换"顶层图层组"（g[data-layer]），嵌套子组随父级显隐（复刻原站 Vme 语义）
-    let groups = Array.from(this.baseSvg.querySelectorAll('g[data-layer]'));
-    if (groups.length === 0) {
-      groups = Array.from(this.baseSvg.children).filter((c) => c.tagName === 'g');
-    }
+    // 海关同时使用顶层 id 与 data-layer；统一切换顶层分组。
+    const groups = Array.from(this.baseSvg.children).filter(c => c.localName === 'g');
+    const context = upperFloorContext(this.detail?.key, target);
     let found = 0;
     for (const g of groups) {
       const layer = g.getAttribute('data-layer') || g.getAttribute('id');
       if (!layer) continue;
+      if (g.hasAttribute('data-floor-context')) {
+        g.style.removeProperty('opacity');
+        g.removeAttribute('data-floor-context');
+      }
       // data-keep-with-group：叠加层跟着它标注的那一层一起显示。
       // 储备站地堡的隧道线（Reserve_Bunker_Paths）、一层夹层（First_Floor）、
       // 海关仓库内部都是这种 —— 只认 data-layer===当前层的话它们永远不显示，
@@ -1330,6 +1346,10 @@ export class MapView {
       if (layer === target || (keepWith && keepWith === target)) {
         showGroup(g);
         if (layer === target) found++;
+      } else if (context && layer === this.baseLayer) {
+        showGroup(g);
+        g.style.setProperty('opacity', String(context));
+        g.setAttribute('data-floor-context', 'true');
       } else {
         g.setAttribute('display', 'none');
       }
@@ -2644,19 +2664,28 @@ export class MapView {
         // 地名（户外 / 室内）：白色内色 + 深色外框（paint-order: stroke = 先描边再填充，
         // 描边不会侵蚀字形，笔画交界处平滑），大小随缩放与"地名文字大小"设置
         const text = document.createElementNS(ns(), 'text');
-        const fsLabel = (m.roomLabel
+        let fsLabel = (m.roomLabel
           ? roomLabelFontSize(this.view.scale, this.refScale, this.mini)
           : mapLabelFontSize(sf, this.labelScale, this.mini, { min: this.markerMinSize, max: this.markerMaxSize })) * gScale;
+        let roomLayout;
+        if (m.roomLabel) {
+          const widthPx = m.labelWidth ? metersToScreen(this.proj, m.x, m.z, m.labelWidth) * this.view.scale : Infinity;
+          roomLayout = roomLabelLayout(fsLabel, m.label, m.labelAngle, widthPx, this.view.rot * 180 / Math.PI);
+          fsLabel = roomLayout.size;
+          text.setAttribute('transform', `rotate(${roomLayout.angle})`);
+          text.setAttribute('dominant-baseline', 'central');
+          el.setAttribute('pointer-events', 'none');
+        }
         const style = mapLabelStyle(fsLabel);
         text.setAttribute('x', '0');
-        text.setAttribute('y', '-2');
+        text.setAttribute('y', m.roomLabel ? '0' : '-2');
         text.setAttribute('text-anchor', 'middle');
         text.setAttribute('font-size', String(fsLabel));
-        text.setAttribute('font-weight', '600');
+        text.setAttribute('font-weight', m.roomLabel ? '500' : '600');
         text.setAttribute('font-family', '"Microsoft YaHei", "Segoe UI", sans-serif');
         text.setAttribute('fill', style.fill);
         text.setAttribute('stroke', style.stroke);
-        text.setAttribute('stroke-width', String(style.strokeWidth));
+        text.setAttribute('stroke-width', String(roomLayout?.strokeWidth ?? style.strokeWidth));
         text.setAttribute('stroke-linejoin', 'round');
         text.setAttribute('stroke-linecap', 'round');
         text.setAttribute('paint-order', 'stroke');
@@ -3598,6 +3627,7 @@ export class MapView {
     for (const room of roomLabelMarkers(detail.roomLabels)) {
       push('roomLabel', room.x, room.z, room.y, room.label, {
         size: 'label', roomLabel: true, wikiFloorLayer: room.wikiFloorLayer,
+        labelAngle: room.labelAngle, labelWidth: room.labelWidth,
       });
     }
     this.markerCounts = counts;

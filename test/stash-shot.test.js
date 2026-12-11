@@ -124,17 +124,17 @@ const compact = rows => JSON.parse(JSON.stringify(rows.map(({ itemId, count, exp
 test('实际 IPC 处理函数和临时库存：预览只读、核对绝对持有量、通知、不会重复提交或跨模式写入', async t => {
   const f = fixture(t);
   const preview = await f.preview();
-  assert.deepEqual(compact(preview.rows), [['a', 2, 1, 1], ['b', 3, 0, 0]]);
-  assert.deepEqual(f.store.read().byMode.pve, { a: 1 });
-  assert.throws(() => f.confirm([{ itemId: 'c', held: 1 }]), /未知仓库物品/);
+  assert.deepEqual(compact(preview.rows), [['a', 2, { total: 1, fir: 0 }, 1], ['b', 3, { total: 0, fir: 0 }, 0]]);
+  assert.deepEqual(f.store.read().byMode.pve, { a: { total: 1, fir: 0 } });
+  assert.throws(() => f.confirm([{ itemId: 'c', total: 1, fir: 0 }]), /未知仓库物品/);
   f.context.mode = 'regular';
-  assert.throws(() => f.confirm([{ itemId: 'a', held: 2 }]), /mode has changed/);
+  assert.throws(() => f.confirm([{ itemId: 'a', total: 2, fir: 0 }]), /mode has changed/);
   f.context.mode = 'pve';
-  f.confirm([{ itemId: 'a', held: 4 }, { itemId: 'b', held: 3 }]);
-  assert.deepEqual(f.store.read().byMode.pve, { a: 4, b: 3 });
-  assert.deepEqual(f.store.read().byMode.regular, { b: 10 });
-  assert.deepEqual(f.changed, [{ mode: 'pve', itemId: 'a', held: 4 }, { mode: 'pve', itemId: 'b', held: 3 }]);
-  assert.throws(() => f.confirm([{ itemId: 'a', held: 4 }]), /预览已失效/);
+  f.confirm([{ itemId: 'a', total: 4, fir: 1 }, { itemId: 'b', total: 3, fir: 0 }]);
+  assert.deepEqual(f.store.read().byMode.pve, { a: { total: 4, fir: 1 }, b: { total: 3, fir: 0 } });
+  assert.deepEqual(f.store.read().byMode.regular, { b: { total: 10, fir: 0 } });
+  assert.deepEqual(f.changed, [{ mode: 'pve', itemId: 'a', total: 4, fir: 1, held: 4 }, { mode: 'pve', itemId: 'b', total: 3, fir: 0, held: 3 }]);
+  assert.throws(() => f.confirm([{ itemId: 'a', total: 4, fir: 1 }]), /预览已失效/);
 });
 
 test('预览后并发修改，整批拒绝，取消选图、OCR 错误及未知 sender 可恢复', async t => {
@@ -149,11 +149,11 @@ test('预览后并发修改，整批拒绝，取消选图、OCR 错误及未知 
   await assert.rejects(f.context.previewStashShot({ sender: {}, senderFrame: {} }, { mode: 'pve' }), /Invalid inventory sender/);
   await f.preview();
   f.store.applyDelta({ mode: 'pve', itemId: 'b', delta: 1 });
-  assert.throws(() => f.confirm([{ itemId: 'a', held: 4 }, { itemId: 'b', held: 3 }]), /库存已变化/);
-  assert.deepEqual(f.store.read().byMode.pve, { a: 1, b: 1 });
+  assert.throws(() => f.confirm([{ itemId: 'a', total: 4, fir: 1 }, { itemId: 'b', total: 3, fir: 0 }]), /库存已变化/);
+  assert.deepEqual(f.store.read().byMode.pve, { a: { total: 1, fir: 0 }, b: { total: 1, fir: 0 } });
   assert.equal(f.changed.length, 0);
   await f.preview();
-  assert.throws(() => f.confirm([{ itemId: 'a', held: 1 }, { itemId: 'a', held: 2 }]), /Invalid inventory row/);
+  assert.throws(() => f.confirm([{ itemId: 'a', total: 1, fir: 0 }, { itemId: 'a', total: 2, fir: 0 }]), /Invalid inventory row/);
 });
 
 test('会话选择文件、ROI 和无法对齐的多截图保守合并，拒绝重复 ID 和会话外文件', async t => {
@@ -165,14 +165,14 @@ test('会话选择文件、ROI 和无法对齐的多截图保守合并，拒绝�
   await assert.rejects(f.preview({ screenshotIds: ['unknown.png'] }), /没有选中的文件/);
   await assert.rejects(f.preview({ roiMode: 'invalid', screenshotIds: ['first.png'] }), /无效仓库识别区域/);
   const result = await f.preview({ roiMode: 'container', screenshotIds: ['first.png', 'second.png'] });
-  assert.deepEqual(compact(result.rows), [['a', 2, 1, 1], ['b', 4, 0, 0]]);
+  assert.deepEqual(compact(result.rows), [['a', 2, { total: 1, fir: 0 }, 1], ['b', 4, { total: 0, fir: 0 }, 0]]);
   assert.equal(result.images, 2);
   assert.deepEqual(new Set(f.calls.map(call => call.file)), new Set(['fixture.png', 'other.png']));
   f.calls.length = 0;
   const rejectedRegion = await f.preview({ roiMode: 'stash', screenshotIds: ['first.png'] });
   assert.equal(rejectedRegion.rows.length, 0);
   assert.equal(f.calls.length, 0);
-  assert.equal(f.store.read().byMode.pve.a, 1);
+  assert.deepEqual(f.store.read().byMode.pve.a, { total: 1, fir: 0 });
 });
 
 test('并行预览互斥，并发切换模式拒绝旧预览', async t => {
@@ -189,7 +189,7 @@ test('并行预览互斥，并发切换模式拒绝旧预览', async t => {
   release();
   await assert.rejects(pending, /游戏模式已切换/);
   f.context.mode = 'pve';
-  assert.throws(() => f.confirm([{ itemId: 'a', held: 1 }]), /预览已失效/);
+  assert.throws(() => f.confirm([{ itemId: 'a', total: 1, fir: 0 }]), /预览已失效/);
 });
 
 test('主窗口 UI 生命周期、采集和确认的 preload 入口已接通', () => {
@@ -272,9 +272,9 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
     questInventoryStashPreview: async req => {
       requests.push(req);
       return { mode: 'pve', rows: [
-        { itemId: 'a', name: '分析仪', count: 2, expected: 1, iconUrl: 'app://data/item-icons/a-icon.webp' },
-        { itemId: 'b', name: '电源线', count: 1, expected: 3 },
-        { itemId: 'c', name: '货币', count: 10, expected: 0, quantityUncertain: true },
+        { itemId: 'a', name: '分析仪', count: 2, foundInRaidCount: 1, expected: { total: 1, fir: 0 }, iconUrl: 'app://data/item-icons/a-icon.webp' },
+        { itemId: 'b', name: '电源线', count: 1, expected: { total: 3, fir: 0 } },
+        { itemId: 'c', name: '货币', count: 10, expected: { total: 0, fir: 0 }, quantityUncertain: true },
       ], unresolved: [] };
     },
     questInventoryStashConfirm: async req => { confirmed.push(req); return req.rows; },
@@ -298,7 +298,7 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   const value = cards[0].querySelectorAll('input')[1]; value.value = '4'; value.dispatch('input');
   assert.equal(cards[0].querySelector('.stash-shot-delta').textContent, '+3');
   await confirm.dispatch('click');
-  assert.deepEqual(confirmed[0], { mode: 'pve', rows: [{ itemId: 'a', held: 4 }] });
+  assert.deepEqual(confirmed[0], { mode: 'pve', rows: [{ itemId: 'a', total: 4, fir: 1 }] });
   await pick.dispatch('click');
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(requests[1], { mode: 'pve', roiMode: 'container' });
@@ -447,10 +447,10 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
     stashShotState: async () => ({ active: true, files: [] }),
     onStashShotFile: () => () => {},
     questInventoryStashPreview: async () => ({ mode: 'pve', rows: [
-      { itemId: 'a', name: 'A', count: 5, foundInRaidCount: 2, requiresFirOnly: true, previousHeld: 3 },
-      { itemId: 'b', name: 'B', count: 4, foundInRaidCount: 1, previousHeld: 2 },
+      { itemId: 'a', name: 'A', count: 5, foundInRaidCount: 2, requiresFirOnly: true, expected: { total: 3, fir: 3 } },
+      { itemId: 'b', name: 'B', count: 4, foundInRaidCount: 1, expected: { total: 2, fir: 0 } },
       { itemId: 'c', name: 'C', count: 7, foundInRaidCount: 4, quantityUncertain: true },
-      { itemId: 'd', name: 'D', count: 2, foundInRaidCount: 0, requiresFirOnly: true, previousHeld: 0 },
+      { itemId: 'd', name: 'D', count: 2, foundInRaidCount: 0, requiresFirOnly: true, expected: { total: 0, fir: 0 } },
     ] }),
     questInventoryStashConfirm: async req => { submitted.push(req); },
   };
@@ -459,18 +459,22 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
   await pick.dispatch('click');
   const select = panel.querySelector('.stash-shot-count-mode');
   const values = () => rows.querySelectorAll('.stash-shot-card').map(card => {
-    const [checked, input] = card.querySelectorAll('input');
-    return [Number(input.value), checked.checked];
+    const [checked, input, fir] = card.querySelectorAll('input');
+    return [Number(input.value), Number(fir.value), checked.checked];
   });
   assert.equal(select.value, 'smart');
-  assert.deepEqual(values(), [[2, false], [4, true], [7, false], [0, false]]);
+  assert.deepEqual(values(), [[5, 2, false], [4, 1, true], [7, 4, false], [2, 0, false]]);
   select.value = 'fir'; select.dispatch('change');
-  assert.deepEqual(values(), [[2, false], [1, false], [4, false], [0, false]]);
+  assert.deepEqual(values(), [[5, 2, false], [4, 1, true], [7, 4, false], [2, 0, false]]);
+  assert.equal(confirm.disabled, false);
+  const [, total, fir] = rows.querySelectorAll('.stash-shot-card')[1].querySelectorAll('input');
+  fir.value = '5'; fir.dispatch('input');
   assert.equal(confirm.disabled, true);
+  total.value = '6'; total.dispatch('input');
   select.value = 'all'; select.dispatch('change');
-  assert.deepEqual(values(), [[5, true], [4, true], [7, false], [2, true]]);
+  assert.deepEqual(values(), [[5, 2, false], [6, 5, true], [7, 4, false], [2, 0, true]]);
   await confirm.dispatch('click');
-  assert.deepEqual(submitted[0].rows, [{ itemId: 'a', held: 5 }, { itemId: 'b', held: 4 }, { itemId: 'd', held: 2 }]);
+  assert.deepEqual(submitted[0].rows, [{ itemId: 'b', total: 6, fir: 5 }, { itemId: 'd', total: 2, fir: 0 }]);
 });
 
 test('对齐相邻截图的完整威士忌格只清理同一物品和位置的残缺框', () => {

@@ -117,8 +117,8 @@ function ipcFixture() {
   ];
   const rows = [{ questId: 'q1', name: '任务一', count: 2, foundInRaid: true }, { questId: 'q2', name: '任务二', count: 1 }];
   const inventory = contract.emptyQuestInventory();
-  inventory.byMode.pvps.a = 1;
-  inventory.byMode.regular.a = 9;
+  inventory.byMode.pvps.a = { total: 1, fir: 1 };
+  inventory.byMode.regular.a = { total: 9, fir: 9 };
   const ctx = vm.createContext({ URL, Set, ...contract, INVENTORY_MODES: contract.MODES, isMode, questSlice, hideoutSlice, recipeMode,
     questInventoryFor, taskNeedSummaryFor, taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds,
     hideoutName: id => id, hideoutNeedIndex: null, hideoutLevelStore: { read: () => ({ byMode: {} }) }, appLog() {}, noteEconUsed() {}, ensureNeedsIndex() {},
@@ -127,7 +127,13 @@ function ipcFixture() {
     mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null,
     ocrPriceWin: { isDestroyed: () => false, isVisible: () => true }, ocrPricePayload: { mode: 'pvps', itemId: 'a', name: '物资' },
     showOcrPriceWin: payload => refreshes.push(payload), doneTaskNames: () => new Set(),
-    questInventoryStore: { read: () => inventory, adjust({ mode, itemId, delta }) { const held = Math.max(0, inventory.byMode[mode][itemId] + delta); inventory.byMode[mode][itemId] = held; return { mode, itemId, held }; } } });
+    questInventoryStore: { read: () => inventory, adjust({ mode, itemId, delta, basis }) {
+      const before = inventory.byMode[mode][itemId];
+      const total = Math.max(0, before.total + delta);
+      const fir = basis === 'fir' ? Math.max(0, before.fir + delta) : Math.min(total, before.fir);
+      inventory.byMode[mode][itemId] = { total, fir };
+      return { mode, itemId, held: total, total, fir };
+    } } });
   vm.runInContext(segment('function effectiveHideoutLevels(mode)', '// 已完成任务的名字（折叠后）'), ctx);
   return { ctx, event, events, refreshes, inventory };
 }
@@ -142,19 +148,19 @@ test('本机 IPC 和 F3 同用真实 PVPS 模式及当前有效完成 ID，集�
   assert.equal(before.inventory.remaining, 1);
   assert.equal(before.rows.length, 1);
   assert.equal(before.rows[0].fir, true);
-  assert.equal(ctx.adjustQuestInventory(event, { mode: 'pvps', itemId: 'a', delta: 1 }).held, 2);
-  assert.equal(inventory.byMode.regular.a, 9);
+  assert.equal(ctx.adjustQuestInventory(event, { mode: 'pvps', itemId: 'a', delta: 1, basis: 'fir' }).held, 2);
+  assert.deepEqual(inventory.byMode.regular.a, { total: 9, fir: 9 });
   assert.equal(events[0][0], contract.IPC_QUEST_INVENTORY_CHANGED);
   assert.equal(refreshes.length, 1);
   assert.equal(refreshes[0].needs.inventory.remaining, 0);
   assert.equal(refreshes[0].needs.rows[0].fir, true);
-  assert.match(main, /已集齐（可不捡）/);
+  assert.match(main, /已集齐/);
   assert.match(main, /\.need\.inventory\.complete/);
 });
 
 test('拒绝非地图页面、过期模式、未知物品和无效 delta；写失败无事件及浮窗刷新', () => {
   const { ctx, event, events, refreshes } = ipcFixture();
-  const request = { mode: 'pvps', itemId: 'a', delta: 1 };
+  const request = { mode: 'pvps', itemId: 'a', delta: 1, basis: 'fir' };
   assert.throws(() => ctx.adjustQuestInventory({ ...event, senderFrame: { url: event.senderFrame.url } }, request), /sender/);
   assert.throws(() => ctx.adjustQuestInventory(event, { ...request, mode: 'regular' }), /mode/);
   assert.throws(() => ctx.adjustQuestInventory(event, { ...request, itemId: '__proto__' }), /ID/);
@@ -172,7 +178,7 @@ test('F3 浮窗脚本注入真实识别负载，任务已齐样式与藏身处�
   vm.runInContext(segment('function ocrPriceHtml()', '// 触发 OCR 查价（F3）'), htmlCtx);
   const page = htmlCtx.ocrPriceHtml();
   const script = /<script>([\s\S]+?)<\/script>/.exec(page)[1];
-  const elements = new Map(['t', 'lib', 'rows', 'inventory-controls', 'inventory-held'].map(id => [id, { style: {}, addEventListener() {}, querySelectorAll() { return []; } }]));
+  const elements = new Map(['t', 'lib', 'rows', 'inventory-controls', 'inventory-held', 'inventory-fir'].map(id => [id, { style: {}, addEventListener() {}, querySelectorAll() { return []; } }]));
   let render;
   const renderer = vm.createContext({
     document: { getElementById: id => elements.get(id), querySelector: () => null },
@@ -182,14 +188,58 @@ test('F3 浮窗脚本注入真实识别负载，任务已齐样式与藏身处�
   const payload = { name: '物资', itemId: 'a', mode: 'pvps', match: {}, needs: ctx.needsOfItem('a', 'pvps') };
   payload.needs.rows.push({ kind: 'hideout', text: '医疗站 Lv2 ×3', fir: false });
   render(payload);
-  assert.match(elements.get('rows').innerHTML, /任务仓库已有 1 \/ 2 · 还缺 1/);
+  assert.match(elements.get('rows').innerHTML, /需求进度 1 \/ 2（√ 1 \/ 2） · 还缺 1/);
   assert.match(elements.get('rows').innerHTML, /医疗站 Lv2 ×3/);
   assert.match(elements.get('rows').innerHTML, /需战局内带出/);
-  ctx.adjustQuestInventory(event, { mode: 'pvps', itemId: 'a', delta: 1 });
+  ctx.adjustQuestInventory(event, { mode: 'pvps', itemId: 'a', delta: 1, basis: 'fir' });
   payload.needs = ctx.needsOfItem('a', 'pvps');
   payload.needs.rows.push({ kind: 'hideout', text: '医疗站 Lv2 ×3', fir: false });
   render(payload);
-  assert.match(elements.get('rows').innerHTML, /class="need inventory complete">任务仓库已有 2 \/ 2 · 已集齐（可不捡）/);
+  assert.match(elements.get('rows').innerHTML, /class="need inventory complete">需求进度 2 \/ 2（√ 2 \/ 2） · 已集齐/);
   assert.match(elements.get('rows').innerHTML, /医疗站 Lv2 ×3/);
   assert.match(elements.get('rows').innerHTML, /需战局内带出/);
+});
+
+
+test('F3 混合任务及藏身处需求优先分配 FIR，普通库存不能满足 FIR 缺口', () => {
+  const { ctx, inventory } = ipcFixture();
+  ctx.hideoutNeedIndex = new Map([['a', [{module: 'workbench', level: 1, count: 3, fir: false}, {module: 'medstation', level: 1, count: 1, fir: true}]]]);
+  inventory.byMode.pvps.a = { total: 7, fir: 1 };
+  const summary = ctx.needsOfItem('a', 'pvps').inventory;
+  assert.equal(summary.total, 7);
+  assert.equal(summary.fir, 1);
+  assert.equal(summary.totalRequired, 6);
+  assert.equal(summary.firRequired, 3);
+  assert.equal(summary.remaining, 2);
+  assert.equal(summary.firRemaining, 2);
+  ctx.settings.quests.byMode.pvps.done.push('q1');
+  assert.equal(ctx.needsOfItem('a', 'pvps').inventory.remaining, 0);
+});
+
+
+test('F3 调整总数和带√与一键集齐原子落盘，模式或物品变化拒绝旧请求', t => {
+  const { ctx } = ipcFixture();
+  const dir = withTemp(t);
+  const store = createQuestInventoryStore(dir);
+  ctx.questInventoryStore = store;
+  ctx.hideoutNeedIndex = new Map([['a', [{ module: 'medstation', level: 1, count: 3, fir: false }]]]);
+  const frame = { url: 'app://renderer/ocr-price.html' };
+  const sender = { mainFrame: frame };
+  const event = { sender, senderFrame: frame };
+  ctx.ocrPriceWin = { webContents: sender, isDestroyed: () => false, isVisible: () => true };
+  const request = { mode: 'pvps', itemId: 'a' };
+  const adjust = (action, basis) => ctx.adjustOcrInventory(event, { ...request, action, basis });
+  adjust('add', 'total');
+  adjust('add', 'total');
+  adjust('add', 'fir');
+  assert.deepEqual(store.read().byMode.pvps.a, { total: 3, fir: 1 });
+  adjust('remove', 'total');
+  assert.deepEqual(store.read().byMode.pvps.a, { total: 2, fir: 1 });
+  adjust('fill');
+  assert.deepEqual(store.read().byMode.pvps.a, { total: 5, fir: 2 });
+  assert.equal(ctx.needsOfItem('a', 'pvps').inventory.remaining, 0);
+  assert.throws(() => adjust('add', 'invalid'), /basis/);
+  ctx.state.gameMode = 'regular';
+  assert.throws(() => adjust('remove', 'fir'), /changed/);
+  assert.deepEqual(store.read().byMode.pvps.a, { total: 5, fir: 2 });
 });

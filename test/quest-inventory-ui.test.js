@@ -49,13 +49,13 @@ function deferred() {
   const promise = new Promise((a, b) => { resolve = a; reject = b; });
   return { promise, resolve, reject };
 }
-const item = (held) => ({ itemId: 'collector-item', name: '<synthetic item>', questCount: 2, totalRequired: 3, held, remaining: Math.max(0, 3 - held) });
+const item = (held) => ({ itemId: 'collector-item', name: '<synthetic item>', questCount: 2, totalRequired: 3, firRequired: 0, firRemaining: 0, total: held, fir: 0, held, remaining: Math.max(0, 3 - held) });
 const response = (mode, questId, held) => ({ mode, questId, items: questId === 'empty' ? [] : [item(held)] });
-const changed = (mode, held) => ({ mode, itemId: 'collector-item', held });
+const changed = (mode, held) => ({ mode, itemId: 'collector-item', total: held, fir: 0, held });
 function parts(panel) {
   const get = (cls) => panel.querySelectorAll('.' + cls)[0];
-  const [minus, plus] = panel.querySelectorAll('.qi-adjust');
-  return { minus, plus, name: get('qi-name'), status: get('qi-status'), stock: get('qi-stock'), counts: get('qi-counts'), retry: get('qi-retry') };
+  const [minus, plus, firMinus, firPlus] = panel.querySelectorAll('.qi-adjust');
+  return { minus, plus, firMinus, firPlus, name: get('qi-name'), status: get('qi-status'), stock: get('qi-stock'), counts: get('qi-counts'), retry: get('qi-retry') };
 }
 async function fixture(overrides = {}) {
   const { createQuestInventory } = await import('../renderer/common/quest-inventory.js');
@@ -83,13 +83,13 @@ test('same-mode details/card update from dedicated IPC; empty tasks hide; names 
   assert.equal(empty.hidden, true);
   assert.equal(parts(a).name.textContent, '<synthetic item>');
   assert.match(parts(a).counts.textContent, /本任务需 2 · 总需 3/);
-  assert.match(parts(a).stock.textContent, /持有 0 · 还缺 3/);
+  assert.match(parts(a).stock.textContent, /持有 0 · 带√ 0 · 还缺 3\（√ 0\）/);
   assert.equal(parts(a).minus.disabled, true);
   const plus = parts(a).plus;
   plus.click();
   await tick();
-  assert.deepEqual(f.calls, [{ mode: 'pve', itemId: 'collector-item', delta: 1 }]);
-  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /持有 1 · 还缺 2/);
+  assert.deepEqual(f.calls, [{ mode: 'pve', itemId: 'collector-item', delta: 1, basis: 'total' }]);
+  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /持有 1 · 带√ 0 · 还缺 2\（√ 0\）/);
   assert.equal(parts(a).plus, plus);
   f.stock.pve = 4;
   f.emit(changed('regular', 9));
@@ -97,7 +97,7 @@ test('same-mode details/card update from dedicated IPC; empty tasks hide; names 
   assert.match(parts(a).stock.textContent, /持有 1/);
   f.emit(changed('pve', 4));
   await tick();
-  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /持有 4 · 还缺 0 · 已集齐/);
+  for (const panel of [a, b]) assert.match(parts(panel).stock.textContent, /持有 4 · 带√ 0 · 还缺 0\（√ 0\） · 已集齐/);
   f.inventory.dispose();
   assert.equal(f.hasListener(), false);
 });
@@ -124,7 +124,7 @@ test('rapid clicks serialize per item and refresh final authoritative amount', a
     await tick();
   }
   assert.equal(pending.length, 3);
-  assert.match(parts(panel).stock.textContent, /持有 1 · 还缺 2/);
+  assert.match(parts(panel).stock.textContent, /持有 1 · 带√ 0 · 还缺 2\（√ 0\）/);
 });
 
 test('out-of-order reads cannot overwrite a later read or another mode/detail', async () => {
@@ -215,8 +215,8 @@ test('preload uses exact shared contract channels and removes changed listener',
   } };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'preload.js'), 'utf8'), { require: (name) => { assert.equal(name, 'electron'); return electron; } });
   await api.questInventoryQuest({ mode: 'pve', questId: 'collector', extra: 1 });
-  await api.questInventoryAdjust({ mode: 'pve', itemId: 'collector-item', delta: -1, extra: 1 });
-  assert.deepEqual(invoked, [[contract.IPC_QUEST_INVENTORY_QUEST, { mode: 'pve', questId: 'collector' }], [contract.IPC_QUEST_INVENTORY_ADJUST, { mode: 'pve', itemId: 'collector-item', delta: -1 }]]);
+  await api.questInventoryAdjust({ mode: 'pve', itemId: 'collector-item', delta: -1, basis: 'fir', extra: 1 });
+  assert.deepEqual(invoked, [[contract.IPC_QUEST_INVENTORY_QUEST, { mode: 'pve', questId: 'collector' }], [contract.IPC_QUEST_INVENTORY_ADJUST, { mode: 'pve', itemId: 'collector-item', delta: -1, basis: 'fir' }]]);
   const message = changed('pve', 0);
   const stop = api.onQuestInventoryChanged((m) => assert.equal(m, message));
   subscriptions.get(contract.IPC_QUEST_INVENTORY_CHANGED)({ sender: 'synthetic' }, message);
@@ -338,11 +338,11 @@ test('synthetic DOM click crosses actual sandbox preload and uses only inventory
   parts(panel).minus.click();
   await tick();
   assert.deepEqual(calls.filter((c) => c.channel === contract.IPC_QUEST_INVENTORY_ADJUST).map((c) => c.payload), [
-    { mode: 'pve', itemId: 'collector-item', delta: 1 },
-    { mode: 'pve', itemId: 'collector-item', delta: -1 },
+    { mode: 'pve', itemId: 'collector-item', delta: 1, basis: 'total' },
+    { mode: 'pve', itemId: 'collector-item', delta: -1, basis: 'total' },
   ]);
   assert.ok(calls.every(({ channel }) => [contract.IPC_QUEST_INVENTORY_QUEST, contract.IPC_QUEST_INVENTORY_ADJUST].includes(channel)));
-  assert.match(parts(panel).stock.textContent, /持有 0 · 还缺 3/);
+  assert.match(parts(panel).stock.textContent, /持有 0 · 带√ 0 · 还缺 3\（√ 0\）/);
   inventory.dispose();
   assert.equal(subscriptions.size, 0);
 });
@@ -396,16 +396,16 @@ test('actual preload and registered main handlers persist only the sidecar and r
   const panel = ui.create('collector');
   doc.body.append(panel);
   await tick();
-  assert.match(parts(panel).stock.textContent, /持有 0 · 还缺 1/);
+  assert.match(parts(panel).stock.textContent, /持有 0 · 带√ 0 · 还缺 1\（√ 1\）/);
   assert.equal(context.needsOfItem('collector-item', 'pve').inventory.remaining, 1);
-  parts(panel).plus.click();
+  parts(panel).firPlus.click();
   await tick();
-  assert.match(parts(panel).stock.textContent, /持有 1 · 还缺 0 · 已集齐/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, contract.QUEST_INVENTORY_FILENAME), 'utf8')).byMode.pve['collector-item'], 1);
-  assert.equal(createQuestInventoryStore(dir).read().byMode.pve['collector-item'], 1);
+  assert.match(parts(panel).stock.textContent, /持有 1 · 带√ 1 · 还缺 0\（√ 0\） · 已集齐/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, contract.QUEST_INVENTORY_FILENAME), 'utf8')).byMode.pve['collector-item'], { total: 1, fir: 1 });
+  assert.deepEqual(createQuestInventoryStore(dir).read().byMode.pve['collector-item'], { total: 1, fir: 1 });
   assert.equal(refreshes.at(-1).needs.inventory.remaining, 0);
   assert.equal(refreshes.at(-1).needs.rows[0].fir, true);
-  parts(panel).minus.click();
+  parts(panel).firMinus.click();
   await tick();
   assert.equal(store.read().byMode.pve['collector-item'] || 0, 0);
   assert.equal(refreshes.at(-1).needs.inventory.remaining, 1);
