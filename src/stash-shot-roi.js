@@ -188,12 +188,16 @@ function detectFoundInRaid(image, slot, cell) {
   const right = slot.x + slot.w, bottom = slot.y + slot.h;
   // Lattice estimates can differ from the rendered border by several pixels.
   const tolerance = Math.max(2, Math.ceil(3 * scale));
-  for (let dy = -tolerance; dy <= tolerance; dy++) for (let dx = -tolerance; dx <= tolerance; dx++) {
+  // Items with a durability/capacity/uses counter reserve the bottom text
+  // line, moving the same FIR badge up by 17 pixels at the 84px grid scale.
+  // Both anchors retain the ring/tick shape check; digits and lock art alone
+  // are not evidence of FIR.
+  for (const lineOffset of [0, -17 * scale]) for (let dy = -tolerance; dy <= tolerance; dy++) for (let dx = -tolerance; dx <= tolerance; dx++) {
     const samples = [[], []];
     let inside = true;
     for (let y = 0; y < FIR_SHAPE.length; y++) for (let x = 0; x < FIR_SHAPE[0].length; x++) {
       const xx = Math.round(right + (x - 20) * scale + dx);
-      const yy = Math.round(bottom + (y - 18) * scale + dy);
+      const yy = Math.round(bottom + (y - 18) * scale + lineOffset + dy);
       if (xx < slot.x || yy < slot.y || xx >= right || yy >= bottom || xx >= image.width || yy >= image.height) {
         inside = false; continue;
       }

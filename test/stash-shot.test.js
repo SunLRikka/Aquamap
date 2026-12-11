@@ -381,7 +381,7 @@ test('重名且同占格的炖牛肉罐头按图标主体区分大小', async ()
 });
 
 
-function drawFirBadge(image, slot, color) {
+function drawFirBadge(image, slot, color, lineOffset = 0) {
   // Render a circle and two tick strokes independently of the detector's template.
   const distance = (x, y, ax, ay, bx, by) => {
     const dx = bx - ax, dy = by - ay;
@@ -392,7 +392,7 @@ function drawFirBadge(image, slot, color) {
     const ring = Math.abs(Math.hypot(x - 7.5, y - 7.5) - 6);
     const tick = Math.min(distance(x, y, 5, 7, 8, 10), distance(x, y, 8, 10, 15, 2));
     const opacity = Math.max(0, Math.min(1, 1.7 - Math.min(ring, tick)));
-    const i = ((slot.y + slot.h - 18 + y) * image.width + slot.x + slot.w - 20 + x) * 4;
+    const i = ((slot.y + slot.h - 18 + lineOffset + y) * image.width + slot.x + slot.w - 20 + x) * 4;
     for (let c = 0; c < 3; c++) image.pixels[i + c] = Math.round(color[2 - c] * opacity);
   }
 }
@@ -417,6 +417,57 @@ test('白色和金色 FIR 逐物品检测，旋转多格只计一次，汇总总
   const result = await recognizeStashImage({ ...image, byText, taskItems: table, ocrBox: async box => mockOCR(image, box, sampleLabels) });
   assert.deepEqual(result.matched.map(r => [r.itemId, r.count, r.foundInRaidCount]), [['a', 2, 1], ['b', 3, 3]]);
   assert.deepEqual(result.occurrences.map(r => r.foundInRaid), [true, false, true]);
+});
+
+test('右下角数字上方的白色、金色及锁定暗色 FIR，数字和锁图案本身不判 FIR', () => {
+  const image = gridImage();
+  const slots = [0, 1, 2, 3].map(col => ({ x: image.x + col * image.cell, y: image.y, w: image.cell, h: image.cell }));
+  // Render 60/60 as independently drawn bitmap glyphs, including the slash.
+  const digits = ['111001001111101111', '111101101101101111', '001001010010100100', '111001001111101111', '111101101101101111'];
+  function counter(slot) {
+    for (let i = 0; i < digits.length; i++) for (let y = 0; y < 6; y++) for (let x = 0; x < 3; x++) {
+      if (digits[i][y * 3 + x] !== '1') continue;
+      for (let xx = 0; xx < 2; xx++) for (let yy = 0; yy < 2; yy++) {
+        const at = ((slot.y + slot.h - 14 + y * 2 + yy) * image.width + slot.x + slot.w - 39 + i * 7 + x * 2 + xx) * 4;
+        image.pixels[at] = 25; image.pixels[at + 1] = 55; image.pixels[at + 2] = 220;
+      }
+    }
+  }
+  for (const slot of slots) counter(slot);
+  drawFirBadge(image, slots[0], [178, 185, 190], -17);
+  drawFirBadge(image, slots[1], [215, 178, 82], -17);
+  drawFirBadge(image, slots[2], [112, 118, 124], -17);
+  // Plain padlock above the counter: rectangular body and arched shackle.
+  const locked = slots[3];
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 15; x++) {
+    const body = y >= 7 && x >= 2 && x <= 13;
+    const arch = y < 8 && Math.abs(Math.hypot(x - 7.5, y - 7.5) - 5) < 1.4;
+    if (!body && !arch) continue;
+    const at = ((locked.y + locked.h - 35 + y) * image.width + locked.x + locked.w - 19 + x) * 4;
+    image.pixels.fill(180, at, at + 3);
+  }
+  assert.deepEqual(slots.map(slot => detectFoundInRaid(image, slot, image.cell)), [true, true, true, false]);
+});
+
+test('由已匹配的纹理校准滚动条，跨空白重叠继续去重，不能仅靠滚动条推断', () => {
+  const { scrollShift } = require('../src/stash-shot-scroll');
+  const cell = 84, x = 100, w = 840, top = 0;
+  const pixels = Array.from({ length: 1176 }, (_, y) => Array.from({ length: 30 }, (_, c) =>
+    y >= 550 && y < 800 ? 12 : (Math.imul(y + 1, 97) ^ Math.imul(c + 9, 41) ^ Math.imul(y * c + 5, 117)) & 255));
+  const make = (offset, ys, length = 168) => ({ regions: [{ kind: 'stash' }],
+    scroll: { cell, x, w, top, phase: 0, rows: pixels.slice(offset, offset + 504), thumb: { start: offset / 3, length } },
+    occurrences: ys.map(y => ({ itemId: 'bottle', name: '瓶', count: 1, foundInRaid: true, box: { x, y, w: cell, h: cell } })),
+    matched: [{ itemId: 'bottle', count: ys.length, foundInRaidCount: ys.length }], unresolved: [] });
+  const first = make(0, [84, 336]), second = make(252, [84]), third = make(672, [168]);
+  assert.equal(scrollShift(first.scroll, second.scroll), 252);
+  assert.equal(scrollShift(second.scroll, third.scroll), null);
+  assert.equal(scrollShift(second.scroll, third.scroll, 3), 420);
+  assert.deepEqual(mergeStashResults([first, second, third]).matched.map(r => [r.count, r.foundInRaidCount]), [[3, 3]]);
+  assert.deepEqual(mergeStashResults([second, third]).matched.map(r => r.count), [1]);
+  const resized = make(672, [168], 182);
+  assert.equal(scrollShift(second.scroll, resized.scroll, 3), null);
+  const unrelated = { ...third.scroll, rows: third.scroll.rows.map(row => row.map(value => 255 - value)) };
+  assert.equal(scrollShift(second.scroll, unrelated, 3), null);
 });
 
 test('仓库底边越出视口、以及多格物品底边仅部分完整时不进入 OCR', () => {

@@ -3,6 +3,33 @@
 // Keep a small, local visual signature of each stash viewport. Matching the
 // overlapping pixels (not just item names) distinguishes a repeated physical
 // slot from a second copy of an identical item further down the stash.
+// The vertical thumb is a solid blue-gray strip outside the 10-column grid.
+// Use it only as secondary alignment evidence after learning its pixel ratio
+// from an independently matched, textured overlap in the same stash sequence.
+function stashThumb(image, region, top, bottom) {
+  const scale = region.cell / 84;
+  const x = Math.round(region.x + region.w + 10 * scale);
+  const side = Math.max(3, Math.round(6 * scale));
+  if (x - side < 0 || x + side >= image.width) return null;
+  const bright = (xx, yy) => {
+    const i = (yy * image.width + xx) * 4;
+    const [b, g, r] = image.pixels.subarray(i, i + 3);
+    return r >= 140 && g >= r + 3 && b >= g && b - r <= 45;
+  };
+  const runs = [];
+  let start = null;
+  for (let y = top; y <= bottom; y++) {
+    const hit = y < bottom && bright(x, y) && bright(x - 1, y) && bright(x + 1, y)
+      && !bright(x - side, y) && !bright(x + side, y);
+    if (hit && start === null) start = y;
+    if (!hit && start !== null) {
+      if (y - start >= region.cell) runs.push({ start: start - top, length: y - start });
+      start = null;
+    }
+  }
+  return runs.length === 1 && runs[0].length < (bottom - top) * .95 ? runs[0] : null;
+}
+
 function stashScrollEvidence(image, region) {
   if (region.kind !== 'stash') return null;
   const top = region.viewTop ?? region.y;
@@ -17,10 +44,23 @@ function stashScrollEvidence(image, region) {
     }
     rows.push(row);
   }
-  return { x: region.x, w: region.w, top, phase: region.y - top, cell: region.cell, rows };
+  return { x: region.x, w: region.w, top, phase: region.y - top, cell: region.cell, rows, thumb: stashThumb(image, region, top, bottom) };
 }
 
-function scrollShift(a, b) {
+function thumbDelta(a, b) {
+  if (!a?.thumb || !b?.thumb || Math.abs(a.thumb.length - b.thumb.length) > 3 ||
+      Math.abs(a.rows.length - b.rows.length) > 3 || a.x !== b.x || a.w !== b.w || Math.abs(a.cell - b.cell) > .5) return null;
+  return b.thumb.start - a.thumb.start;
+}
+
+function learnThumbScale(a, b, shift) {
+  const delta = thumbDelta(a, b);
+  if (delta === null || Math.abs(delta) < a.cell / 4) return null;
+  const ratio = shift / delta, approximate = a.rows.length / a.thumb.length;
+  return ratio >= approximate * .85 && ratio <= approximate * 1.15 ? ratio : null;
+}
+
+function scrollShift(a, b, thumbScale = null) {
   if (!a || !b || a.w !== b.w || a.x !== b.x || Math.abs(a.cell - b.cell) > .5) return null;
   const minOverlap = Math.round(a.cell * .65);
   const candidates = [];
@@ -40,14 +80,24 @@ function scrollShift(a, b) {
           count++;
         }
       }
-      if (count && contrast / count >= 8) candidates.push({ d, score: error / count });
+      if (count) candidates.push({ d, score: error / count, contrast: contrast / count });
     }
   }
   candidates.sort((a, b) => a.score - b.score);
-  const best = candidates[0];
-  const alternative = candidates.find(c => Math.abs(c.d - best.d) > 4);
-  if (!best || best.score > 14 || (alternative && alternative.score - best.score < 2.5)) return null;
-  return best.d;
+  const textured = candidates.filter(c => c.contrast >= 8);
+  const best = textured[0];
+  const alternative = best && textured.find(c => Math.abs(c.d - best.d) > 4);
+  if (best && best.score <= 14 && (!alternative || alternative.score - best.score >= 2.5)) return best.d;
+  // A mostly empty overlap can lack contrast or repeat every grid row. A
+  // calibrated thumb fixes the row ambiguity, while pixel agreement is still
+  // required. Never infer a shift from an uncalibrated or resized scrollbar.
+  const delta = thumbDelta(a, b);
+  if (!thumbScale || delta === null) return null;
+  const expected = delta * thumbScale;
+  const tolerance = Math.min(a.cell / 4, Math.max(5, Math.abs(expected) * .012));
+  const near = candidates.filter(c => Math.abs(c.d - expected) <= tolerance && c.score <= 12)
+    .sort((a, b) => a.score - b.score || Math.abs(a.d - expected) - Math.abs(b.d - expected))[0];
+  return near?.d ?? null;
 }
 
 /** Ordered per-image recognizeStashImage results -> compatible preview rows.
@@ -55,7 +105,7 @@ function scrollShift(a, b) {
  */
 function mergeStashResults(results) {
   const matched = new Map(), unresolved = [], components = [];
-  let component = null, previous = null, offset = 0;
+  let component = null, previous = null, offset = 0, thumbScale = null;
   function add(map, occurrence) {
     const row = map.get(occurrence.itemId) || { ...occurrence, count: 0, foundInRaidCount: 0, labels: [] };
     row.count += occurrence.count;
@@ -80,12 +130,21 @@ function mergeStashResults(results) {
       (a.w < b.w - tolerance || a.h < b.h - tolerance);
   }
   for (const [frame, result] of results.entries()) {
-    const shift = scrollShift(previous, result.scroll);
+    const visualShift = scrollShift(previous, result.scroll);
+    const shift = visualShift ?? (thumbScale ? scrollShift(previous, result.scroll, thumbScale) : null);
     if (shift === null || !component) {
       component = { rows: new Map(), slots: new Map(), partialReviews: [], fullBoxes: [], kind: result.regions?.[0]?.kind };
       components.push(component);
       offset = 0;
-    } else offset += shift;
+      thumbScale = null;
+    } else {
+      offset += shift;
+      if (visualShift !== null) {
+        if (thumbDelta(previous, result.scroll) === null) thumbScale = null;
+        const learned = learnThumbScale(previous, result.scroll, visualShift);
+        if (learned !== null) thumbScale = learned;
+      }
+    }
     for (const note of result.unresolved || []) {
       if (result.scroll && note.reason === '占格不符' && note.box && note.partialIds?.length === 1) {
         component.partialReviews.push({ note, frame, box: alignedBox(note.box, result.scroll, offset) });
