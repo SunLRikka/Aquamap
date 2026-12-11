@@ -34,3 +34,6 @@
 }
 
 #stash-shot-panel .stash-shot-comparison[hidden] { display: none; }
+
+.stash-shot-recognized { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stash-shot-description .stash-shot-count-basis { color: #b7c1cd; }

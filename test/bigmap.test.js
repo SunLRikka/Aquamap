@@ -100,7 +100,7 @@ test('快捷键使用只读窗口状态助手，并维持前台判断及未知�
     aquamapFocused: () => focused,
     globalShortcut: { register: key => { registrations.push(['register', key]); return true; }, unregister: key => registrations.push(['unregister', key]) },
   });
-  const hotkeyState = main.slice(main.indexOf('let foregroundHotkeyGate ='), main.indexOf('async function syncSystemHotkeysForForeground()'));
+  const hotkeyState = main.slice(main.indexOf('let foregroundHotkeyGate ='), main.indexOf('function syncSystemHotkeysForForeground()'));
   vm.runInContext(['let localWindowState;', extract('readWindowState'), extract('gameForegroundNow'), hotkeyState,
     extract('syncSystemHotkeysForForeground'), extract('toggleBigMap')].join('\n'), ctx);
   assert.strictEqual(await ctx.toggleBigMap(true), false);
@@ -111,15 +111,17 @@ test('快捷键使用只读窗口状态助手，并维持前台判断及未知�
   await ctx.syncSystemHotkeysForForeground();
   fg = null;
   await ctx.syncSystemHotkeysForForeground();
-  assert.deepStrictEqual(registrations, [['register', 'F7'], ['register', 'Shift+F7'], ['unregister', 'F7'], ['unregister', 'Shift+F7']]);
+  assert.deepStrictEqual(registrations, [['register', 'F7'], ['register', 'Shift+F7']]);
   assert.strictEqual(await ctx.toggleBigMap(true), false);
   raid = true; focused = true;
+  await ctx.syncSystemHotkeysForForeground();
+  assert.deepStrictEqual(registrations, [['register', 'F7'], ['register', 'Shift+F7'], ['unregister', 'F7'], ['unregister', 'Shift+F7']]);
   assert.strictEqual(await ctx.toggleBigMap(true), false);
   focused = false;
   assert.strictEqual(await ctx.toggleBigMap(true), true);
   fg = false;
   await ctx.syncSystemHotkeysForForeground();
-  assert.deepStrictEqual(registrations, [['register', 'F7'], ['register', 'Shift+F7'], ['unregister', 'F7'], ['unregister', 'Shift+F7']]);
+  assert.deepStrictEqual(registrations, [['register', 'F7'], ['register', 'Shift+F7'], ['unregister', 'F7'], ['unregister', 'Shift+F7'], ['register', 'F7'], ['register', 'Shift+F7']]);
   const count = reads.length;
   assert.strictEqual(await ctx.toggleBigMap(false), true); // 顶栏按钮不受前台门控限制。
   assert.strictEqual(await ctx.toggleBigMap(true, { mouseLockedTrusted: true }), true);

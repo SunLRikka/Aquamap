@@ -124,6 +124,7 @@ const { createHideoutLevelStore } = require('./src/hideout-level-store');
 const { recognizeHideoutBar, mergeHideoutCards } = require('./src/hideout-shot');
 const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor } = require('./src/quest-inventory');
 const { recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
+const { requiresFirOnly } = require('./src/stash-shot-needs');
 const { QUEST_INVENTORY_FILENAME, IPC_QUEST_INVENTORY_QUEST, IPC_QUEST_INVENTORY_ADJUST,
   IPC_QUEST_INVENTORY_CHANGED, MODES: INVENTORY_MODES } = require('./src/quest-inventory-contract');
 const { buildUsageIndex, usageFor, groupByMap, mapNamesByKey, KEY_ACQUIRE_NOTES, KEY_ACQUIRE_SPOTS } = require('./src/key-usage');
@@ -1902,13 +1903,19 @@ async function previewStashShot(e, request) {
       results.push(result);
     }
     if (mode !== currentGameMode()) throw new Error('游戏模式已切换，请重新识别');
-    const inventory = questInventoryStore.read().byMode[mode];
+    const inventorySnapshot = questInventoryStore.read();
+    const inventory = inventorySnapshot.byMode[mode];
+    const doneIds = inventoryDoneIds(mode);
+    const taskList = ensureQuestTasks();
+    const hideoutLevels = effectiveHideoutLevels(mode);
     const { matched, unresolved } = mergeStashResults(results);
     const rows = matched.map(row => {
+      const taskNeeds = taskNeedSummaryFor({ dump: reqDump, tasks: taskList, mode, itemId: row.itemId, doneIds, inventory: inventorySnapshot }).rows;
+      const hideoutNeeds = filterHideoutNeeds(hideoutNeedsFor(hideoutNeedIndex, row.itemId), hideoutLevels);
       const item = econById?.get(row.itemId);
       const icon = item?.icon || `${row.itemId}-icon.webp`;
       const safeIcon = /^[a-zA-Z0-9_.-]+$/.test(icon) && fs.existsSync(path.join(DATA_DIR, 'item-icons', icon));
-      return { ...row, expected: inventory[row.itemId] || 0, previousHeld: inventory[row.itemId] || 0,
+      return { ...row, requiresFirOnly: requiresFirOnly(taskNeeds, hideoutNeeds), expected: inventory[row.itemId] || 0, previousHeld: inventory[row.itemId] || 0,
         firstSeen: !Object.hasOwn(inventory, row.itemId), iconUrl: safeIcon ? `app://data/item-icons/${icon}` : '' };
     });
     stashPreview = { mode, sender: e.sender, rows };
@@ -2885,8 +2892,8 @@ function detectGameDirs() {
 // ---------------------------------------------------------------------------
 // 游戏快捷键（OCR 查价 / 雷达 / 大地图）
 // ---------------------------------------------------------------------------
-// 绑定配置与系统注册分开。普通字符和组合键使用非拦截监听；
-// 只有必要的功能键在确认游戏为前台时注册，Aquamap 内由渲染层派发。
+// 裸键走非拦截监听，功能键和组合键走桌面级系统热键。
+// Aquamap 内统一由渲染层派发，输入控件可正常收到键盘事件。
 const HOTKEY_SLOTS = {
   ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null },      // 当前真正注册成功的键（null = 没注册上）
   autoShotHotkey: { label: '自动截图开关', now: null, extra: [], prevWant: null, err: null },
@@ -2922,19 +2929,19 @@ function applyHotkey(name, input, defaultAccel, action) {
   clearGameHotkey(name);
   const key = want.split('+').pop();
   const observable = inputHookOn && [...getHookKeys().values()].includes(key);
-  const system = useSystemHotkey(name, want, observable);
+  const system = useSystemHotkey(name, want);
   slot.now = want;
   slot.action = action;
   slot.system = system;
   slot.prevWant = want;
-  slot.err = !observable && !system ? '游戏内按键监听不可用，本应用内仍可使用' : null;
+  slot.err = !observable && !system ? '非拦截按键监听不可用，本应用内仍可使用' : null;
   if (observable && !system) registerLetterHotkey(name, want, action);
   if (settings && settings[name] !== want) {
     settings = { ...settings, [name]: want };
     saveSettings();
   }
-  // 绑定配置与占用状态分离，只有前台检测通过后才注册系统功能键。
-  if (system) void syncSystemHotkeysForForeground();
+  // 立即同步，改绑也需要释放旧的衍生功能键占用。
+  syncSystemHotkeysForForeground();
   return { accel: want, ok: true, error: slot.err, active: want, warn: [acceleratorAdvice(want), slot.err].filter(Boolean).join('；') };
 }
 
@@ -4838,8 +4845,8 @@ function applyMiniClickThrough() {
 // ── 字母/数字热键（M、G、1 …）：不用 globalShortcut ────────────────────────
 // RegisterHotKey 会把键**全局吞掉**，于是用户在浏览器、聊天框里按 M 打不出字
 // （用户 2026-11-25：「鼠标不锁定的时候应该能用 M 打字」）。
-// 改用 uiohook 只观察不拦截，并且只在「游戏锁住鼠标」时响应；解锁状态一律放行，
-// 键原样送到当前窗口。
+// 改用 uiohook 只观察已配置的裸键，键原样送到当前窗口。
+// 应用内由 DOM 处理；应用外仅在游戏前台或雷达可见时触发。
 const letterHotkeys = new Map();
 let uioKeyToChar = null;
 function getHookKeys() {
@@ -4850,12 +4857,15 @@ function clearLetterHotkey(name) { letterHotkeys.delete(name); }
 function registerLetterHotkey(name, key, action) {
   letterHotkeys.set(name, { name, key: shortcutIdentity(key), action, lastAt: 0, busy: false });
 }
-function mouseLockedForHotkey() { return mouseLockedNow(); }
 function aquamapFocused() {
   try { return !!BrowserWindow.getFocusedWindow(); } catch { return false; }
 }
 
-// 观察系统按键，事件一直正常交给当前程序。每次触发前刷新前台状态。
+function miniVisibleForHotkeys() {
+  try { return miniAlive() && miniWin.isVisible() && !miniWin.isMinimized(); } catch { return false; }
+}
+
+// 只对匹配的裸键检查前台，未匹配的按键直接返回。
 async function handleLetterHotkey(e) {
   if (!letterHotkeys.size || aquamapFocused()) return;
   const key = eventShortcut(getHookKeys().get(e.keycode), e);
@@ -4864,10 +4874,9 @@ async function handleLetterHotkey(e) {
   if (!entry || entry.busy || Date.now() - entry.lastAt < 400) return;
   entry.busy = true;
   try {
-    if (await gameForegroundNow() !== true || aquamapFocused()) return;
-    if (entry.name === 'ocrHotkey' && await mouseLockedForHotkey() === true) return;
-    if (letterHotkeys.get(entry.name) !== entry || aquamapFocused()) return;
-    if (await gameForegroundNow() !== true || aquamapFocused() || letterHotkeys.get(entry.name) !== entry) return;
+    const foreground = miniVisibleForHotkeys() ? null : await gameForegroundNow();
+    if (aquamapFocused() || letterHotkeys.get(entry.name) !== entry) return;
+    if (foreground !== true && !miniVisibleForHotkeys()) return;
     entry.lastAt = Date.now();
     entry.action({ mouseLockedTrusted: true });
   } catch {} finally { entry.busy = false; }
@@ -4883,12 +4892,16 @@ function dispatchLocalHotkey(e, input) {
   if (!key) return;
   for (const slot of Object.values(HOTKEY_SLOTS)) {
     if (!slot.action || shortcutIdentity(slot.now) !== key) continue;
-    const now = Date.now();
-    if (now - (slot.localLastAt || 0) < 400) return;
-    slot.localLastAt = now;
-    slot.action({ mouseLockedTrusted: true });
+    invokeSlotHotkey(slot);
     return;
   }
+}
+
+function invokeSlotHotkey(slot) {
+  const now = Date.now();
+  if (now - (slot.localLastAt || 0) < 400) return;
+  slot.localLastAt = now;
+  slot.action({ mouseLockedTrusted: true });
 }
 
 const inputHookReasons = new Set();
@@ -6053,23 +6066,21 @@ function createBigMapWindow() {
 function gameForegroundNow() { return readWindowState('foreground'); }
 function mouseLockedNow() { return readWindowState('mouse'); }
 
-// 大地图功能键使用系统热键以兼容游戏 Raw Input。普通输入键永远走非拦截路径。
-// 只读助手确认游戏前台时注册，失去前台、状态未知或 Aquamap 获得焦点时释放全部变体。
+// 系统热键覆盖桌面，兼容游戏 Raw Input；Aquamap 获得焦点时释放给 DOM 输入控件。
 let foregroundHotkeyGate = null;
 let systemHotkeyTimer = null;
 function getForegroundHotkeyGate() {
   if (!foregroundHotkeyGate) foregroundHotkeyGate = createSystemHotkeyGate({
-    readForeground: gameForegroundNow,
     appFocused: aquamapFocused,
     list: () => Object.entries(HOTKEY_SLOTS).filter(([, slot]) => slot.system && slot.action && slot.now)
-      .map(([name, slot]) => ({ name, accel: slot.now, action: slot.action })),
+      .map(([name, slot]) => ({ name, accel: slot.now, action: () => invokeSlotHotkey(slot) })),
     register: (accel, action) => globalShortcut.register(accel, action),
     unregister: accel => { try { globalShortcut.unregister(accel); } catch {} },
     report: (name, accel) => appLog(`[hotkey] ${name}=${accel} 注册失败`),
   });
   return foregroundHotkeyGate;
 }
-async function syncSystemHotkeysForForeground() { return getForegroundHotkeyGate().sync(); }
+function syncSystemHotkeysForForeground() { return getForegroundHotkeyGate().sync(); }
 
 async function toggleBigMap(fromHotkey, opts = {}) {
   // **已经开着 -> 先关，不管焦点在哪**（用户 2026-11-23）。
@@ -6113,11 +6124,7 @@ async function toggleBigMap(fromHotkey, opts = {}) {
   // 只有"要打开"的时候才要求游戏是前台（用户 2026-11-23）。
   // 用的是自动截图同款助手（user32 GetForegroundWindow + 进程名比对），不是猜的。
   //
-  // **字母热键例外**（用户 2026-11-26：日志显示 M 触发了、地图却没开）：
-  // 走字母热键那条路时，handleLetterHotkey 已经确认过"鼠标锁进游戏"了 ——
-  // 鼠标被游戏锁住就说明游戏在前台且正在操作人物，这里再查一次前台纯属重复，
-  // 而 gameForegroundNow() 靠进程名比对（反作弊/子进程/大小写都可能让它误判），
-  // 误判一次地图就打不开。所以字母热键传 mouseLockedTrusted，直接跳过这道判断。
+  // 三种快捷键入口都已完成自己的触发条件判定，传 mouseLockedTrusted 跳过旧的二次前台门控。
   if (fromHotkey && !opts.mouseLockedTrusted) {
     const fg = await gameForegroundNow();
     if (fg === false) {
@@ -6137,8 +6144,7 @@ async function toggleBigMap(fromHotkey, opts = {}) {
 
   // 2026-12-01 移除「仅在操作人物时打开大地图」开关（用户：「这个设置去掉，不生效」）。
   // 无边框/窗口模式下游戏一直 clip 光标，"鼠标锁住"几乎恒为真，这个门控既拦不住误触，
-  // 又会在 helper 超时错位时把 F7 一起拦掉。现在快捷键任何时候都能开地图；
-  // 顶栏按钮本来就不受此限。mouseLockedForHotkey 仍留给识物的"没锁才响应"用。
+  // 又会在 helper 超时错位时把 F7 一起拦掉。快捷键入口统一负责自己的触发条件。
 
   createBigMapWindow();
   broadcast({ bigmapOpen: true });
@@ -9177,7 +9183,7 @@ app.whenReady().then(async () => {
   // 小地图雷达开关（默认 F6）：按一下等同顶栏「小地图雷达」按钮
   applyMiniHotkey(settings.miniHotkey);
   applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => { toggleBigMap(true, o); });
-  // 大地图热键跟随游戏前台状态：前台才占用，切出去立刻释放（用户 2026-11-26）
+  // 系统热键在桌面和 Aquamap 的 DOM 派发间切换。
   syncSystemHotkeysForForeground();
   if (!systemHotkeyTimer) {
     systemHotkeyTimer = setInterval(syncSystemHotkeysForForeground, 100);

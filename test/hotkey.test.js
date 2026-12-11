@@ -79,9 +79,9 @@ test('默认快捷键本身必须合法（默认值写错了整个功能就没�
   assert.strictEqual(OCR_HOTKEY_DEFAULT, 'F3');
 });
 
-test('游戏前台的系统功能键保留 Shift 变体', () => {
+test('裸功能键保留 Shift 变体，显式组合键严格匹配', () => {
   const { systemVariants } = require('../src/game-hotkey-gate');
   assert.deepEqual(systemVariants('F7'), ['F7', 'Shift+F7']);
-  assert.deepEqual(systemVariants('Control+F8'), ['Control+F8', 'Shift+Control+F8']);
+  assert.deepEqual(systemVariants('Control+F8'), ['Control+F8']);
   assert.deepEqual(systemVariants('Shift+F7'), ['Shift+F7']);
 });

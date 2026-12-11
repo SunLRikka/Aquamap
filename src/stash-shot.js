@@ -44,7 +44,7 @@ function recognizeStashText(text, byText, taskItems) {
     }
     const item = items[0];
     if (!isRelevant(item, taskItems)) continue;
-    const entry = matched.get(item.id) || { itemId: item.id, name: item.name || item.id, count: 0, labels: [] };
+    const entry = matched.get(item.id) || { itemId: item.id, name: item.name || item.id, count: 0, foundInRaidCount: 0, labels: [] };
     entry.count += count;
     entry.labels.push(label);
     matched.set(item.id, entry);
@@ -53,7 +53,7 @@ function recognizeStashText(text, byText, taskItems) {
 }
 module.exports = { recognizeStashText };
 
-const { detectStashRegions, detectStashSlots } = require('./stash-shot-roi');
+const { detectStashRegions, detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 
 // The rarity tint in the empty label corner is independent of the object art.
 // Use only a dominant tint and leave contradictory colors unresolved.
@@ -128,7 +128,7 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
     return { matched: [], unresolved: [{ text: '截图', reason: '未检测到完整的指定仓库网格，请选择对应截图' }], regions };
   }
   const itemsFor = text => itemsForLabel(byText, text);
-  const notes = (text, reason, slot) => unresolved.push({ text, reason, box: { x: slot.x, y: slot.y, w: slot.w, h: slot.h } });
+  const notes = (text, reason, slot, extra = {}) => unresolved.push({ text, reason, box: { x: slot.x, y: slot.y, w: slot.w, h: slot.h }, ...extra });
   for (const region of regions) {
     for (const slot of detectStashSlots(image, region)) {
       // Item name is right-aligned in the top strip. No durability, capacity,
@@ -141,10 +141,10 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       };
       let text = await readLabel(box);
       // A 1-cell label can be clipped at a subpixel divider. Retry only when
-      // the first crop is empty/unrecognized, expanding the top edge by 2px
-      // and the text height, still staying inside the item's rectangle.
+      // the first crop is empty/unrecognized, expanding to the item divider
+      // and increasing text height without borrowing pixels from adjacent slots.
       if (!itemsFor(text).length && !/^(.+?)\s*[×xX]\s*(\d{1,6})$/u.test(text)) {
-        const retry = await readLabel({ x: slot.x, y: Math.max(0, slot.y - 1), w: Math.min(width - slot.x, slot.w + 1), h: Math.round(region.cell * .29) });
+        const retry = await readLabel({ x: slot.x, y: slot.y, w: slot.w, h: Math.round(region.cell * .29) });
         if (itemsFor(retry).length) text = retry;
         // Single-character labels (药、书) sometimes disappear in wide strips.
         // The game right-aligns labels, so retry the right half of the same tile.
@@ -155,18 +155,18 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
         }
         if (!itemsFor(text).length && slot.cols === 1) {
           const x = slot.x + Math.round(slot.w * .46);
-          const narrow = await readLabel({ x, y: Math.max(0, slot.y - 1), w: slot.x + slot.w - x + 1, h: Math.round(region.cell * .30) });
+          const narrow = await readLabel({ x, y: slot.y, w: slot.x + slot.w - x, h: Math.round(region.cell * .30) });
           if (itemsFor(narrow).length && foldText(narrow).length === 1) text = narrow;
         }
       }
-      if (!text) { if (slot.cols === 1 && slot.rows === 1) unidentified.push(slot); continue; }
+      if (!text) { if (slot.cols === 1 && slot.rows === 1) unidentified.push({ ...slot, cell: region.cell }); continue; }
       let candidates = itemsFor(text), count = 1, explicitCount = false;
       if (!candidates.length) {
         const suffix = text.match(/^(.+?)\s*[×xX]\s*(\d{1,6})$/u);
         if (suffix) { candidates = itemsFor(suffix[1]); count = Number(suffix[2]); explicitCount = true; }
       }
       if (!candidates.some(item => isRelevant(item, taskItems))) {
-        if (!candidates.length && slot.cols === 1 && slot.rows === 1) unidentified.push(slot);
+        if (!candidates.length && slot.cols === 1 && slot.rows === 1) unidentified.push({ ...slot, cell: region.cell });
         continue;
       }
       let fits = candidates.filter(item => Number.isInteger(item.w) && Number.isInteger(item.h)
@@ -181,7 +181,8 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
         if (beef) fits = [beef];
       }
       if (fits.length !== 1 || count < 1) {
-        notes(text, !fits.length ? '占格不符' : '重名或数量无效', slot);
+        const partialIds = !fits.length ? candidates.filter(item => isRelevant(item, taskItems) && item.w >= slot.cols && item.h >= slot.rows && (item.w > slot.cols || item.h > slot.rows)).map(item => item.id) : [];
+        notes(text, !fits.length ? '占格不符' : '重名或数量无效', slot, partialIds.length ? { partialIds: [...new Set(partialIds)] } : {});
         continue;
       }
       const item = fits[0];
@@ -199,11 +200,13 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       }
       const iconUrl = typeof item.icon === 'string' && /^[a-zA-Z0-9_-]+\.webp$/.test(item.icon)
         ? 'app://data/item-icons/' + item.icon : undefined;
-      const entry = matched.get(item.id) || { itemId: item.id, name: item.name || item.id, count: 0, labels: [], iconUrl, ...(stack ? { quantityUncertain: true } : {}) };
+      const entry = matched.get(item.id) || { itemId: item.id, name: item.name || item.id, count: 0, foundInRaidCount: 0, labels: [], iconUrl, ...(stack ? { quantityUncertain: true } : {}) };
+      const foundInRaid = detectFoundInRaid(image, slot, region.cell);
       entry.count += count;
+      if (foundInRaid) entry.foundInRaidCount += count;
       entry.labels.push(text);
       matched.set(item.id, entry);
-      occurrences.push({ itemId: item.id, name: entry.name, count, labels: [text], iconUrl, ...(stack ? { quantityUncertain: true } : {}), box: { ...slot } });
+      occurrences.push({ itemId: item.id, name: entry.name, count, foundInRaid, labels: [text], iconUrl, ...(stack ? { quantityUncertain: true } : {}), box: { ...slot } });
     }
   }
   // The one-character medication label can be lost by PaddleOCR. A tile
@@ -217,9 +220,11 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
     for (const slot of unidentified) {
       const signature = medicationSignature(image, slot);
       if (!references.some(ref => medicationDistance(ref, signature) <= 13)) continue;
+      const foundInRaid = detectFoundInRaid(image, slot, slot.cell);
       entry.count++;
+      if (foundInRaid) entry.foundInRaidCount++;
       entry.labels.push('药');
-      occurrences.push({ itemId: med.id, name: entry.name, count: 1, labels: ['药'], iconUrl: entry.iconUrl, box: { ...slot } });
+      occurrences.push({ itemId: med.id, name: entry.name, count: 1, foundInRaid, labels: ['药'], iconUrl: entry.iconUrl, box: { ...slot } });
     }
   }
   return { matched: [...matched.values()], unresolved, regions, occurrences, scroll: regions.length === 1 ? stashScrollEvidence(image, regions[0]) : null };

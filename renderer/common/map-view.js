@@ -104,6 +104,7 @@ export const MARKER_GROUPS = {
   // 室内地名：立交桥商场里的店名（IDEA / Goshan / OLI …）、工厂·实验室楼上的办公室/红卡。
   // 与户外地名分成两个组，才能"只关店名、留下车库·发电站"。判据见 isUpperLabel()。
   labelUpper: { label: '室内地名', color: 'rgba(255,255,255,0.75)' },
+  roomLabel: { label: '房间号', color: '#f8fafc' },
 };
 
 const MARKER_LABELS = {
@@ -196,6 +197,7 @@ export function legendGroupIdOf(groupKey) {
   if (k.startsWith('loot:') || k === 'loose') return 'g-loot';
   if (k === 'wikiDoll') return 'g-wiki-doll';
   if (k === 'wikiKey') return 'g-wiki-key';
+  if (k === 'roomLabel') return 'g-room-label';
   if (isLabelGroup(k)) return 'g-label';
   return null;
 }
@@ -207,7 +209,7 @@ export function legendGroupIdOf(groupKey) {
  * 分开只是为了能单独关掉室内那一批（立交桥 63 条店名会把地图糊住）。
  */
 export function isLabelGroup(groupKey) {
-  return groupKey === 'label' || groupKey === 'labelUpper';
+  return groupKey === 'label' || groupKey === 'labelUpper' || groupKey === 'roomLabel';
 }
 
 /**
@@ -660,7 +662,7 @@ export function pickFloorLayer({ floor, baseLayer, layers, player }) {
   return baseLayer;
 }
 
-/** 自定义室内地名沿用既有 labelUpper 样式，且必须有明确的层与世界坐标。 */
+/** 自定义房间号有独立图例，且必须有明确的层与世界坐标。 */
 export function roomLabelMarkers(rooms) {
   const result = [];
   for (const room of Array.isArray(rooms) ? rooms : []) {
@@ -675,6 +677,17 @@ export function roomLabelMarkers(rooms) {
 
 export function roomLabelOnFloor(marker, currentFloor, baseLayer) {
   return (marker.wikiFloorLayer === '__base__' ? baseLayer : marker.wikiFloorLayer) === currentFloor;
+}
+
+/** 整图适配的 2.5 倍起显示房间号，建筑级视野下提供可读字号。 */
+export const ROOM_LABEL_MIN_ZOOM = 2.5;
+export function roomLabelAtZoom(scale, mapFitScale) {
+  return Number.isFinite(scale) && Number.isFinite(mapFitScale) && mapFitScale > 0 && scale >= mapFitScale * ROOM_LABEL_MIN_ZOOM;
+}
+
+export function roomLabelFontSize(scale, mapFitScale, mini = false) {
+  const zoom = mapFitScale > 0 ? scale / mapFitScale : ROOM_LABEL_MIN_ZOOM;
+  return Math.max(mini ? 9 : 11, Math.min(mini ? 14 : 19, 10 + 1.5 * (zoom - ROOM_LABEL_MIN_ZOOM)));
 }
 
 /** 平面范围判定：ext.bounds 是一串 [[x1,z1],[x2,z2]] 矩形对角点 */
@@ -2631,7 +2644,9 @@ export class MapView {
         // 地名（户外 / 室内）：白色内色 + 深色外框（paint-order: stroke = 先描边再填充，
         // 描边不会侵蚀字形，笔画交界处平滑），大小随缩放与"地名文字大小"设置
         const text = document.createElementNS(ns(), 'text');
-        const fsLabel = mapLabelFontSize(sf, this.labelScale, this.mini, { min: this.markerMinSize, max: this.markerMaxSize }) * gScale;
+        const fsLabel = (m.roomLabel
+          ? roomLabelFontSize(this.view.scale, this.refScale, this.mini)
+          : mapLabelFontSize(sf, this.labelScale, this.mini, { min: this.markerMinSize, max: this.markerMaxSize })) * gScale;
         const style = mapLabelStyle(fsLabel);
         text.setAttribute('x', '0');
         text.setAttribute('y', '-2');
@@ -3343,6 +3358,7 @@ export class MapView {
       m.offFloor = false;
       // 自定义房间名严格按楼层显示，即使普通标记设置为全楼层或淡显。
       if (m.roomLabel && !roomLabelOnFloor(m, currentFloor, this.baseLayer)) continue;
+      if (m.roomLabel && !roomLabelAtZoom(this.view.scale, this.refScale)) continue;
       if (floorTarget && !FLOOR_ALWAYS_GROUPS.has(m.group) && this.#markerFloorLayer(m) !== floorTarget) {
         if (this.offFloorStyle !== 'ghost') continue;
         m.offFloor = true;
@@ -3580,7 +3596,7 @@ export class MapView {
       push(isUpperLabel(lb) ? 'labelUpper' : 'label', x, z, labelHeight(lb), lb.text, { color: 'rgba(255,255,255,0.75)', size: 'label' });
     }
     for (const room of roomLabelMarkers(detail.roomLabels)) {
-      push('labelUpper', room.x, room.z, room.y, room.label, {
+      push('roomLabel', room.x, room.z, room.y, room.label, {
         size: 'label', roomLabel: true, wikiFloorLayer: room.wikiFloorLayer,
       });
     }
@@ -3800,6 +3816,8 @@ export class MapView {
 
     // 7) 地名（户外 + 室内；室内那行只在真有室内地名时才出现 —— entry 计数为 0 会返回 null）
     groups.push({ id: 'g-label', label: '地名', items: ['label', 'labelUpper'].map(entry).filter(Boolean) });
+    const rooms = entry('roomLabel');
+    if (rooms) groups.push({ id: 'g-room-label', label: '房间号', items: [rooms] });
 
     // text：这一大类在地图上到底写不写字（只有会写字的组头才给 "Aa" 开关，别给点了没反应的控件）
     return groups.filter((g) => g.items.length > 0).map((g) => ({ ...g, text: LEGEND_TEXT_GROUPS.has(g.id) }));

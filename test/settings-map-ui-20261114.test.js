@@ -113,7 +113,7 @@ test('D1 同一目标多个地点：定位下方箭头循环切换', () => {
   assert.match(mapJs, /for \(const entry of groups\.current\) renderEntry\(entry, mapId, list\);/);
   assert.match(mapJs, /if \(targets\.length > 1\)/, '单地点目标不该显示箭头');
   assert.match(mapJs, /next\.textContent = '▶ ' \+ \(idx \+ 1\) \+ '\/' \+ targets\.length;/, '没显示第几个/共几个');
-  assert.match(mapJs, /navigateQuestObjective\(targets\[idx\]\.map, targets\[idx\]\);/, '切换时没有重新定位');
+  assert.match(mapJs, /navigateQuestObjective\(targets\[idx\]\.map, targets\[idx\], task, entry\);/, '切换时没有重新定位');
   assert.match(css, /\.quest-obj-next/, '箭头没有样式');
 });
 

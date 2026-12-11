@@ -97,7 +97,9 @@ function detectStashRegions({ width, height, pixels, roiMode = 'auto' }) {
   let phase = 0, best = -1;
   for (let offset = 0; offset < Math.round(cell); offset++) {
     let score = 0;
-    for (let at = offset; at < scores.length; at += cell) score += scores[Math.round(at)] || 0;
+    for (let at = offset; at < scores.length; at += cell) {
+      if (at >= 4 * scale && at < scores.length - 4 * scale) score += scores[Math.round(at)] || 0;
+    }
     if (score > best) { best = score; phase = offset; }
   }
   // The two-pixel horizontal line starts at the first of two equal peaks.
@@ -152,13 +154,66 @@ function detectStashSlots(image, region) {
       }
     }
     for (let cc = c; cc < right; cc++) {
-      if (!edge(cc, r, false) || (bottom < rows && !edge(cc, bottom, false))) valid = false;
+      if (!edge(cc, r, false) || ((bottom < rows || region.kind === 'stash') && !edge(cc, bottom, false))) valid = false;
     }
     if (!valid) continue;
     for (let rr = r; rr < bottom; rr++) for (let cc = c; cc < right; cc++) seen.add(rr * cols + cc);
     const left = Math.round(x + c * cell), top = Math.round(y + r * cell);
+    // The viewport frame can impersonate an item separator at a clipped edge.
+    // Never pass a rectangle extending beyond the visible stash to label OCR.
+    if (region.kind === 'stash' && (top < (region.viewTop ?? y) || Math.round(y + bottom * cell) > (region.viewBottom ?? y + region.h))) continue;
     out.push({ x: left, y: top, w: Math.round(x + right * cell) - left, h: Math.round(y + bottom * cell) - top, cols: right - c, rows: bottom - r });
   }
   return out;
 }
-module.exports = { detectStashRegions, detectStashSlots };
+// FIR is a small ring with a tick that extends through its upper-right edge.
+// A shape comparison rejects durability digits, shields and bright item art.
+// Intensities are normalized locally, so a white or gold badge (also dimmed
+// in locked slots) can match; the two color channels handle gold on dark art.
+const FIR_SHAPE = [
+  '000000111100000000', '000012465531001210', '000245555555324520',
+  '001455322346557620', '013742000014787410', '025521200015775100',
+  '026434521247765100', '027335753476665100', '026323777773455100',
+  '026521367641464100', '014631134312552000', '012654222335641000',
+  '001366544567420000', '000124677653100000', '000011222221000000',
+  '000000000000000000',
+];
+const firTemplate = FIR_SHAPE.join('').split('').map(Number);
+const firMean = firTemplate.reduce((sum, n) => sum + n, 0) / firTemplate.length;
+const firCentered = firTemplate.map(n => n - firMean);
+const firEnergy = firCentered.reduce((sum, n) => sum + n * n, 0);
+
+function detectFoundInRaid(image, slot, cell) {
+  const scale = cell / 84;
+  const right = slot.x + slot.w, bottom = slot.y + slot.h;
+  // Lattice estimates can differ from the rendered border by several pixels.
+  const tolerance = Math.max(2, Math.ceil(3 * scale));
+  for (let dy = -tolerance; dy <= tolerance; dy++) for (let dx = -tolerance; dx <= tolerance; dx++) {
+    const samples = [[], []];
+    let inside = true;
+    for (let y = 0; y < FIR_SHAPE.length; y++) for (let x = 0; x < FIR_SHAPE[0].length; x++) {
+      const xx = Math.round(right + (x - 20) * scale + dx);
+      const yy = Math.round(bottom + (y - 18) * scale + dy);
+      if (xx < slot.x || yy < slot.y || xx >= right || yy >= bottom || xx >= image.width || yy >= image.height) {
+        inside = false; continue;
+      }
+      const i = (yy * image.width + xx) * 4;
+      const b = image.pixels[i], g = image.pixels[i + 1], r = image.pixels[i + 2];
+      samples[0].push((r + g + b) / 3);
+      samples[1].push((r + g) / 2 - b * .4);
+    }
+    if (!inside) continue;
+    for (const values of samples) {
+      const mean = values.reduce((sum, n) => sum + n, 0) / values.length;
+      let dot = 0, energy = 0;
+      for (let i = 0; i < values.length; i++) {
+        const v = values[i] - mean;
+        dot += v * firCentered[i]; energy += v * v;
+      }
+      if (Math.sqrt(energy / values.length) >= 12 && dot / Math.sqrt(energy * firEnergy) >= .78) return true;
+    }
+  }
+  return false;
+}
+
+module.exports = { detectStashRegions, detectStashSlots, detectFoundInRaid };

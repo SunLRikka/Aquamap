@@ -22,6 +22,13 @@
       const option = make('option', '', text); option.value = value; roi.append(option);
     }
     roiLabel.append(roi); controls.append(roiLabel);
+    const countLabel = make('label', 'stash-shot-mode', '同步口径');
+    const countMode = make('select', 'stash-shot-count-mode');
+    for (const [value, text] of [['smart', '智能（按需求）'], ['fir', '带√'], ['all', '全部']]) {
+      const option = make('option', '', text); option.value = value; countMode.append(option);
+    }
+    countMode.value = 'smart';
+    countLabel.append(countMode); controls.append(countLabel);
     const fileHeader = make('div', 'stash-shot-file-header');
     const fileCount = make('span', '', '等待游戏截图');
     const fileList = make('div', 'stash-shot-files');
@@ -30,7 +37,7 @@
     fileHeader.append(fileCount, scan); capture.append(fileHeader, fileList);
     pick.parentElement.prepend(controls); pick.parentElement.after(capture);
     const intro = panel.querySelector('p');
-    if (intro) intro.textContent = '在游戏中按 Print Screen 自动收图，也可手动选择图片。每次核对所选截图中的任务物品，保存的是绝对持有量。多张截图按单张最大值合并，未完整拍摄的区域可能漏计。';
+    if (intro) intro.textContent = '在游戏中按 Print Screen 自动收图，也可手动选择图片。每次核对所选截图中的任务物品，保存的是绝对持有量。多张仓库截图按滚动重叠去重，无法对齐时取最大值。未完整拍摄的区域可能漏计。';
     const compare = make('div', 'stash-shot-comparison');
     const summary = make('span');
     const all = button('全选', () => setAll(true));
@@ -41,7 +48,7 @@
     const report = message => { status.textContent = message || ''; onStatus(message || ''); };
     function updateButtons() {
       pick.disabled = busy || !active;
-      roi.disabled = busy;
+      roi.disabled = countMode.disabled = busy;
       scan.disabled = busy || !active || !selectedFiles.size;
       all.disabled = none.disabled = busy;
       const selected = cards.filter(card => card.checked.checked);
@@ -105,7 +112,10 @@
         const node = make('div', 'stash-shot-card');
         const checked = make('input'); checked.type = 'checkbox';
         const previous = Number(row.previousHeld ?? row.expected ?? 0);
-        checked.checked = !row.quantityUncertain && row.count >= previous;
+        const firCount = Math.min(row.count, Math.max(0, Number(row.foundInRaidCount) || 0));
+        const useFir = countMode.value === 'fir' || (countMode.value === 'smart' && row.requiresFirOnly === true);
+        const proposed = useFir ? firCount : row.count;
+        checked.checked = !row.quantityUncertain && proposed >= previous && (!useFir || proposed > 0);
         checked.setAttribute('aria-label', '同步 ' + row.name);
         const image = make('div', 'stash-shot-icon', '□');
         if (typeof row.iconUrl === 'string' && /^app:\/\/data\/item-icons\/[a-zA-Z0-9_-]+\.webp$/.test(row.iconUrl)) {
@@ -114,9 +124,10 @@
         }
         const description = make('div', 'stash-shot-description'); description.append(make('strong', '', row.name));
         if (row.labels?.length) description.append(make('small', '', [...new Set(row.labels)].join(' / ')));
+        description.append(make('small', 'stash-shot-count-basis', useFir ? (firCount ? '按带√同步' : '没有带√物品，默认未选') : '按总数同步'));
         const numbers = make('div', 'stash-shot-numbers');
-        const recognized = make('span', '', `识别 ${row.count}`), held = make('span', '', `现有 ${previous}`);
-        const input = make('input'); input.type = 'number'; input.min = '0'; input.step = '1'; input.value = String(row.count);
+        const recognized = make('span', 'stash-shot-recognized', `总数 ${row.count} · √ ${firCount}`), held = make('span', '', `现有 ${previous}`);
+        const input = make('input'); input.type = 'number'; input.min = '0'; input.step = '1'; input.value = String(proposed);
         input.setAttribute('aria-label', '同步持有量 ' + row.name);
         const edit = make('label', 'stash-shot-edit', '同步值'); edit.append(input);
         const delta = make('span', 'stash-shot-delta');
@@ -147,6 +158,12 @@
       finally { busy = false; updateButtons(); }
     }
     pick.addEventListener('click', () => preview());
+    countMode.addEventListener('change', () => {
+      if (result) {
+        showPreview(result);
+        report('同步口径已更改，数量和勾选已重新计算，请核对。');
+      }
+    });
     roi.addEventListener('change', () => { clearPreview(); report('识别范围已更改，请重新识别。'); });
     confirm.addEventListener('click', async () => {
       if (confirm.disabled || busy) return;

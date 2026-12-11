@@ -25,11 +25,11 @@ const load = () => import('../renderer/common/map-view.js');
 const ALL_GROUPS = [
   'g-quest', 'g-player', 'g-anno',
   'g-room-pos', 'g-room-trail', 'g-room-anno',
-  'g-extract', 'g-threat', 'g-access', 'g-hazard', 'g-season', 'g-loot', 'g-wiki-doll', 'g-wiki-key', 'g-label',
+  'g-extract', 'g-threat', 'g-access', 'g-hazard', 'g-season', 'g-loot', 'g-wiki-doll', 'g-wiki-key', 'g-label', 'g-room-label',
 ];
 /** 地图上只有图形、不写字的大类（组头不给 Aa 开关，图例里给一句说明） */
 // g-quest 已于 2026-11-26 移出：任务标记现在会写任务名称，组头 Aa 可用了
-const NO_TEXT_GROUPS = ['g-player', 'g-anno', 'g-room-trail', 'g-room-anno', 'g-label'];
+const NO_TEXT_GROUPS = ['g-player', 'g-anno', 'g-room-trail', 'g-room-anno', 'g-label', 'g-room-label'];
 
 test('labelToggleOff：没配 / 值不是 false -> 一律写字（老配置行为不变）', () => {
   return (async () => {

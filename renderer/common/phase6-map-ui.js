@@ -57,6 +57,83 @@ export function appendWikiDetails(card, details, openExternal, openImage) {
   if (section.childNodes.length) card.append(section);
 }
 
+// tarkov.dev 的日夜／等级变体在任务数据里是不同 ID，但本软件共用一张底图。
+const QUEST_MAP_ALIASES = {
+  '65b8d6f5cdde2479cb2a3125': 'ground-zero', 'ground-zero-21': 'ground-zero',
+  '59fc81d786f774390775787e': 'factory', 'night-factory': 'factory',
+  '6a294a5b5eb5f9a1700417b7': 'the-lab', 'the-lab-dark': 'the-lab',
+};
+const MAP_KEYWORDS = {
+  'ground-zero': ['中心区', '零号地区', '零号地带'], 'streets-of-tarkov': ['塔科夫街区', '街区'],
+  interchange: ['立交桥', '商场'], reserve: ['储备站', '储备基地'], 'the-lab': ['实验室'],
+  shoreline: ['海岸线', '海岸'], customs: ['海关'], woods: ['森林'], factory: ['工厂'],
+  lighthouse: ['灯塔'], 'the-labyrinth': ['迷宫'], icebreaker: ['破冰船'], terminal: ['码头'],
+};
+
+/** 精确地图 ID 优先；别把主图别名误导到共享 key 的活动图。 */
+export function createQuestMapResolver(questMaps = {}, available = []) {
+  const exact = new Map();
+  const aliases = new Map();
+  const words = new Map();
+  for (const map of [...available, ...Object.entries(questMaps).map(([id, value]) => ({ ...value, id }))]) {
+    if (!map?.id) continue;
+    exact.set(map.id, map.id);
+    const key = map.key || map.normalizedName;
+    if (!aliases.has(key) || !String(map.id).startsWith('halloween-')) {
+      for (const alias of [key, map.normalizedName, map.name]) if (alias) aliases.set(String(alias).toLowerCase(), map.id);
+    }
+    if (map.name) words.set(map.name, map.id);
+  }
+  for (const [key, names] of Object.entries(MAP_KEYWORDS)) {
+    const id = aliases.get(key);
+    if (id) for (const name of names) if (!words.has(name)) words.set(name, id);
+  }
+  const resolve = value => {
+    if (!value) return null;
+    const id = String(value).trim();
+    return exact.get(id) || aliases.get((QUEST_MAP_ALIASES[id] || id).toLowerCase()) || null;
+  };
+  const fromText = text => {
+    let remaining = String(text || '');
+    const ids = new Set();
+    for (const [word, id] of [...words].sort(([a], [b]) => b.length - a.length)) {
+      if (remaining.includes(word)) { ids.add(id); remaining = remaining.split(word).join(' '); }
+    }
+    return [...ids];
+  };
+  return { resolve, fromText };
+}
+
+/** 只在任务前端快照归一化，所有筛选、绘图及目标明细便使用同一套地图 ID。 */
+export function normalizeQuestMaps(dump, available) {
+  const { resolve, fromText } = createQuestMapResolver(dump.maps, available);
+  const canonical = ids => [...new Set((ids || []).map(resolve).filter(Boolean))];
+  for (const task of dump.tasks || []) {
+    const declaredMaps = canonical(task.maps);
+    const taskMaps = new Set(declaredMaps);
+    for (const objective of task.objectives || []) {
+      if (!objective) continue;
+      const maps = new Set(canonical(objective.maps));
+      const allPoints = [...(objective.zones || []), ...(objective.spots || [])];
+      for (const point of allPoints) {
+        const id = resolve(point?.map);
+        if (id) { point.map = id; maps.add(id); }
+      }
+      if (!maps.size) for (const id of fromText(objective.text)) maps.add(id);
+      // 无地图的坐标只允许在唯一归属时补全，不能猜测跨图坐标。
+      const inferred = maps.size === 1 ? [...maps][0] : !maps.size && declaredMaps.length === 1 ? declaredMaps[0] : null;
+      for (const point of allPoints) if (point && !resolve(point.map) && inferred && Number.isFinite(point.x) && Number.isFinite(point.z)) {
+        point.map = inferred;
+        maps.add(inferred);
+      }
+      objective.maps = [...maps];
+      for (const id of maps) taskMaps.add(id);
+    }
+    task.maps = [...taskMaps];
+  }
+  return dump;
+}
+
 /** 当前图优先，多图任务仅在当前组出现一次；其它任务可从其关联地图导航。 */
 export function groupTasksByMap(tasks, currentMap, { showKill = false } = {}) {
   const current = [], general = [], others = new Map();
@@ -104,7 +181,7 @@ export function questObjectiveModel(task, currentMap) {
   return {
     entries,
     current: currentMap ? entries.filter(entry => entry.maps.includes(currentMap)) : [],
-    maps: [...maps.values()],
+    maps: [...maps.values()].sort((a, b) => Number(b.id === currentMap) - Number(a.id === currentMap)),
   };
 }
 
@@ -124,52 +201,97 @@ export function objectiveMapGroups(model, currentMap, completed) {
   return { current, collapsed };
 }
 
-/** 只使用已有的截图深链、文字地图名及单图任务归属，避免将无归属配图误归当前图。 */
-export function groupGuideImages(rich, model, currentMap, mapName, completed, guideMaps) {
+/** 优先使用明确地图深链和目标原文；长关键词唯一命中才能用于定位。 */
+export function matchGuideObjective(model, mapId, text, marker) {
+  const entries = model.entries.filter(entry => !mapId || entry.maps.includes(mapId));
+  if (marker) {
+    const matches = entries.filter(entry => entry.objective.id === marker || entry.points.some(({ point }) =>
+      point.id === marker || point.markerId === marker));
+    if (matches.length === 1) return matches[0];
+  }
+  const clean = value => String(value || '').replace(/📍在地图上查看|[\s\p{P}\p{S}]/gu, '').toLowerCase();
+  const needle = clean(text);
+  if (!needle) return null;
+  const scored = entries.map(entry => {
+    const name = clean(entry.objective.text);
+    if (!name) return { entry, score: 0 };
+    if (needle === name) return { entry, score: 1000 + name.length };
+    if (Math.min(name.length, needle.length) >= 4 && (needle.includes(name) || name.includes(needle))) return { entry, score: Math.min(name.length, needle.length) + 100 };
+    // 攻略标题偶尔省略地图名或改变语序，使用足够长的连续中文字词。
+    let common = 0;
+    for (let len = Math.min(name.length, needle.length); len >= 4 && !common; len--) {
+      for (let i = 0; i + len <= name.length; i++) if (needle.includes(name.slice(i, i + len))) { common = len; break; }
+    }
+    return { entry, score: common >= 5 && common >= Math.min(name.length, needle.length) * .55 ? common : 0 };
+  }).sort((a, b) => b.score - a.score);
+  return scored[0]?.score > 0 && scored[0].score > (scored[1]?.score || 0) ? scored[0].entry : null;
+}
+
+/** 攻略正文和图片按原先顺序整体归组；切图后当前地图自动在最上方展开。 */
+export function groupGuideImages(rich, model, currentMap, mapName, completed, guideMaps, resolver = null) {
   const doc = rich.ownerDocument;
   const maps = model.maps;
-  const wikiNames = String(guideMaps || '').split(/[、,，/]/).map(name => name.trim());
-  const wikiMatches = maps.filter(map => wikiNames.includes(mapName(map.id)));
-  const fallback = wikiMatches.length === 1 ? wikiMatches[0].id : maps.length === 1 ? maps[0].id : null;
-  let context = fallback;
-  let entry = null;
+  const resolve = value => resolver?.resolve(value) || maps.find(map => map.id === value)?.id || null;
+  const fromText = text => resolver?.fromText(text) || maps.filter(map => mapName(map.id) && String(text).includes(mapName(map.id))).map(map => map.id);
+  const wikiMatches = fromText(guideMaps);
+  const fallback = wikiMatches.length === 1 ? wikiMatches[0] : !wikiMatches.length && maps.length === 1 ? maps[0].id : null;
+  let context = fallback, entry = null;
   const groups = new Map();
-  // 保留原段落和图文关系。同一个地图内各配图按原顺序排列，纯攻略文字仍可直接阅读。
   for (const block of [...rich.children]) {
     const linked = [...block.querySelectorAll('a[data-map]')];
     if (block.matches('a[data-map]')) linked.unshift(block);
-    const ids = new Set(linked.map(link => link.getAttribute('data-map')));
-    // 文字标题也可能明确地图。仅唯一命中时才更新上下文。
-    if (!ids.size && !block.querySelector('img') && !block.matches('img')) {
-      const names = new Set(maps.filter(map => block.textContent.includes(mapName(map.id))).map(map => map.id));
-      if (names.size === 1) ids.add([...names][0]);
+    const ids = new Set(linked.map(link => resolve(link.getAttribute('data-map'))).filter(Boolean));
+    if (!ids.size && !block.querySelector('img') && !block.matches('img')) for (const id of fromText(block.textContent)) ids.add(id);
+    if (ids.size || linked.length) {
+      const nextContext = ids.size === 1 ? [...ids][0] : null;
+      if (nextContext !== context || linked.length) entry = null;
+      context = nextContext;
     }
-    if (ids.size) {
-      context = ids.size === 1 ? [...ids][0] : null;
-      entry = null;
+    const matched = matchGuideObjective(model, context, block.textContent, linked[0]?.getAttribute('data-marker'));
+    if (matched) {
+      entry = matched;
+      if (!context && matched.maps.length === 1) context = matched.maps[0];
     }
-    // 少数攻略的标题直接使用目标原文，能精确区分同图多个目标。
-    const candidates = model.entries.filter(item => item.maps.includes(context) && item.objective.text &&
-      block.textContent.trim() === item.objective.text.trim());
-    if (candidates.length === 1) entry = candidates[0];
-    if (!block.matches('img') && !block.querySelector('img')) continue;
     const mapEntries = maps.find(map => map.id === context)?.entries || [];
     const done = entry ? completed(entry) : mapEntries.length > 0 && mapEntries.every(completed);
-    if (context === currentMap && context && !done) continue;
     const key = `${context || ''}:${done ? 'done' : 'other'}`;
     let group = groups.get(key);
     if (!group) {
       group = doc.createElement('details');
       group.className = 'quest-guide-map-group';
       group.dataset.mapId = context || '';
+      group.dataset.completed = String(done);
+      group.open = Boolean(context && context === currentMap && !done);
       const summary = doc.createElement('summary');
-      summary.textContent = `${context ? mapName(context) : '通用 / 未指定地图'}${done ? ' · 已完成' : ''} · 攻略图`;
+      summary.textContent = `${context ? mapName(context) : '通用 / 未指定地图'}${done ? ' · 已完成' : ''} · 攻略图文`;
       group.append(summary);
-      rich.insertBefore(group, block);
       groups.set(key, group);
     }
+    if (entry) block.dataset.objectiveIndex = String(entry.index);
     group.append(block);
   }
+  const priority = group => group.dataset.mapId === currentMap ? (group.open ? 0 : 1) : group.dataset.mapId ? 2 : 3;
+  for (const group of [...groups.values()].sort((a, b) => priority(a) - priority(b))) rich.append(group);
+}
+
+/** 仅返回已收录的点位；模糊目标有多个点时不替用户任选。 */
+export function guideNavigationTarget(model, mapId, text, marker, coordinates = null) {
+  let entry = matchGuideObjective(model, mapId, text, marker);
+  const all = model.entries.flatMap(item => item.points.map(({ point }) => ({ entry: item, point })))
+    .filter(({ point }) => point.map === mapId);
+  const byMarker = marker && all.find(({ point }) => point.id === marker || point.markerId === marker);
+  if (byMarker) return { entry: byMarker.entry, point: byMarker.point, points: [byMarker.point] };
+  if (coordinates && Number.isFinite(coordinates.x) && Number.isFinite(coordinates.z)) {
+    const hits = all.filter(({ point }) => Math.hypot(point.x - coordinates.x, point.z - coordinates.z) <= 1);
+    const hit = hits.length === 1 ? hits[0] : null;
+    const point = hit?.point || { ...coordinates, map: mapId };
+    return { entry: hit?.entry || entry, point, points: [point] };
+  }
+  // 地图已确认且只有一个实际收录点时，也能从无目标标题的攻略跳转。
+  const candidates = (entry ? all.filter(item => item.entry === entry) : all).map(({ point }) => point);
+  const point = candidates.length === 1 ? candidates[0] : null;
+  if (!entry && point) entry = all.find(item => item.point === point)?.entry || null;
+  return { entry, point, points: entry ? candidates : [] };
 }
 
 /** 缩略图兼容键盘，阻断外层链接和任务/地图的点击处理。 */

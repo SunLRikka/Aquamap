@@ -45,63 +45,67 @@ function hookKeyMap(keys) {
   return map;
 }
 
-function useSystemHotkey(name, accel, observable) {
-  // Raw Input can prevent the observer receiving the big-map function key.
-  // Text, navigation and editing keys (including combinations) never use an exclusive registration.
-  return /^F(?:[1-9]|1\d|2[0-4])$/.test(String(accel).split('+').pop()) &&
-    (name === 'bigMapHotkey' || !observable);
+function useSystemHotkey(_name, accel) {
+  const identity = shortcutIdentity(accel);
+  return identity.includes('+') || /^F(?:[1-9]|1\d|2[0-4])$/.test(identity);
 }
 
 function systemVariants(accel) {
   const variants = [accel];
-  if (!accel.split('+').includes('Shift')) variants.push('Shift+' + accel);
+  // 保留游戏按住 Shift 奔跑时使用功能键的历史兼容行为；普通组合键严格匹配。
+  if (/^F(?:[1-9]|1\d|2[0-4])$/.test(accel)) variants.push('Shift+' + accel);
   return variants;
 }
 
-/** Registers only function-key bindings while EFT is verified foreground. */
-function createSystemHotkeyGate({ readForeground, appFocused, list, register, unregister, report = () => {} }) {
+/** 系统热键覆盖桌面；本应用有焦点时交还给 DOM，以便输入框和录入器收到原始按键。 */
+function createSystemHotkeyGate({ appFocused, list, register, unregister, report = () => {} }) {
   const live = new Map();
   const retryAt = new Map();
-  let epoch = 0, busy = false, stopped = false;
+  let stopped = false;
   function release(name) {
     retryAt.delete(name);
     const binding = live.get(name);
     if (!binding) return;
     live.delete(name);
-    for (const accel of binding.accels) unregister(accel);
+    for (const accel of binding.registered) unregister(accel);
   }
   function releaseAll() {
-    epoch++;
     retryAt.clear();
     for (const name of [...live.keys()]) release(name);
   }
-  async function sync() {
-    if (stopped || busy) return;
+  function sync() {
+    if (stopped) return;
     if (appFocused()) { releaseAll(); return; }
-    const version = epoch;
-    busy = true;
-    try {
-      const foreground = await readForeground().catch(() => null);
-      if (stopped || version !== epoch || appFocused() || foreground !== true) { releaseAll(); return; }
-      const entries = new Map(list().map(binding => [binding.name, binding]));
-      for (const [name, binding] of live) if (entries.get(name)?.accel !== binding.accel) release(name);
-      for (const [name, binding] of entries) {
-        if (live.has(name) || (retryAt.get(name) || 0) > Date.now()) continue;
-        const item = { accel: binding.accel, accels: [] };
-        const invoke = async () => {
-          if (stopped || appFocused() || live.get(name) !== item) return;
-          const fg = await readForeground().catch(() => null);
-          if (fg !== true || appFocused()) { releaseAll(); return; }
-          const current = list().find(b => b.name === name);
-          if (live.get(name) === item && current?.accel === item.accel) current.action();
-        };
-        for (const accel of systemVariants(binding.accel)) {
-          try { if (register(accel, invoke)) item.accels.push(accel); } catch {}
-        }
-        if (item.accels.length) live.set(name, item);
-        else { retryAt.set(name, Date.now() + 5000); report(name, binding.accel); }
+    const entries = new Map(list().map(binding => [binding.name, binding]));
+    const exact = new Set([...entries.values()].map(binding => shortcutIdentity(binding.accel)));
+    const desired = new Map([...entries].map(([name, binding]) => [name,
+      systemVariants(binding.accel).filter((accel, index) => index === 0 || !exact.has(shortcutIdentity(accel)))]));
+    // 先释放旧绑定，显式 Shift+F 键优先于原有功能键衍生的 Shift 变体。
+    for (const [name, binding] of live) {
+      if (desired.get(name)?.join('|') !== binding.wanted.join('|')) release(name);
+    }
+    for (const [name, binding] of entries) {
+      if (live.has(name) || (retryAt.get(name) || 0) > Date.now()) continue;
+      const wanted = desired.get(name);
+      const item = { wanted, registered: [] };
+      const invoke = () => {
+        if (stopped || appFocused() || live.get(name) !== item) return;
+        const current = list().find(b => b.name === name);
+        if (current?.accel === binding.accel) current.action();
+      };
+      for (const accel of wanted) {
+        try { if (register(accel, invoke)) item.registered.push(accel); } catch {}
+        // 主键没注册成功时不要单独占用衍生键，等下次重试完整绑定。
+        if (accel === binding.accel && !item.registered.length) break;
       }
-    } finally { busy = false; }
+      if (item.registered.length) {
+        live.set(name, item);
+        retryAt.delete(name);
+      } else {
+        retryAt.set(name, Date.now() + 5000);
+        report(name, binding.accel);
+      }
+    }
   }
   return { sync, release, releaseAll, stop() { stopped = true; releaseAll(); } };
 }

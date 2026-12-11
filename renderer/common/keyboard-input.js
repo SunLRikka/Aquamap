@@ -10,7 +10,9 @@ export function wireLocalHotkeys(win, send) {
     if (!event.isTrusted || event.repeat || event.isComposing || isEditableKeyEvent(event, win.document)) return;
     const { code, ctrlKey, altKey, shiftKey, metaKey } = event;
     setTimeout(() => {
-      if (!event.defaultPrevented && win.document.hasFocus()) send({ code, ctrlKey, altKey, shiftKey, metaKey });
+      if (!event.defaultPrevented && win.document.hasFocus() && !isEditableKeyEvent(event, win.document)) {
+        send({ code, ctrlKey, altKey, shiftKey, metaKey });
+      }
     }, 0);
   });
 }

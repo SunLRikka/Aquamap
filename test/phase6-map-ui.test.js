@@ -186,7 +186,14 @@ function objectiveDom() {
     addEventListener(type, fn) { this.handlers[type] = fn; }
     click() { if (!this.disabled) this.handlers.click?.({ stopPropagation() {}, preventDefault() {} }); }
     scrollIntoView() { this.scrolled = true; }
-    matches(selector) { return selector.startsWith('.') ? this.classList.contains(selector.slice(1)) : this.id === selector.slice(1); }
+    matches(selector) {
+      if (selector === '[data-objective-index]') return this.dataset.objectiveIndex != null;
+      if (selector.includes(' ')) {
+        const [ancestor, child] = selector.split(' ');
+        return this.matches(child) && Boolean(this.parent?.closest(ancestor));
+      }
+      return selector.startsWith('.') ? this.classList.contains(selector.slice(1)) : this.id === selector.slice(1);
+    }
     querySelectorAll(selector) { return this.children.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]); }
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
     closest(selector) { return this.matches(selector) ? this : this.parent?.closest(selector); }
@@ -204,7 +211,7 @@ function objectiveDom() {
   return { root, card, createElement: tag => new Element(tag), querySelectorAll: sel => root.querySelectorAll(sel) };
 }
 
-async function objectiveHarness() {
+async function objectiveHarness(guide = null) {
   const { questObjectiveModel, objectiveMapGroups } = await import('../renderer/common/phase6-map-ui.js');
   const doc = objectiveDom();
   const point = (map, x, z) => ({ map, x, z, y: 0 });
@@ -216,26 +223,27 @@ async function objectiveHarness() {
     { id: 'e', type: 'visit', text: '第五张地图目标', maps: ['mapE'] },
   ] };
   const state = { map: 'mapA' }, calls = [];
+  const view = { clearKeyLink() {}, clearSwitchLink() {}, player: null, setStoryPin(pin) { this.storyPin = pin; }, clearStoryPin() { this.storyPin = null; } };
   const ctx = vm.createContext({
     document: doc, $: () => doc.card,
     quest: { dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), guides: {}, priceIndex: {} },
     questLine: { ignored: new Set(), done: new Set() },
     api: { gotoMap: sel => calls.push(['goto', sel.id, sel.x, sel.z]), selectMap: sel => calls.push(['select', sel.id]) },
-    view: { clearKeyLink() {}, clearSwitchLink() {}, player: null },
+    view,
     questObjectiveModel, objectiveMapGroups, currentMapId: () => state.map, focusWorld: (x, z) => calls.push(['focus', x, z]),
     typeLabel: t => t, mapNameOf: id => id, questItemName: id => id, questOwnersOf: () => new Set(),
     questBringList: () => ({ empty: true }), questInventory: { create: () => doc.createElement('div') },
-    guideOf: () => null, zhWikiUrl: () => 'https://example.test/', escapeHtml: String,
+    guideOf: () => guide, zhWikiUrl: () => 'https://example.test/', escapeHtml: String,
     questBringHtml: () => '', questGuideHtml: () => '', questValueHtml: () => '', wireGuideContent() {},
     syncQuestLayer() {}, renderQuestCarry() {}, saveQuestCfg() {},
   });
-  const start = source.indexOf('function navigateQuestObjective(');
+  const start = source.indexOf('let pendingQuestTarget = null;');
   const end = source.indexOf('/** 状态栏临时说一句话', start);
   vm.runInContext(source.slice(start, end), ctx);
   const cardStart = source.indexOf('function showQuestCard(');
   const nextStart = source.indexOf('\nfunction ', cardStart + 1);
   vm.runInContext(source.slice(cardStart, nextStart), ctx);
-  return { doc, ctx, task, state, calls };
+  return { doc, ctx, task, state, calls, view };
 }
 
 function objectiveLabels(container) {
@@ -439,7 +447,7 @@ test('顶层 Lightbox：放大缩小、拖动、键盘复位、空白和 ESC 关
   assert.equal(dialog.open, false);
 });
 
-test('攻略图按已有地图深链折叠，当前未完成图直显，已完成及无归属图可展开', async () => {
+test('攻略图文整体按地图分组，当前未完成图文置顶展开，已完成及无归属图可展开', async () => {
   const { questObjectiveModel, groupGuideImages } = await import('../renderer/common/phase6-map-ui.js');
   const doc = referenceDom();
   const rich = doc.createElement('section');
@@ -454,7 +462,12 @@ test('攻略图按已有地图深链折叠，当前未完成图直显，已完�
     { id: 'other', maps: ['mapB'], text: '其他图' },
   ] }, 'mapA');
   groupGuideImages(rich, model, 'mapA', id => id, entry => entry.objective.id === 'done', 'mapA、mapB');
-  assert.equal(aTodo.parent, rich);
+  assert.equal(aTodo.parent, rich.children[0]);
+  assert.equal(todoTitle.parent, aTodo.parent);
+  assert.equal(doneTitle.parent, aDone.parent);
+  assert.equal(aTodo.parent.dataset.mapId, 'mapA');
+  assert.ok(aTodo.parent.open);
+  assert.equal(aTodo.dataset.objectiveIndex, '1');
   for (const [block, id, label] of [[unknown, '', '通用'], [aDone, 'mapA', '已完成'], [b, 'mapB', 'mapB']]) {
     assert.equal(block.parent.tagName, 'details');
     assert.equal(block.parent.dataset.mapId, id);
@@ -462,4 +475,81 @@ test('攻略图按已有地图深链折叠，当前未完成图直显，已完�
     assert.ok(block.parent.children[0].textContent.includes(label));
   }
   assert.equal(rich.querySelectorAll('img').length, 4);
+});
+
+
+test('任务地图别名与中文关键词归一，优先真实点位，未知地图不编造坐标', async () => {
+  const { createQuestMapResolver, normalizeQuestMaps, questObjectiveModel } = await import('../renderer/common/phase6-map-ui.js');
+  const maps = { ground: { key: 'ground-zero', name: '中心区' }, factory: { key: 'factory', name: '工厂' }, lab: { key: 'the-lab', name: '实验室' } };
+  const available = [{ id: 'halloween-factory', key: 'factory', name: '工厂疫区' }];
+  const resolver = createQuestMapResolver(maps, available);
+  assert.equal(resolver.resolve('65b8d6f5cdde2479cb2a3125'), 'ground');
+  assert.equal(resolver.resolve('59fc81d786f774390775787e'), 'factory');
+  assert.equal(resolver.resolve('halloween-factory'), 'halloween-factory');
+  assert.deepEqual(resolver.fromText('在工厂疫区搜索'), ['halloween-factory']);
+  const task = { maps: ['ground-zero-21'], objectives: [
+    { maps: ['65b8d6f5cdde2479cb2a3125'], spots: [{ map: 'ground-zero', x: 0, z: 7 }] },
+    { text: '在实验室查找线索', zones: [{ x: 0, z: 10 }] },
+    { maps: ['factory', 'lab'], spots: [{ x: 1, z: 2 }] },
+  ] };
+  normalizeQuestMaps({ maps, tasks: [task] }, available);
+  assert.deepEqual(task.maps, ['ground', 'lab', 'factory']);
+  assert.equal(task.objectives[0].spots[0].map, 'ground');
+  assert.equal(task.objectives[1].zones[0].map, 'lab');
+  assert.equal(task.objectives[2].spots[0].map, undefined);
+  assert.equal(questObjectiveModel(task, 'lab').maps[0].id, 'lab');
+});
+
+test('攻略深链优先标记 ID 或明确坐标，中文目标唯一匹配可定位，多点不盲选', async () => {
+  const { questObjectiveModel, guideNavigationTarget } = await import('../renderer/common/phase6-map-ui.js');
+  const a = { map: 'm', id: 'marker-a', x: 1, z: 2 }, b = { map: 'm', x: 4, z: 6 }, c = { map: 'm', x: 8, z: 9 };
+  const model = questObjectiveModel({ maps: ['m'], objectives: [
+    { text: '寻找科学家办公室的钥匙', spots: [a] },
+    { text: '取得遗失的硬盘', spots: [b, c] },
+  ] }, 'm');
+  assert.equal(guideNavigationTarget(model, 'm', '其他说明', 'marker-a').point, a);
+  assert.equal(guideNavigationTarget(model, 'm', '寻找科学家办公室的钥匙 📍在地图上查看').point, a);
+  assert.equal(guideNavigationTarget(model, 'm', '取得遗失的硬盘').point, null);
+  assert.equal(guideNavigationTarget(model, 'm', '取得遗失的硬盘', null, { x: 4, z: 6 }).point, b);
+  assert.equal(guideNavigationTarget(model, 'm', '无关文字').point, null);
+});
+
+
+test('目标选中与图钉定位同图即时生效，跨图等待目标地图加载且不残留上一目标图钉', async () => {
+  const { doc, ctx, task, state, view, calls } = await objectiveHarness();
+  const panel = ctx.questObjectives(task, 'mapA'); doc.root.appendChild(panel);
+  panel.querySelector('.quest-obj-go').click();
+  assert.equal(view.storyPin.x, 1);
+  assert.equal(view.storyPin.z, 2);
+  assert.equal(panel.querySelector('.quest-obj-target').dataset.objectiveIndex, '0');
+  const other = panel.querySelectorAll('.quest-objective-map-group').find(group => group.dataset.mapId === 'mapD');
+  other.querySelector('.quest-obj-go').click();
+  assert.deepEqual(calls.at(-1), ['goto', 'mapD', 40, 50]);
+  assert.equal(view.storyPin.x, 1);
+  state.map = 'mapD'; ctx.applyPendingQuestTarget();
+  assert.equal(view.storyPin.x, 40);
+  assert.equal(view.storyPin.z, 50);
+  assert.equal(panel.querySelector('.quest-obj-target').dataset.objectiveIndex, '1');
+  const current = ctx.questObjectives(task, 'mapD');
+  assert.equal(current.querySelector('.quest-obj-target').dataset.objectiveIndex, '1');
+  state.map = 'mapA';
+  const text = panel.querySelectorAll('.quest-obj').find(row => row.dataset.objectiveIndex === '2');
+  text.querySelector('.quest-obj-go').click();
+  assert.equal(view.storyPin, null);
+  assert.equal(panel.querySelector('.quest-obj-target').dataset.objectiveIndex, '2');
+});
+
+
+test('目标行攻略按钮打开对应地图的图文并高亮原目标段落', async () => {
+  const { doc, ctx, task } = await objectiveHarness({ guideHtml: '<p>攻略</p>' });
+  ctx.showQuestCard({ id: task.id }, null);
+  const group = doc.createElement('details'); group.className = 'quest-guide-map-group'; group.dataset.mapId = 'mapD'; group.open = false;
+  const paragraph = doc.createElement('p'); paragraph.dataset.objectiveIndex = '1'; paragraph.textContent = '外图目标攻略';
+  group.append(paragraph); doc.card.append(group);
+  const panel = ctx.questObjectives(task, 'mapA'); doc.root.appendChild(panel);
+  const other = panel.querySelectorAll('.quest-objective-map-group').find(node => node.dataset.mapId === 'mapD');
+  other.querySelector('.quest-guide-go').click();
+  assert.ok(group.open);
+  assert.ok(paragraph.classList.contains('quest-guide-target'));
+  assert.ok(paragraph.scrolled);
 });

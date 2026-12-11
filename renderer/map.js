@@ -15,7 +15,7 @@ import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode } from './co
 import { createQuestInventory } from './common/quest-inventory.js';
 import { storyCascadeTargets, storyPointGroups } from './common/story-progress.js';
 import { isEditableKeyEvent, wireLocalHotkeys, beginKeyCapture } from './common/keyboard-input.js';
-import { appendWikiDetails, groupTasksByMap, questObjectiveModel, wireLightboxImage, createReferenceLightbox, groupGuideImages, objectiveMapGroups } from './common/phase6-map-ui.js';
+import { appendWikiDetails, groupTasksByMap, questObjectiveModel, wireLightboxImage, createReferenceLightbox, groupGuideImages, objectiveMapGroups, createQuestMapResolver, normalizeQuestMaps, guideNavigationTarget } from './common/phase6-map-ui.js';
 
 const $ = (sel) => document.querySelector(sel);
 wireLocalHotkeys(window, key => window.api.localHotkey(key));
@@ -534,8 +534,8 @@ function renderLegend() {
     textWrap.classList.toggle('off', !canHideText);
     textWrap.title = canHideText
       ? `在地图与雷达上显示 / 隐藏「${group.label}」的文字（关掉只留图标）`
-      : (group.id === 'g-label'
-        ? '地名本身就是文字：取消左边的勾选就能整类隐藏'
+      : (['g-label', 'g-room-label'].includes(group.id)
+        ? '这类标记本身就是文字：取消左边的勾选就能整类隐藏'
         : '这一类在地图上只有图标 / 图形，没有文字');
     textBox.addEventListener('change', () => {
       const patch = {};
@@ -589,8 +589,8 @@ function renderLegend() {
         ? legendSwatch(it.swatch, it.color, it.initial)
         : iconList.length
           ? `<span class="legend-icons">${iconList.map((f) => `<img class="legend-icon" src="app://data/icons/${f}" alt="">`).join('')}</span>`
-          : it.id === 'label' || it.id === 'labelUpper'
-            ? '<span class="legend-glyph" title="地图上的地名文字">Aa</span>'
+          : ['label', 'labelUpper', 'roomLabel'].includes(it.id)
+            ? '<span class="legend-glyph" title="地图文字标记">Aa</span>'
             : `<span class="legend-dot" style="background:${it.color}"></span>`;
       // 队友昵称是**网络来的字符串**，一律转义再进 innerHTML（不然能被注入 HTML）
       const safeLabel = escapeHtml(it.label);
@@ -1889,6 +1889,7 @@ async function applyMainState(s) {
   }
   // 1b) 资料库跳转过来的目标点：图装好了才聚焦（否则 focusWorld 拿不到投影）
   applyPendingFocus();
+  applyPendingQuestTarget();
   // 1b2) 钥匙卡片跨图"切到下一处"：同样等图装好，再把卡片重开在那把锁上
   applyPendingKeyCard();
   // 1c) 剧情步骤的落点：同上，图装好了才能 unproject
@@ -2584,7 +2585,7 @@ function fmtNum(n) {
 /** 地图 id -> 中文名（任务行角标/切换提示里显示地图名用） */
 function mapNameOf(mapId) {
   const m = quest.dump && quest.dump.maps && quest.dump.maps[mapId];
-  return (m && m.name) || '未知地图';
+  return (m && m.name) || state.maps?.find(map => map.id === mapId)?.name || '未知地图';
 }
 
 function questItemName(id) {
@@ -2664,7 +2665,12 @@ function showQuestCard(item, zone) {
   const inventoryPanel = questInventory.create(task.id);
   const inventoryAnchor = card.querySelector('[data-quest-demands]') || card.querySelector('.qv-block') || card.querySelector('.info-actions');
   inventoryAnchor.before(inventoryPanel);
-  inventoryPanel.after(questObjectives(task, mapId));
+  const objectives = questObjectives(task, mapId);
+  inventoryPanel.after(objectives);
+  if (obj) {
+    const index = (task.objectives || []).indexOf(obj);
+    objectives.revealObjective({ index }, mapId);
+  }
   card.querySelector('#info-close').addEventListener('click', () => {
     card.classList.add('hidden');
     view.clearSwitchLink();   // 卡关了，撤离点→闸那条黄虚线也一起收掉
@@ -2708,7 +2714,7 @@ function groupLabel(group) {
     transit: '马拉松转移点', boss: 'Boss', spawn: '出生点',
     spawn_pmc: 'PMC 出生点', spawn_scav: 'Scav 出生点', spawn_all: '共用出生点', lock: '钥匙锁',
     switch: '开关', hazard: '危险', weapon: '固定武器', loose: '散落物资',
-    btrStop: 'BTR站点', label: '地名', labelUpper: '室内地名', wikiKey: '钥匙刷点', wikiDoll: '玩偶刷点',
+    btrStop: 'BTR站点', label: '地名', labelUpper: '室内地名', roomLabel: '房间号', wikiKey: '钥匙刷点', wikiDoll: '玩偶刷点',
   };
   if (group && group.startsWith('loot:')) return '物资箱';
   if (group && group.startsWith('season:')) return '赛季文件刷点';
@@ -3902,7 +3908,7 @@ function initQuests() {
     if (state.questLogProgress) applyQuestLogProgress(state.questLogProgress);
     refreshQuests();
   }).catch(() => refreshQuests());
-  ensureGuideData();
+  ensureGuideData().then(() => { if (quest.dump) refreshQuests({ listOnly: true }); });
   ensurePriceIndex(); // 0.3MB，后台预取，任务卡打开时就能算总价
 }
 
@@ -3946,7 +3952,7 @@ function ensureQuestData() {
     const res = await fetch('app://data/quests-dump.json');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const dump = await res.json();
-    quest.dump = dump;
+    quest.dump = normalizeQuestMaps(dump, state.maps);
     // fence 上游叫「商人」，按用户要求显示成「黑商」（复制一份，别改原 dump）
     quest.tradersById = new Map((dump.traders || []).map((t) => [
       t.id, t.slug === 'fence' ? { ...t, name: '黑商' } : t,
@@ -6988,9 +6994,9 @@ function questGuideHtml(guide) {
 function wireGuideContent(card, task, mapId, guide) {
   const model = questObjectiveModel(task, mapId);
   const completed = entry => questLine.done?.has(task.id) || quest.hiddenObjectives.has(entry.objective.id);
-  // 先读攻略内原有的 data-map，随后仍按原约定移除 Wiki 地图跳转。
+  const resolver = createQuestMapResolver(quest.dump?.maps, state.maps);
   for (const rich of card.querySelectorAll('.qg-guide')) {
-    groupGuideImages(rich, model, mapId, mapNameOf, completed, guide?.map);
+    groupGuideImages(rich, model, mapId, mapNameOf, completed, guide?.map, resolver);
   }
   for (const img of card.querySelectorAll('.qg-rich img[data-shot]')) {
     const name = img.getAttribute('data-shot');
@@ -7002,14 +7008,36 @@ function wireGuideContent(card, task, mapId, guide) {
     wireLightboxImage(img, openReferenceImage, img.alt || '任务攻略配图');
   }
   for (const a of card.querySelectorAll('.qg-rich a[data-map]')) {
-    // 用户 2026-11-15："跳转功能也别留，图钉也别留，这没用！"
-    // 这条是攻略正文从 Wiki 带过来的 `<a data-map>📍在地图上查看</a>`（不是我们画的按钮，
-    // 所以前两次按「在地图上查看」搜源码都搜不到）。整条删掉，并把包着它的「【】」一起收掉。
-    const prev = a.previousSibling;
-    const next = a.nextSibling;
-    if (prev && prev.nodeType === 3) prev.nodeValue = String(prev.nodeValue).replace(/【\s*$/, '');
-    if (next && next.nodeType === 3) next.nodeValue = String(next.nodeValue).replace(/^\s*】/, '');
-    a.remove();
+    const targetMap = resolver.resolve(a.getAttribute('data-map'));
+    const block = a.closest('p, li, div') || a;
+    const coordinates = ['data-x', 'data-z'].every(attr => a.hasAttribute(attr) && a.getAttribute(attr).trim() !== '')
+      ? { x: Number(a.getAttribute('data-x')), z: Number(a.getAttribute('data-z')) } : null;
+    const target = targetMap && guideNavigationTarget(model, targetMap, block.textContent, a.getAttribute('data-marker'), coordinates);
+    if (!targetMap) {
+      a.removeAttribute('href');
+      a.textContent = '地图未收录';
+      continue;
+    }
+    // Wiki 的标记 ID 并非总能对应任务坐标。没有可靠点位时只切图，并保留关联目标。
+    a.textContent = target.point ? '定位到地图' : target.entry ? '查看目标' : '查看地图';
+    a.title = target.point ? '在地图上高亮此位置' : target.points.length ? '此目标有多个收录点，可逐个定位' : '攻略没有可确认的坐标';
+    a.addEventListener('click', e => {
+      e.preventDefault();
+      navigateQuestObjective(targetMap, target.point, task, target.entry);
+    });
+    if (!target.point && target.points.length > 1) {
+      const choices = document.createElement('span');
+      choices.className = 'quest-guide-points';
+      target.points.forEach((point, index) => {
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.textContent = `点位 ${index + 1}`;
+        go.title = `${point.x.toFixed(1)}, ${point.z.toFixed(1)}`;
+        go.addEventListener('click', () => navigateQuestObjective(targetMap, point, task, target.entry));
+        choices.append(go);
+      });
+      a.after(choices);
+    }
   }
   for (const a of card.querySelectorAll('.qg-rich a[data-item]')) {
     a.addEventListener('click', (e) => {
@@ -7598,13 +7626,61 @@ function questRow(task, mapId, opts = {}) {
   return row;
 }
 
-/** 切换地图或目标点，复用资料库的跨图聚焦 IPC（新图装载完成后执行定位）。 */
-function navigateQuestObjective(mapId, point = null) {
+// 仅记录本次导航。切图发生在异步 IPC 回调中，目标高亮要等新图装载完毕。
+let pendingQuestTarget = null;
+let selectedQuestTarget = null;
+let selectedQuestPin = null;
+function highlightQuestTarget(task, entry, mapId) {
+  for (const row of document.querySelectorAll('.quest-obj-target')) row.classList.remove('quest-obj-target');
+  if (!task || !entry) return;
+  for (const panel of document.querySelectorAll('.quest-objectives')) {
+    if (panel.dataset.taskId !== task.id) continue;
+    panel.revealObjective?.(entry, mapId);
+  }
+}
+
+function applyPendingQuestTarget() {
+  if (!pendingQuestTarget || currentMapId() !== pendingQuestTarget.mapId) return;
+  const { mapId, point, task, entry } = pendingQuestTarget;
+  pendingQuestTarget = null;
+  selectedQuestTarget = { taskId: task?.id, index: entry?.index, mapId };
+  if (selectedQuestPin && view.storyPin === selectedQuestPin) view.clearStoryPin?.();
+  selectedQuestPin = null;
+  if (point) {
+    selectedQuestPin = { x: point.x, z: point.z, label: entry?.objective.text || task?.name || '任务目标' };
+    view.setStoryPin?.(selectedQuestPin);
+  }
+  highlightQuestTarget(task, entry, mapId);
+}
+
+/** 切换地图或目标点，复用资料库跨图聚焦 IPC；地图图钉只用于本次定位。 */
+function navigateQuestObjective(mapId, point = null, task = null, entry = null) {
   if (!mapId) return;
-  if (point && Number.isFinite(point.x) && Number.isFinite(point.z)) {
-    if (currentMapId() === mapId) focusWorld(point.x, point.z);
-    else api.gotoMap({ id: mapId, x: point.x, z: point.z });
-  } else if (currentMapId() !== mapId) api.selectMap({ id: mapId });
+  const located = point && Number.isFinite(point.x) && Number.isFinite(point.z);
+  pendingQuestTarget = { mapId, point: located ? point : null, task, entry };
+  if (currentMapId() === mapId) {
+    if (located) focusWorld(point.x, point.z);
+    applyPendingQuestTarget();
+  } else if (located) api.gotoMap({ id: mapId, x: point.x, z: point.z });
+  else api.selectMap({ id: mapId });
+}
+
+function revealQuestGuide(task, entry, mapId) {
+  const card = $('#info-card');
+  if (card.dataset.taskId !== task.id || card.classList.contains('hidden')) showQuestCard({ id: task.id }, null);
+  for (const node of card.querySelectorAll('.quest-guide-target')) node.classList.remove('quest-guide-target');
+  const blocks = [...card.querySelectorAll('.quest-guide-map-group [data-objective-index]')];
+  const block = blocks.find(node => node.dataset.objectiveIndex === String(entry.index) && node.closest('.quest-guide-map-group')?.dataset.mapId === mapId)
+    || blocks.find(node => node.dataset.objectiveIndex === String(entry.index));
+  const group = block?.closest('.quest-guide-map-group');
+  if (group) {
+    group.open = true;
+    block.classList.add('quest-guide-target');
+    block.scrollIntoView({ block: 'nearest' });
+  } else {
+    const fallback = [...card.querySelectorAll('.quest-guide-map-group')].find(node => node.dataset.mapId === mapId) || card.querySelector('.qg-guide');
+    if (fallback) { if (fallback.tagName === 'DETAILS') fallback.open = true; fallback.scrollIntoView({ block: 'nearest' }); }
+  }
 }
 
 function refreshQuestCardForMap(preserveLocation = false) {
@@ -7617,6 +7693,7 @@ function refreshQuestCardForMap(preserveLocation = false) {
 function questObjectives(task, mapId) {
   const panel = document.createElement('section');
   panel.className = 'quest-objectives';
+  panel.dataset.taskId = task.id;
   const model = questObjectiveModel(task, mapId);
   const toolbar = document.createElement('div');
   toolbar.className = 'quest-objectives-toolbar';
@@ -7636,6 +7713,8 @@ function questObjectives(task, mapId) {
     const line = document.createElement('div');
     line.className = 'quest-obj' + (o.optional ? ' optional' : '');
     line.dataset.objectiveIndex = String(entry.index);
+    line.dataset.mapId = groupMap || '';
+    if (selectedQuestTarget && selectedQuestTarget.taskId === task.id && selectedQuestTarget.index === entry.index && selectedQuestTarget.mapId === groupMap) line.classList.add('quest-obj-target');
     const targets = entry.points.filter(({ point }) => point.map === groupMap).map(({ point }) => point);
     const target = targets[0] || null;
     // 原有隐藏勾选语义：目标全局标记开关，跨图时也保留设置。
@@ -7678,8 +7757,25 @@ function questObjectives(task, mapId) {
       go.className = 'quest-obj-go';
       go.textContent = target.map === mapId ? '定位' : '切图定位';
       go.title = mapNameOf(target.map);
-      go.addEventListener('click', (e) => { e.stopPropagation(); navigateQuestObjective(target.map, target); });
+      go.addEventListener('click', (e) => { e.stopPropagation(); navigateQuestObjective(target.map, target, task, entry); });
       line.appendChild(go);
+    }
+    if (!target && groupMap) {
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.className = 'quest-obj-go';
+      go.textContent = groupMap === mapId ? '查看目标' : '切图查看';
+      go.title = '此目标没有收录坐标';
+      go.addEventListener('click', e => { e.stopPropagation(); navigateQuestObjective(groupMap, null, task, entry); });
+      line.append(go);
+    }
+    if (guideOf(task.id)?.guideHtml) {
+      const guideGo = document.createElement('button');
+      guideGo.type = 'button';
+      guideGo.className = 'quest-obj-go quest-guide-go';
+      guideGo.textContent = '攻略';
+      guideGo.addEventListener('click', e => { e.stopPropagation(); revealQuestGuide(task, entry, groupMap); });
+      line.append(guideGo);
     }
     if (complete(entry)) line.classList.add('obj-hidden');
     container.appendChild(line);
@@ -7697,7 +7793,7 @@ function questObjectives(task, mapId) {
         e.stopPropagation();
         idx = (idx + 1) % targets.length;
         next.textContent = '▶ ' + (idx + 1) + '/' + targets.length;
-        navigateQuestObjective(targets[idx].map, targets[idx]);
+        navigateQuestObjective(targets[idx].map, targets[idx], task, entry);
       });
       alt.appendChild(next);
       container.appendChild(alt);
@@ -7745,11 +7841,15 @@ function questObjectives(task, mapId) {
     toggle.textContent = allOpen ? '收起其他地图及已完成目标' : '展开全部目标';
     toggle.setAttribute('aria-expanded', String(allOpen));
   }
-  function revealObjective(entry) {
-    const line = [...list.querySelectorAll('.quest-obj')].find(row => row.dataset.objectiveIndex === String(entry.index));
+  function revealObjective(entry, targetMap = null) {
+    const rows = [...list.querySelectorAll('.quest-obj')];
+    for (const row of rows) row.classList.remove('quest-obj-target');
+    const matching = rows.filter(row => row.dataset.objectiveIndex === String(entry.index));
+    const line = matching.find(row => row.dataset.mapId === targetMap) || matching[0];
     if (line) {
       const group = line.closest('.quest-objective-map-group');
       if (group) group.open = true;
+      line.classList.add('quest-obj-target');
       line.scrollIntoView({ block: 'nearest' });
       updateToggle();
     }
@@ -7760,6 +7860,7 @@ function questObjectives(task, mapId) {
     updateToggle();
   });
   panel.refreshGroups = render;
+  panel.revealObjective = revealObjective;
   render();
 
   const menu = document.createElement('details');
@@ -7789,8 +7890,7 @@ function questObjectives(task, mapId) {
         go.className = 'quest-obj-go quest-objective-text-go';
         go.textContent = map.id === mapId ? '查看文字目标（无坐标）' : '切图查看文字目标（无坐标）';
         go.addEventListener('click', () => {
-          if (map.id === currentMapId()) revealObjective(entry);
-          else navigateQuestObjective(map.id);
+          navigateQuestObjective(map.id, null, task, entry);
         });
         group.appendChild(go);
       }
@@ -7799,7 +7899,7 @@ function questObjectives(task, mapId) {
         go.type = 'button';
         go.className = 'quest-obj-go quest-objective-point-go';
         go.textContent = `${kind} ${index + 1} · ${point.x.toFixed(1)}, ${point.z.toFixed(1)}`;
-        go.addEventListener('click', () => navigateQuestObjective(map.id, point));
+        go.addEventListener('click', () => navigateQuestObjective(map.id, point, task, entry));
         group.appendChild(go);
       });
     }

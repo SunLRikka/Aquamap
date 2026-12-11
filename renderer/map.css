@@ -1979,3 +1979,15 @@ body.bigmap #bigmap-floors button.active {
 }
 .quest-objective-map-group[open] > summary { margin-bottom: 4px; }
 .quest-obj.obj-hidden > .quest-obj-text { opacity: 0.65; }
+
+/* 任务攻略的图文与地图目标保持同组，当前地图优先。 */
+.quest-guide-map-group[open] > summary { margin-bottom: 5px; }
+.quest-guide-map-group > :not(summary) { margin-inline: 5px; }
+.quest-obj.quest-obj-target, .quest-guide-target {
+  outline: 1px solid var(--accent);
+  background: rgba(34, 211, 238, 0.10);
+  border-radius: 4px;
+}
+.quest-guide-go { flex-shrink: 0; }
+.quest-guide-points { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-left: 4px; }
+.quest-guide-points button { padding: 1px 4px; font-size: 11px; }

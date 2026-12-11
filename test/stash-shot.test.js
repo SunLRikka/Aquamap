@@ -7,8 +7,10 @@ const os = require('node:os');
 const vm = require('node:vm');
 const { buildEconIndex } = require('../src/econ-index');
 const { recognizeStashText, recognizeStashImage, mergeStashResults } = require('../src/stash-shot');
-const { detectStashRegions, detectStashSlots } = require('../src/stash-shot-roi');
-const { createQuestInventoryStore } = require('../src/quest-inventory');
+const { detectStashRegions, detectStashSlots, detectFoundInRaid } = require('../src/stash-shot-roi');
+const { createQuestInventoryStore, taskNeedSummaryFor } = require('../src/quest-inventory');
+const { requiresFirOnly } = require('../src/stash-shot-needs');
+const { filterHideoutNeeds, hideoutNeedsFor } = require('../src/ocr-needs');
 const { recipeMode } = require('../src/game-mode');
 const repo = path.join(__dirname, '..');
 const main = fs.readFileSync(path.join(repo, 'main.js'), 'utf8').replace(/\r\n/g, '\n');
@@ -102,6 +104,8 @@ function fixture(t) {
     fs: { ...fs, statSync: file => ['fixture.png', 'other.png'].includes(file) ? { mtimeMs: file === 'fixture.png' ? 1 : 2 } : fs.statSync(file) }, path, DATA_DIR: path.join(repo, 'data'), nativeImage: { createFromPath: () => ({ isEmpty: () => false, getSize: () => ({ width: image.width, height: image.height }), toBitmap: () => image.pixels }) },
     runOcrFile: async (file, box) => { calls.push({ file, box }); return mockOCR(image, box, file === 'other.png' ? { '0,0': '气体分析仪', '2,0': '电源线×4' } : sampleLabels); }, recognizeStashImage, mergeStashResults,
     questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
+    inventoryDoneIds: () => [], ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
+    taskNeedSummaryFor, requiresFirOnly, filterHideoutNeeds, hideoutNeedsFor,
   });
   vm.runInContext(main.slice(main.indexOf('function inventoryRequest('), main.indexOf('function readQuestInventory(')), context);
   vm.runInContext(main.slice(main.indexOf('let stashPreview = null;'), main.indexOf('function reconcileQuestInventoryProgress(')), context);
@@ -334,8 +338,12 @@ test('连续滚动同一格只计一次、另一个相同物品仍累加', () =>
   const cell = 10, top = 0, x = 100, w = 100;
   const pixels = Array.from({ length: 170 }, (_, y) => Array.from({ length: 30 }, (_, c) => (Math.imul(y + 1, 97) ^ Math.imul(c + 9, 41) ^ Math.imul(y * c + 5, 117)) & 255));
   const make = (offset, ys) => ({ regions: [{ kind: 'stash' }], scroll: { cell, x, w, top, phase: 0, rows: pixels.slice(offset, offset + 100) }, occurrences: ys.map(y => ({ itemId: 'med', name: '一堆药', count: 1, labels: ['药'], box: { x, y, w: cell, h: cell } })), matched: [{ itemId: 'med', count: ys.length }], unresolved: [] });
-  const merged = mergeStashResults([make(0, [20, 50, 80]), make(50, [0, 30, 70]), make(50, [0, 30, 70])]);
-  assert.deepEqual(merged.matched.map(row => [row.itemId, row.count]), [['med', 4]]);
+  const first = make(0, [20, 50, 80]), second = make(50, [0, 30, 70]);
+  first.occurrences[0].foundInRaid = true;
+  second.occurrences[0].foundInRaid = true;
+  second.occurrences[2].foundInRaid = true;
+  const merged = mergeStashResults([first, second, second]);
+  assert.deepEqual(merged.matched.map(row => [row.itemId, row.count, row.foundInRaidCount]), [['med', 4, 3]]);
   assert.deepEqual(merged.unresolved, []);
 });
 
@@ -370,4 +378,113 @@ test('重名且同占格的炖牛肉罐头按图标主体区分大小', async ()
   const result = await recognizeStashImage({ ...image, byText, taskItems: {}, ocrBox: async box => mockOCR(image, box, { '0,0': '炖牛肉罐头', '1,0': '炖牛肉罐头' }) });
   assert.deepEqual(result.matched.map(row => [row.itemId, row.count]), [['57347d7224597744596b4e72', 1], ['57347da92459774491567cf5', 1]]);
   assert.deepEqual(result.unresolved, []);
+});
+
+
+function drawFirBadge(image, slot, color) {
+  // Render a circle and two tick strokes independently of the detector's template.
+  const distance = (x, y, ax, ay, bx, by) => {
+    const dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(x - ax - dx * t, y - ay - dy * t);
+  };
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 18; x++) {
+    const ring = Math.abs(Math.hypot(x - 7.5, y - 7.5) - 6);
+    const tick = Math.min(distance(x, y, 5, 7, 8, 10), distance(x, y, 8, 10, 15, 2));
+    const opacity = Math.max(0, Math.min(1, 1.7 - Math.min(ring, tick)));
+    const i = ((slot.y + slot.h - 18 + y) * image.width + slot.x + slot.w - 20 + x) * 4;
+    for (let c = 0; c < 3; c++) image.pixels[i + c] = Math.round(color[2 - c] * opacity);
+  }
+}
+
+test('白色和金色 FIR 逐物品检测，旋转多格只计一次，汇总总数与带√数量', async () => {
+  const image = gridImage();
+  const region = detectStashRegions(image)[0];
+  const slots = detectStashSlots(image, region);
+  const first = slots.find(s => s.x === image.x && s.y === image.y);
+  const second = slots.find(s => s.x === image.x + image.cell && s.y === image.y);
+  const rotated = slots.find(s => s.rows === 2);
+  drawFirBadge(image, first, [178, 185, 190]);
+  drawFirBadge(image, rotated, [215, 178, 82]);
+  // A bright corner without the ring/tick must not be treated as FIR.
+  for (let y = second.y + second.h - 18; y < second.y + second.h - 4; y++) {
+    const i = (y * image.width + second.x + second.w - 16) * 4;
+    image.pixels.fill(220, i, i + 12 * 4);
+  }
+  assert.equal(detectFoundInRaid(image, first, region.cell), true);
+  assert.equal(detectFoundInRaid(image, second, region.cell), false);
+  assert.equal(detectFoundInRaid(image, rotated, region.cell), true);
+  const result = await recognizeStashImage({ ...image, byText, taskItems: table, ocrBox: async box => mockOCR(image, box, sampleLabels) });
+  assert.deepEqual(result.matched.map(r => [r.itemId, r.count, r.foundInRaidCount]), [['a', 2, 1], ['b', 3, 3]]);
+  assert.deepEqual(result.occurrences.map(r => r.foundInRaid), [true, false, true]);
+});
+
+test('仓库底边越出视口、以及多格物品底边仅部分完整时不进入 OCR', () => {
+  const image = gridImage();
+  const region = { ...detectStashRegions(image)[0], kind: 'stash', viewTop: image.y, viewBottom: image.y + image.cell * 2 - 2 };
+  const slots = detectStashSlots(image, region);
+  assert.ok(slots.length > 0);
+  assert.ok(slots.every(s => s.y + s.h <= region.viewBottom));
+  // Make a two-column item at the bottom but omit one part of its lower divider.
+  const right = image.x + image.cell, bottom = image.y + 2 * image.cell;
+  for (let y = image.y + image.cell + 4; y < bottom - 4; y++) image.pixels.fill(0, (y * image.width + right) * 4, (y * image.width + right + 1) * 4);
+  for (let x = right + 4; x < right + image.cell - 4; x++) image.pixels.fill(0, (bottom * image.width + x) * 4, (bottom * image.width + x + 1) * 4);
+  region.viewBottom = bottom;
+  assert.ok(!detectStashSlots(image, region).some(s => s.x === image.x && s.y === image.y + image.cell));
+});
+
+test('无法对齐时 FIR 与总数各取最大，并与容器累计', () => {
+  const make = (kind, count, foundInRaidCount) => ({ regions: [{ kind }], matched: [{ itemId: 'a', count, foundInRaidCount }] });
+  const merged = mergeStashResults([make('stash', 7, 0), make('stash', 4, 4), make('container', 2, 1), make('container', 3, 0)]);
+  assert.deepEqual(merged.matched.map(r => [r.count, r.foundInRaidCount]), [[10, 5]]);
+});
+
+test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆叠保护', async () => {
+  const { wire } = require('../renderer/common/stash-shot-ui');
+  const { panel, pick, rows, confirm } = uiFixture();
+  const submitted = [];
+  const api = {
+    stashShotState: async () => ({ active: true, files: [] }),
+    onStashShotFile: () => () => {},
+    questInventoryStashPreview: async () => ({ mode: 'pve', rows: [
+      { itemId: 'a', name: 'A', count: 5, foundInRaidCount: 2, requiresFirOnly: true, previousHeld: 3 },
+      { itemId: 'b', name: 'B', count: 4, foundInRaidCount: 1, previousHeld: 2 },
+      { itemId: 'c', name: 'C', count: 7, foundInRaidCount: 4, quantityUncertain: true },
+      { itemId: 'd', name: 'D', count: 2, foundInRaidCount: 0, requiresFirOnly: true, previousHeld: 0 },
+    ] }),
+    questInventoryStashConfirm: async req => { submitted.push(req); },
+  };
+  const state = wire({ api, panel, getMode: () => 'pve' });
+  await state.activate();
+  await pick.dispatch('click');
+  const select = panel.querySelector('.stash-shot-count-mode');
+  const values = () => rows.querySelectorAll('.stash-shot-card').map(card => {
+    const [checked, input] = card.querySelectorAll('input');
+    return [Number(input.value), checked.checked];
+  });
+  assert.equal(select.value, 'smart');
+  assert.deepEqual(values(), [[2, false], [4, true], [7, false], [0, false]]);
+  select.value = 'fir'; select.dispatch('change');
+  assert.deepEqual(values(), [[2, false], [1, false], [4, false], [0, false]]);
+  assert.equal(confirm.disabled, true);
+  select.value = 'all'; select.dispatch('change');
+  assert.deepEqual(values(), [[5, true], [4, true], [7, false], [2, true]]);
+  await confirm.dispatch('click');
+  assert.deepEqual(submitted[0].rows, [{ itemId: 'a', held: 5 }, { itemId: 'b', held: 4 }, { itemId: 'd', held: 2 }]);
+});
+
+test('对齐相邻截图的完整威士忌格只清理同一物品和位置的残缺框', () => {
+  const cell = 10, x = 100, w = 100, top = 0;
+  const pixels = Array.from({ length: 160 }, (_, y) => Array.from({ length: 30 }, (_, c) => (Math.imul(y + 1, 97) ^ Math.imul(c + 9, 41) ^ Math.imul(y * c + 5, 117)) & 255));
+  const make = offset => ({ regions: [{ kind: 'stash' }], scroll: { cell, x, w, top, phase: 0, rows: pixels.slice(offset, offset + 100) }, occurrences: [], matched: [], unresolved: [] });
+  const first = make(0), second = make(50);
+  first.occurrences.push({ itemId: 'whisky', name: '威士忌', count: 1, foundInRaid: true, box: { x, y: 60, w: 10, h: 20 } });
+  const clipped = { reason: '占格不符', text: '威士忌', partialIds: ['whisky'], box: { x, y: 10, w: 10, h: 10 } };
+  const other = { ...clipped, box: { ...clipped.box, x: x + 30 } };
+  const ambiguous = { ...clipped, partialIds: ['whisky', 'other'] };
+  second.unresolved.push(clipped, other, ambiguous);
+  const merged = mergeStashResults([first, second]);
+  assert.deepEqual(merged.matched.map(row => [row.itemId, row.count, row.foundInRaidCount]), [['whisky', 1, 1]]);
+  assert.deepEqual(new Set(merged.unresolved), new Set([other, ambiguous]));
+  assert.equal(mergeStashResults([second]).unresolved.length, 3);
 });

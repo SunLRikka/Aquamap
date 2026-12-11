@@ -116,7 +116,7 @@ test('开关走 markerToggles 同一条通道（落盘 / 雷达同步 / 图例�
   // 图例那一行的勾选框：走和其它标记组完全一样的通道
   assert.match(mapJs, /api\.setConfig\(\{ markerToggles: toggles \}\)/, '改动没有写进配置');
   assert.match(mapJs, /view\.setMarkerToggles\(toggles\)/, '改动没有立刻应用到视图');
-  assert.match(mapJs, /it\.id === 'label' \|\| it\.id === 'labelUpper'/, '室内地名那一行没给「Aa」字形（它不是图标组）');
+  assert.match(mapJs, /\['label', 'labelUpper', 'roomLabel'\]\.includes\(it\.id\)/, '室内地名那一行没给「Aa」字形（它不是图标组）');
   // 老存档没有 labelUpper 这个键时跟着「地名」走（否则升级后突然冒出一屏店名）
   assert.match(view, /if \(key === 'labelUpper' && this\.markerToggles && !\('labelUpper' in this\.markerToggles\)\)/,
     '没有"老存档跟着地名走"的兜底');

@@ -4,10 +4,10 @@
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
 const { createInterface } = require('node:readline');
 const { buildEconIndex } = require('../src/econ-index');
 const { recognizeStashImage, mergeStashResults } = require('../src/stash-shot');
+const { detectStashSlots, detectFoundInRaid } = require('../src/stash-shot-roi');
 const { byText } = buildEconIndex(require('../data/economy-dump.json'));
 const taskItems = { ...require('../data/requirements-dump.json').modes.pve };
 const { buildHideoutIndex } = require('../src/ocr-needs');
@@ -41,7 +41,9 @@ function ocr(file, box) {
 }
 async function run() {
   await initialize;
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'aquamap-stash-regression-'));
+  const artifacts = path.join(__dirname, '..', 'test-artifacts');
+  fs.mkdirSync(artifacts, { recursive: true });
+  const scratch = fs.mkdtempSync(path.join(artifacts, 'stash-regression-'));
   try {
     const results = [];
     for (const [index, original] of files.entries()) {
@@ -52,9 +54,9 @@ async function run() {
       } finally { fs.unlinkSync(file); }
     }
     const merged = mergeStashResults(results);
-    for (const row of merged.matched) console.log('MERGED', row.itemId, row.name, row.count);
+    for (const row of merged.matched) console.log('MERGED', row.itemId, row.name, row.count, 'FIR', row.foundInRaidCount);
     for (const row of merged.unresolved) console.log('MERGED_REVIEW', row.text, row.reason);
-    console.log(`MERGED_SUMMARY ${merged.matched.length} items, ${merged.matched.reduce((n, row) => n + row.count, 0)} count, ${merged.unresolved.length} review`);
+    console.log(`MERGED_SUMMARY ${merged.matched.length} items, ${merged.matched.reduce((n, row) => n + row.count, 0)} count, ${merged.matched.reduce((n, row) => n + row.foundInRaidCount, 0)} FIR, ${merged.unresolved.length} review`);
     const { scrollShift } = require('../src/stash-shot-scroll');
     for (let i = 1; i < results.length; i++) console.log('SHIFT', i - 1, i, scrollShift(results[i - 1].scroll, results[i].scroll));
   } finally { fs.rmdirSync(scratch); }
@@ -67,10 +69,16 @@ async function analyze(file, original) {
     const start = Date.now();
     const result = await recognizeStashImage({ width, height, pixels, byText, taskItems, ocrBox: async box => { calls++; const text = await ocr(file, box); if (process.env.STASH_OCR_TRACE) console.log('CROP', box.x, box.y, box.w, box.h, text.trim()); return text; } });
     console.log(original, `(${calls} crops, ${Date.now() - start}ms)`);
-    for (const region of result.regions) console.log('ROI', region.kind, region.x, region.y, region.w, region.h, `${region.cols}x${region.rows}`);
-    for (const row of result.matched) console.log('MATCH', row.itemId, row.name, row.count, [...new Set(row.labels)].join('/'));
+    for (const region of result.regions) {
+      console.log('ROI', region.kind, region.x, region.y, region.w, region.h, `${region.cols}x${region.rows}`);
+      const image = { width, height, pixels };
+      const slots = detectStashSlots(image, region);
+      for (const slot of slots) console.log('BADGE', slot.x, slot.y, slot.cols, slot.rows, detectFoundInRaid(image, slot, region.cell) ? 'FIR' : 'NO_FIR');
+    }
+    for (const row of result.matched) console.log('MATCH', row.itemId, row.name, row.count, 'FIR', row.foundInRaidCount, [...new Set(row.labels)].join('/'));
+    for (const occurrence of result.occurrences || []) console.log('SLOT', occurrence.box.x, occurrence.box.y, occurrence.box.cols, occurrence.box.rows, occurrence.name, occurrence.count, occurrence.foundInRaid ? 'FIR' : 'NO_FIR');
     for (const row of result.unresolved) console.log('REVIEW', row.text, row.reason);
-    console.log(`SUMMARY ${result.matched.length} items, ${result.matched.reduce((n,r)=>n+r.count,0)} count, ${result.unresolved.length} review`);
+    console.log(`SUMMARY ${result.matched.length} items, ${result.matched.reduce((n,r)=>n+r.count,0)} count, ${result.matched.reduce((n,r)=>n+r.foundInRaidCount,0)} FIR, ${result.unresolved.length} review`);
     return result;
 }
 run().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => { helper.stdin.end('quit\n'); });
