@@ -38,7 +38,9 @@ test('A1 日志目录候选：14 个盘符路径，先整轮 SteamLibrary 再整
 });
 
 test('A2 截图目录固定文档 Screenshots；日志目录全新安装留空，探测不到也清空', () => {
-  assert.match(main, /const DEFAULT_SCREENSHOTS_DIR = path\.join\(\s*os\.homedir\(\), 'Documents', 'Escape from Tarkov', 'Screenshots'\s*\);/);
+  assert.match(main, /const DOCUMENTS_DIR = app\.getPath\('documents'\)/);
+  assert.match(main, /const DEFAULT_SCREENSHOTS_DIR = defaultScreenshotDir\(DOCUMENTS_DIR\)/);
+  assert.match(main, /new ScreenshotWatcher\(settings\.screenshotsPath/);
   assert.match(main, /logsPath: '',/, '全新安装没把 logsPath 留空');
   assert.match(main, /logsPath: firstExisting\(logsCandidates\),/, '找不到时还在塞假默认路径');
   assert.match(main, /if \(!exists\(merged\.logsPath\)\) merged\.logsPath = exists\(det\.logsPath\) \? det\.logsPath : '';/);

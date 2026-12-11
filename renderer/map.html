@@ -135,6 +135,7 @@
       </div>
       <div class="route-summary" id="route-summary" hidden>
         <span id="route-status" role="status"></span>
+        <span id="route-available" hidden></span>
         <select id="route-faction" aria-label="撤离点阵营"><option value="pmc">PMC</option><option value="scav">Scav</option></select>
         <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动撤离点</option><option value="none">无撤离终点</option><option value="manual" hidden>手选撤离点</option></select>
         <button type="button" id="route-clear">清除路线 ×</button>
@@ -194,6 +195,7 @@
         <div class="qcarry-head" id="qcarry-head" title="点一下收起/展开">
           <span class="qcarry-title">本图要带</span>
           <span id="qcarry-count" class="qcarry-count"></span>
+          <select id="qcarry-member" aria-label="本图要带视角" hidden></select>
           <span id="qcarry-caret" class="qcarry-caret">▾</span>
         </div>
         <div id="qcarry-body" class="qcarry-body"></div>
@@ -296,6 +298,15 @@
           <label class="row"><input type="checkbox" id="set-room-pos" /> 共享我的定位（按截图键时更新，带轨迹）</label>
           <label class="row"><input type="checkbox" id="set-room-anno" /> 共享我画的标注</label>
           <label class="row"><input type="checkbox" id="set-room-quests" /> 共享我勾选的任务</label>
+          <div class="room-colors">
+            <div class="room-color-row">
+              <label for="set-member-color">我的颜色</label>
+              <input id="set-member-color" type="color" />
+              <button id="set-member-color-reset" type="button">恢复默认</button>
+            </div>
+            <div id="set-peer-colors" aria-label="队友颜色"></div>
+            <div id="room-color-hint" class="hint" role="status">纯绿表示全队可撤离。</div>
+          </div>
           <div class="room-actions">
             <button type="button" id="room-test">测试连接</button>
             <button type="button" id="room-connect">加入房间</button>

@@ -1,0 +1,84 @@
+import { floorAtPoint, floorLabel } from './floor-names.js';
+import { isRoutePoint } from './route-planner-contract.js';
+
+const ARRIVAL_METERS = 7;
+const ARRIVAL_HEIGHT = 3;
+const BASE_FLOOR = '__base__';
+
+function floorOf(detail, point) {
+  const layers = detail?.layers || [];
+  if (point.floor != null) {
+    if (point.floor === BASE_FLOOR || point.floor === detail?.svgLayer) return BASE_FLOOR;
+    const layer = layers.find(layer => [layer.name, layer.svgLayer, floorLabel(layer.name)].includes(point.floor));
+    return layer?.svgLayer || layer?.name || point.floor;
+  }
+  if (!layers.length || !Number.isFinite(point.y)) return null;
+  const layer = floorAtPoint(layers, point.x, point.z, point.y);
+  if (layer?.svgLayer && layer.svgLayer === detail.svgLayer) return BASE_FLOOR;
+  return layer?.svgLayer || layer?.name || BASE_FLOOR;
+}
+
+function describeFloor(detail, point, targetFloor, heightDelta) {
+  if (targetFloor != null && (targetFloor !== BASE_FLOOR || detail?.layers?.length)) {
+    const layer = detail?.layers?.find(layer => layer.svgLayer === targetFloor || layer.name === targetFloor);
+    return floorLabel(targetFloor === BASE_FLOOR ? detail?.svgLayer || '地面层' : layer?.name || targetFloor);
+  }
+  if (!Number.isFinite(point.y) || !(Math.abs(heightDelta) > ARRIVAL_HEIGHT)) return '';
+  return `${heightDelta > 0 ? '上' : '下'}${Math.round(Math.abs(heightDelta))} 米`;
+}
+
+export function createRadarRouteTracker() {
+  let key = null;
+  let index = 0;
+  return {
+    update({ mapId, route, position, detail }) {
+      const active = mapId && mapId === route?.mapId && Array.isArray(route.points)
+        && route.points.length && route.points.every(isRoutePoint);
+      const nextKey = active ? JSON.stringify([mapId, route.points]) : null;
+      if (key !== nextKey) {
+        key = nextKey;
+        index = 0;
+      }
+      if (!active || !isRoutePoint(position)) return null;
+      const playerFloor = floorOf(detail, position);
+      while (index < route.points.length) {
+        const point = route.points[index];
+        const meters = Math.hypot(point.x - position.x, point.z - position.z);
+        const heightDelta = Number.isFinite(point.y) && Number.isFinite(position.y) ? point.y - position.y : null;
+        const targetFloor = floorOf(detail, point);
+        const differentFloor = playerFloor != null && targetFloor != null && playerFloor !== targetFloor;
+        if (meters <= ARRIVAL_METERS && !differentFloor && (heightDelta == null || Math.abs(heightDelta) <= ARRIVAL_HEIGHT)) {
+          index++;
+          continue;
+        }
+        return { index, point, meters, floor: describeFloor(detail, point, targetFloor, heightDelta) };
+      }
+      return null;
+    },
+  };
+}
+
+export function radarScreenPoint(point, proj, viewport, width, height) {
+  const p = proj.project(point.x, point.z);
+  const dx = (p.x - viewport.cx) * viewport.scale;
+  const dy = (p.y - viewport.cy) * viewport.scale;
+  const cos = Math.cos(viewport.rot), sin = Math.sin(viewport.rot);
+  return { x: width / 2 + dx * cos - dy * sin, y: height / 2 + dx * sin + dy * cos };
+}
+
+// Clamp along the center-to-target ray so the arrow and target share a bearing.
+export function radarEdge(target, width, height, square, margin = 14) {
+  const cx = width / 2, cy = height / 2;
+  const dx = target.x - cx, dy = target.y - cy;
+  const halfW = Math.max(1, cx - margin), halfH = Math.max(1, cy - margin);
+  const ratio = square
+    ? Math.max(Math.abs(dx) / halfW, Math.abs(dy) / halfH)
+    : Math.hypot(dx, dy) / Math.min(halfW, halfH);
+  const factor = Math.max(1, ratio);
+  return {
+    x: cx + dx / factor,
+    y: cy + dy / factor,
+    offscreen: ratio > 1,
+    heading: Math.atan2(dy, dx) * 180 / Math.PI,
+  };
+}

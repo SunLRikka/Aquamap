@@ -92,5 +92,5 @@ test('不相干的点不会被误合：id 不同 / 距离太远 / 同阵营', as
 test('渲染层真的用了合并函数（不是写了没用）', () => {
   const src = fs.readFileSync(path.join(ROOT, 'renderer/common/map-view.js'), 'utf-8');
   assert.match(src, /import \{ mergeExtractFactions \} from '\.\/extract-merge\.js'/, '没引入合并函数');
-  assert.match(src, /for \(const e of mergeExtractFactions\(detail\.extracts \|\| \[\]\)\)/, '建标记时没走合并');
+  assert.match(src, /const (\w+) = \(detail\.extracts \|\| \[\]\)\.filter\(Boolean\);\s*for \(const e of mergeExtractFactions\(\1\)\)/, '建标记时没合并当前地图的撤离点');
 });

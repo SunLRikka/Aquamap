@@ -16,8 +16,11 @@ function uniquePoints(points, seen = new Set()) {
   });
 }
 
+// Callers intersect known local and peer extract IDs before passing candidates.
+// A supplied status is authoritative, while old static planner callers may omit it.
 function extractForFaction(point, faction) {
-  if (point?.available === false || !isRoutePoint(point)) return false;
+  if (!isRoutePoint(point) || point.available === false) return false;
+  if (point.status != null && point.status !== 'available') return false;
   const kind = point.group == null ? factionKind(point) : point.group;
   return kind === faction || kind === 'shared'
     || kind === `extract_${faction}` || kind === 'extract_shared';

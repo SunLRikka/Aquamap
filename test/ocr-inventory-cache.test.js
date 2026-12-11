@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const contract = require('../src/quest-inventory-contract');
+const { resolveScreenshotDir } = require('../src/screenshot-path');
+const { normalizeTeamColor, normalizePeerColors } = require('../src/raid-experience-state');
 const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor } = require('../src/quest-inventory');
 const { questSlice, hideoutSlice, recipeMode, isMode } = require('../src/game-mode');
 const { taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds } = require('../src/ocr-needs');
@@ -32,7 +34,7 @@ function fixture(withHideout = false) {
   const rows = [{ questId: 'q1', name: '任务', count: 2, foundInRaid: true }];
   let pt = { x: 100, y: 100 }, nextOcr;
   const hideoutByMode = { regular: {}, pve: {}, pvps: {} };
-  const ctx = vm.createContext({ URL, Set, ...contract, INVENTORY_MODES: contract.MODES, isMode, questSlice, hideoutSlice, recipeMode,
+  const ctx = vm.createContext({ URL, Set, resolveScreenshotDir, normalizeTeamColor, normalizePeerColors, DOCUMENTS_DIR: __dirname, ...contract, INVENTORY_MODES: contract.MODES, isMode, questSlice, hideoutSlice, recipeMode,
     questInventoryFor, taskNeedSummaryFor, taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds,
     hideoutName: id => id, hideoutNeedIndex: withHideout ? new Map([['a', [{ module: 'workbench', level: 1, count: 1 }, { module: 'workbench', level: 2, count: 2 }]]]) : null,
     hideoutLevelStore: { read: () => ({ byMode: hideoutByMode }) }, appLog: msg => logs.push(msg), noteEconUsed() {}, ensureNeedsIndex() {},

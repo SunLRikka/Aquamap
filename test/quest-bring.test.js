@@ -101,7 +101,8 @@ test('接线：侧边栏明细最上面有黄色高亮的「进图要带」，�
   assert.ok(js.includes('formatBringKeys(bring.keys.map(k => k.names))'), '钥匙的"或"关系要保留');
 
   const importLine = js.match(/import \{([^}]*)\} from '\.\/common\/quest-filter\.js'/);
-  assert.ok(importLine && importLine[1].includes('mapBringList') && importLine[1].includes('formatBringKeys'), '要 import 两个纯函数');
+  assert.ok(importLine?.[1].includes('formatBringKeys'), '要复用备选钥匙的格式化函数');
+  assert.match(js, /taskCarryForMap[^}]*\} from '\.\/common\/phase6-map-ui\.js'/, '任务详情要复用携带算法');
 
   const css = read('renderer/map.css');
   assert.ok(css.includes('.quest-bring'), '缺少 .quest-bring 样式');

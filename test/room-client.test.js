@@ -948,3 +948,54 @@ test('连换三个端口（设置页连点）：不留未捕获异常，也不�
   assert.strictEqual(live, FakeWS.instances[3], '留下的应该是最后那条');
   c.destroy();
 });
+
+test('撤离上下文保留到重连，老服务端不发送扩展消息，地图切换清除本局列表', (t) => {
+  const client = newClient();
+  t.after(() => client.disconnect());
+  client.applyConfig(CFG);
+  client.setMap('customs');
+  client.setRaidContext({ extracts: ['exit2', 'exit1', 'exit1'], memberColor: '#72DCFA' });
+  let ws = FakeWS.instances.at(-1);
+  const self = { id: 'peerAAAA1', nick: 'A' };
+  ws.doOpen();
+  ws.doMsg({ t: 'welcome', self, peers: [] });
+  assert.equal(ws.sent.some(m => m.t === 'raid-context'), false);
+  assert.deepEqual(client.snapshot().self, { ...self, extracts: ['exit1', 'exit2'], memberColor: '#72dcfa' });
+
+  client.connect();
+  ws = FakeWS.instances.at(-1);
+  ws.doOpen();
+  ws.doMsg({ t: 'welcome', self, peers: [], caps: ['raid-context'] });
+  assert.deepEqual(ws.sent.slice(-2), [{ t: 'map', map: 'customs' },
+    { t: 'raid-context', extracts: ['exit1', 'exit2'], memberColor: '#72dcfa' }]);
+  client.setRaidContext({ extracts: [], memberColor: '#00ff00' });
+  assert.deepEqual(client.snapshot().self.extracts, []);
+  assert.equal(client.snapshot().self.memberColor, '#72dcfa');
+  client.setMap('woods');
+  assert.equal(client.snapshot().self.extracts, undefined);
+  assert.equal(client.snapshot().self.memberColor, '#72dcfa');
+});
+
+test('成员上下文缺失与空数组可区分，换图、新局及晚到的上下文各自正确', (t) => {
+  let now = 10;
+  const client = newClient({ now: () => now });
+  t.after(() => client.disconnect());
+  client.applyConfig(CFG);
+  const ws = FakeWS.instances.at(-1);
+  const id = 'peerBBBB2';
+  ws.doOpen();
+  ws.doMsg({ t: 'welcome', self: { id: 'peerAAAA1' }, caps: ['raid-context'], peers: [{ id, map: 'woods', extracts: ['exit1'], memberColor: '#225588' }] });
+  now = 20;
+  ws.doMsg({ t: 'peer-raid-context', id, extracts: [] });
+  client.newRaid(15);
+  assert.deepEqual(client.snapshot().peers[0].extracts, []);
+  client.newRaid(21);
+  assert.equal(client.snapshot().peers[0].extracts, undefined);
+  ws.doMsg({ t: 'peer-raid-context', id, extracts: ['exit2'] });
+  ws.doMsg({ t: 'peer-pos', id, map: 'customs', x: 0, y: 0, z: 0 });
+  assert.equal(client.snapshot().peers[0].extracts, undefined);
+  ws.doMsg({ t: 'peer-raid-context', id, extracts: ['exit2'] });
+  ws.doMsg({ t: 'peer-reset', id });
+  assert.equal(client.snapshot().peers[0].extracts, undefined);
+  assert.equal(client.snapshot().peers[0].memberColor, '#225588');
+});

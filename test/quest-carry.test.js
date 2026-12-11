@@ -318,9 +318,8 @@ test('接线：底栏挂在任务列表最下面、每次 refreshQuests 都重�
   assert.ok(html.includes('id="qcarry-head"') && html.includes('id="qcarry-body"') && html.includes('id="qcarry-count"'));
 
   const js = read('renderer/map.js');
-  assert.ok(js.includes('mapBringList'), '要 import mapBringList');
-  const importLine = js.match(/import \{([^}]*)\} from '\.\/common\/quest-filter\.js'/);
-  assert.ok(importLine && importLine[1].includes('mapBringList'), 'import 行要包含 mapBringList');
+  assert.match(js, /memberCarryForMap[^}]*\} from '\.\/common\/phase6-map-ui\.js'/, '要复用按成员汇总的携带算法');
+  assert.ok(html.includes('id="qcarry-member"'), '要能切换全队和单个成员的视角');
   assert.ok(/function refreshQuests[\s\S]{0,2000}?renderQuestCarry\(\)/.test(js), 'refreshQuests 里要重算（勾选/取消勾选/切图都走它）');
   assert.ok(/function renderQuestCarry\(\)[\s\S]{0,1200}?hiddenObjectives: questSuppressedObjectives\(\)/.test(js), '渲染时要带上目标级取消勾选');
   assert.ok(js.includes('carryOpen'), '收起状态要能记在本机');

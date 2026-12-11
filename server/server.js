@@ -250,6 +250,8 @@ function createRoomServer(opts = {}) {
   function peerPublic(peer) {
     const out = { id: peer.id, nick: peer.nick, map: peer.map || null };
     if (peer.pos) out.pos = peer.pos;
+    if (peer.extracts != null) out.extracts = peer.extracts;
+    if (peer.memberColor != null) out.memberColor = peer.memberColor;
     // 勾选的任务：随成员信息一起发（新加入的人立刻就能看到，不用等下一次变更）
     if (peer.quests && peer.quests.length) out.quests = peer.quests;
     return out;
@@ -342,6 +344,7 @@ function createRoomServer(opts = {}) {
     // 换图 = 上一张图上的定位作废。客户端进新局时本来就把自己的位置/轨迹清掉了，
     // 这里不跟着清的话，队友图上会一直停着一个"旧图上的假点"，图例还会说他在那张图上。
     peer.pos = null;
+    delete peer.extracts;
     // 和位置一样不回给本人；pos:null 明确告诉其他人"把他之前的点抹掉"
     broadcast(peer.room, { t: 'peer-map', id: peer.id, map, pos: null }, peer.id);
   }
@@ -352,8 +355,9 @@ function createRoomServer(opts = {}) {
    * 少了这条，没在局内（或没识别到新局）的队友屏幕上会一直停着他的旧点。
    */
   function onNewRaid(peer) {
-    if (!peer.pos) return;
+    if (!peer.pos && peer.extracts == null) return;
     peer.pos = null;
+    delete peer.extracts;
     broadcast(peer.room, { t: 'peer-reset', id: peer.id }, peer.id);
   }
 
@@ -371,6 +375,7 @@ function createRoomServer(opts = {}) {
     if (!pos) return;
     peer.dropped = 0;
     peer.lastPosAt = now;
+    if (peer.map !== pos.map) delete peer.extracts;
     peer.map = pos.map;
     peer.pos = pos;
     peer.lastSeen = now;
@@ -422,6 +427,21 @@ function createRoomServer(opts = {}) {
    * 勾选任务：整份覆盖，服务端只做校验 + 广播（不认识任务内容）。
    * 空数组是合法值（= 他全取消了），要广播出去，否则队友那边的图例会一直挂着他的旧勾选。
    */
+  function onRaidContext(peer, m) {
+    const patch = P.sanitizeRaidContext(m);
+    if (patch.extracts != null && !peer.map) delete patch.extracts;
+    for (const field of Object.keys(patch)) {
+      if (JSON.stringify(peer[field] ?? null) === JSON.stringify(patch[field])) {
+        delete patch[field];
+      } else if (patch[field] === null) {
+        delete peer[field];
+      } else {
+        peer[field] = patch[field];
+      }
+    }
+    if (Object.keys(patch).length) broadcast(peer.room, { t: 'peer-raid-context', id: peer.id, ...patch }, peer.id);
+  }
+
   function onQuests(peer, m) {
     const ids = P.sanitizeQuests(m);
     if (!ids) return;
@@ -461,6 +481,8 @@ function createRoomServer(opts = {}) {
         return onAnno(peer, m);
       case 'quests':
         return onQuests(peer, m);
+      case 'raid-context':
+        return onRaidContext(peer, m);
       default:
         return; // 未知类型静默忽略：以后加消息类型时老服务端不会炸
     }

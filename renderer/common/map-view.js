@@ -11,7 +11,8 @@ import { isRoutePoint } from './route-planner-contract.js';
  * - 房间成员（v2.0）：队友的位置/朝向/轨迹 + 他们画的标注
  * 纯渲染层，无 NodeAPI（通过 preload 暴露的 window.api 通信）
  */
-import { peerColor, peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './room.js';
+import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './room.js';
+import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
 import { floorLabelAtPoint, floorAtPoint } from './floor-names.js';
 import { mergeExtractFactions } from './extract-merge.js';
 import { switchTargetOf } from './extract-switch-links.js';
@@ -1597,8 +1598,10 @@ export class MapView {
 
   // ------------------------------------------------------------------ 房间成员
   /** 房间里的队友 [{id,nick,map,mapName,pos,at}]（只有同图且有定位的会画出来） */
-  setPeers(list) {
+  setPeers(list, options = {}) {
     this.peers = Array.isArray(list) ? list : [];
+    if (Object.hasOwn(options, 'raidExtracts')) this.raidExtracts = options.raidExtracts;
+    if (Object.hasOwn(options, 'memberColor')) this.memberColor = memberColorValue(options.memberColor);
     this.#renderOverlay();
   }
 
@@ -1838,7 +1841,7 @@ export class MapView {
       const showPos = !this.#peerOff(peer.id, 'pos');
       const showTrail = !this.#peerOff(peer.id, 'trail');
       if (!showPos && !showTrail) continue;
-      const color = peerColor(peer.id);
+      const color = effectiveMemberColor(peer);
       const pr = this.proj.project(peer.pos.x, peer.pos.z);
       let s = this.#worldToScreen(pr.x, pr.y);
       const level = staleLevel(peer.at || peer.pos.ts, now);
@@ -1982,7 +1985,7 @@ export class MapView {
     // 队友画的标注：颜色统一用"那个人的颜色"，这样一眼能看出是谁画的
     for (const s of this.peerAnnos) {
       if (!s || !s.owner || this.#peerOff(s.owner, 'anno')) continue;
-      frag.appendChild(this.#annoNode({ ...s, color: peerColor(s.owner) }, false, 'peer-anno'));
+      frag.appendChild(this.#annoNode({ ...s, color: effectiveMemberColor(this.peers.find(peer => peer.id === s.owner) || { id: s.owner }) }, false, 'peer-anno'));
     }
     this.annoLayer.appendChild(frag);
   }
@@ -2712,10 +2715,10 @@ export class MapView {
         const rot = this.heading ? this.heading.screenAngleDeg : 0;
         this.playerEl.innerHTML = `
           <g transform="translate(${s.x} ${s.y})">
-            <circle r="${size * 0.7}" fill="rgba(34,211,238,0.25)" class="player-pulse"></circle>
+            <circle r="${size * 0.7}" fill="${this.memberColor || SELF_MEMBER_COLOR}" fill-opacity="0.25" class="player-pulse"></circle>
             <g transform="rotate(${rot})">
               <path d="M${size} 0 L${-size * 0.6} ${-size * 0.6} L${-size * 0.3} 0 L${-size * 0.6} ${size * 0.6} Z"
-                    fill="#22d3ee" stroke="#0b0e13" stroke-width="1.5"></path>
+                    fill="${this.memberColor || SELF_MEMBER_COLOR}" stroke="#0b0e13" stroke-width="1.5"></path>
             </g>
           </g>`;
         // 轨迹
@@ -2724,6 +2727,7 @@ export class MapView {
           const s2 = this.#worldToScreen(q.x, q.y);
           return `${s2.x},${s2.y}`;
         });
+        this.trailEl.setAttribute('stroke', this.memberColor || SELF_MEMBER_COLOR);
         this.trailEl.setAttribute('points', this.#off('trail') ? '' : pts.join(' '));
         this.trailEl.setAttribute('stroke-width', String(this.mini ? 3 : Math.max(2, 2.5 / this.view.scale * 2)));
         this.trailEl.setAttribute('opacity', this.#off('trail') ? '0' : '0.7');
@@ -2764,6 +2768,7 @@ export class MapView {
       ? Math.max(0.1, this.view.scale / (ref || 1)) * 2
       : Math.max(0.3, this.view.scale / (ref || 1))) * uiScale;
     const miniLabeled = this.mini ? this.#miniLabelSet(markers) : null;
+    const raidStatuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
     for (const m of markers) {
       // "地名"没有图标、标记本身就是那行字：关掉它的文字就没什么可画的了（图例里对它只给
       // "整类隐藏"的提示，不给 Aa 开关；这里兜住手改配置 / 雷达直接画文字两条路）。
@@ -2785,6 +2790,11 @@ export class MapView {
       }
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       el.setAttribute('transform', `translate(${s.x} ${s.y})`);
+      const highlight = !this.mini && m.extractIds && extractHighlight(
+        raidStatuses, m.extractIds, this.peers || [], this.detail.id, this.memberColor || SELF_MEMBER_COLOR,
+      );
+      if (highlight?.status) el.setAttribute('data-raid-extract', highlight.status);
+      if (highlight?.owners.length) el.setAttribute('data-extract-highlight', highlight.team ? 'team' : 'members');
       // 撤离点区域轮廓
       if (m.outline && m.group.startsWith('extract')) {
         const pts = m.outline.map((q) => {
@@ -2895,7 +2905,24 @@ export class MapView {
           el.appendChild(ring);
         }
       }
-      const tipText = m.condition ? `${m.label} ｜ ${m.condition}` : m.label;
+      if (highlight?.owners.length || highlight?.status === 'conditional') {
+        const colors = highlight.team ? [TEAM_EXTRACT_COLOR]
+          : highlight.owners.length ? highlight.owners.map(owner => owner.color) : ['#fbbf24'];
+        colors.forEach((color, index) => {
+          const dot = document.createElementNS(ns(), 'circle');
+          dot.setAttribute('class', 'raid-extract-dot');
+          dot.setAttribute('cx', String((index - (colors.length - 1) / 2) * 8));
+          dot.setAttribute('cy', String(-iconSize / 2 - 4));
+          dot.setAttribute('r', highlight.team ? '5' : '3.5');
+          dot.setAttribute('fill', color);
+          el.appendChild(dot);
+        });
+      }
+      const raidLabel = { available: '本局可撤离', conditional: '本局有待满足的条件', unavailable: '本局不可撤离', absent: '未列入本局撤离列表' }[highlight?.status];
+      const teamLabel = highlight?.team ? '全队可撤离'
+        : highlight?.owners.some(owner => owner.name !== '我') ? `可用成员：${highlight.owners.map(owner => owner.name).join('、')}` : null;
+      const markerTip = m.condition ? `${m.label} ｜ ${m.condition}` : m.label;
+      const tipText = [markerTip, raidLabel, teamLabel].filter(Boolean).join(' ｜ ');
       this.#tip(el, m.floorText ? `${tipText} · ${m.floorText}` : tipText);
       // 供验收脚本按"图例大类"数图标 / 文字（视觉验收要把"只看图标"量化，不能只靠肉眼）
       el.setAttribute('data-group', m.group);
@@ -3706,7 +3733,8 @@ export class MapView {
 
     // 同一扇门被上游按阵营拆成 pmc/scav 两条（id 相同、坐标差几米）：合并成一条共享撤离点，
     // 否则图上会出现两个几乎重叠的标记，且其中一条的 y 偏移常把它甩进别的楼层（见 extract-merge.js）
-    for (const e of mergeExtractFactions(detail.extracts || [])) {
+    const rawExtracts = (detail.extracts || []).filter(Boolean);
+    for (const e of mergeExtractFactions(rawExtracts)) {
       const faction = String(e.faction || '').toLowerCase();
       const group = faction === 'scav' ? 'extract_scav' : faction === 'shared' || faction === 'pmc/scav' ? 'extract_shared' : 'extract_pmc';
       // 撤离条件（储备站 D-2 拉闸这类）：短标签拼进地图文字一眼能看到，
@@ -3731,6 +3759,7 @@ export class MapView {
           condition: e.condition || null,              // 完整句子（信息卡里展示）
           conditionShort: e.conditionShort || null,    // 短标签（地图文字后面拼）
           isRandomExtract: e.isRandomExtract === true, // 不保证每局可用（信息卡挂红标签）
+          extractIds: extractMarkerIds(e, rawExtracts),
           extractName: e.name,                                  // 点开信息卡时按原名查表
           switchTo: swLink ? swLink.to : null,                  // 闸的世界坐标（没有就是 null）
           switchLabel: swLink ? swLink.label : null,
@@ -3928,7 +3957,7 @@ export class MapView {
         label: `${name}勾选的任务`,
         count,
         swatch: 'zone',
-        color: peerColor(pid),
+        color: effectiveMemberColor(peer || { id: pid }),
       });
     }
     // 每个已勾选任务的任务名称也列在图例里（用户要求"放在任务标记一栏下头"）：
@@ -3943,8 +3972,8 @@ export class MapView {
       id: 'g-player',
       label: '玩家 · 轨迹',
       items: [
-        { id: 'player', label: '玩家位置', count: this.player ? 1 : 0, swatch: 'player', color: '#22d3ee' },
-        { id: 'trail', label: '移动轨迹', count: (this.trail || []).length, swatch: 'trail', color: '#22d3ee' },
+        { id: 'player', label: '玩家位置', count: this.player ? 1 : 0, swatch: 'player', color: this.memberColor || SELF_MEMBER_COLOR },
+        { id: 'trail', label: '移动轨迹', count: (this.trail || []).length, swatch: 'trail', color: this.memberColor || SELF_MEMBER_COLOR },
       ],
     });
 
@@ -3967,7 +3996,7 @@ export class MapView {
         items: this.peers.map((p) => ({
           id: `peer:pos:${p.id}`,
           label: labelOf(p),
-          color: peerColor(p.id),
+          color: effectiveMemberColor(p),
           count: onMapOf(p) ? 1 : 0,
           swatch: 'peer',
           initial: peerInitial(p.nick),
@@ -3980,7 +4009,7 @@ export class MapView {
         items: this.peers.map((p) => ({
           id: `peer:trail:${p.id}`,
           label: labelOf(p),
-          color: peerColor(p.id),
+          color: effectiveMemberColor(p),
           count: onMapOf(p) && Array.isArray(p.pos.trail) ? p.pos.trail.length : 0,
           swatch: 'trail',
         })),
@@ -3991,7 +4020,7 @@ export class MapView {
         items: this.peers.map((p) => ({
           id: `peer:anno:${p.id}`,
           label: labelOf(p),
-          color: peerColor(p.id),
+          color: effectiveMemberColor(p),
           count: annos.filter((a) => a && a.owner === p.id).length,
           swatch: 'pen',
         })),

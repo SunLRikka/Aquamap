@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   localHotkey: (key) => ipcRenderer.send('hotkey:local', key),
   getState: () => ipcRenderer.invoke('state:get'),
+  setLocalRoute: route => ipcRenderer.invoke('route:local', route),
   onState: (cb) => {
     const h = (_e, state) => cb(state);
     ipcRenderer.on('state', h);

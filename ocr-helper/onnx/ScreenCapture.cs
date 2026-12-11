@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using OpenCvSharp;
 
@@ -9,6 +10,30 @@ internal static class ScreenCapture
         // Electron 传入物理像素。切到线程级 PMv2，仅在截屏期间关闭 DPI 坐标虚拟化。
         nint previousDpi = SetThreadDpiAwarenessContext(-4);
         try { return ReadPhysical(x, y, width, height); }
+        finally { if (previousDpi != 0) SetThreadDpiAwarenessContext(previousDpi); }
+    }
+
+    internal static Mat ReadRaidRegion(int[] region)
+    {
+        nint previousDpi = SetThreadDpiAwarenessContext(-4);
+        try
+        {
+            nint window = GetForegroundWindow();
+            if (window == 0 || GetWindowThreadProcessId(window, out uint processId) == 0)
+                throw new InvalidOperationException("No foreground game window");
+            using var process = Process.GetProcessById((int)processId);
+            if (!process.ProcessName.Equals("EscapeFromTarkov", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Game is not in the foreground");
+            var origin = new ScreenPoint();
+            if (!GetClientRect(window, out var client) || !ClientToScreen(window, ref origin) ||
+                client.Right < 320 || client.Bottom < 240 || GetForegroundWindow() != window)
+                throw new InvalidOperationException("Game client region is unavailable");
+            int x = client.Right * region[0] / 10_000;
+            int y = client.Bottom * region[1] / 10_000;
+            return ReadPhysical(origin.X + x, origin.Y + y,
+                client.Right * (region[0] + region[2]) / 10_000 - x,
+                client.Bottom * (region[1] + region[3]) / 10_000 - y);
+        }
         finally { if (previousDpi != 0) SetThreadDpiAwarenessContext(previousDpi); }
     }
 
@@ -69,6 +94,14 @@ internal static class ScreenCapture
         public uint ClrUsed, ClrImportant;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenPoint { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ClientRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+    [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out ClientRect rect);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref ScreenPoint point);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] private static extern nint SetThreadDpiAwarenessContext(nint context);
     [DllImport("user32.dll", SetLastError = true)] private static extern nint GetDC(nint window);

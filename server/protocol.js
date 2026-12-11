@@ -21,7 +21,7 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests'];
+const CAPS = ['quests', 'raid-context'];
 
 const LIMITS = {
   NICK_MAX: 16,
@@ -31,6 +31,7 @@ const LIMITS = {
   PTS_MAX: 3000,         // 单笔标注最多多少个点（和客户端 src/annotations.js 保持一致）
   STROKES_PER_MAP: 400,  // 每张图最多多少笔（同上）
   ROOM_ANNOS_MAX: 2000,  // 单个房间所有图加起来最多多少笔
+  EXTRACTS_MAX: 64,     // 单图远少于 64 个，限制上下文帧体积
   QUESTS_MAX: 200,       // 一个人最多共享多少个勾选任务（和客户端 src/room-client.js 一致）
   FRAME_MAX: 64 * 1024,  // 单帧上限：超了直接断开（客户端正常一帧最多几 KB）
 };
@@ -125,6 +126,24 @@ function parseFrame(raw, maxBytes = LIMITS.FRAME_MAX) {
  * 坐标体系与客户端一致（世界坐标，y 是高度，hdg 是朝向角度）。
  * 位置一定带地图 id —— 顺手就同步了"我在哪张图"，不用再多一条消息。
  */
+// undefined = 非法或缺席，不更新。null = 主动清除，[] = 已知无可用撤离点。
+function sanitizeRaidContext(msg) {
+  const patch = {};
+  if (msg.extracts === null) {
+    patch.extracts = null;
+  } else if (Array.isArray(msg.extracts) && msg.extracts.length <= LIMITS.EXTRACTS_MAX
+      && msg.extracts.every(id => typeof id === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(id))) {
+    patch.extracts = [...new Set(msg.extracts)].sort();
+  }
+  if (msg.memberColor === null) {
+    patch.memberColor = null;
+  } else if (typeof msg.memberColor === 'string' && /^#[0-9a-f]{6}$/i.test(msg.memberColor)) {
+    const color = msg.memberColor.toLowerCase();
+    if (color !== '#00ff00') patch.memberColor = color;
+  }
+  return patch;
+}
+
 function sanitizePos(msg, now = Date.now()) {
   if (!msg || typeof msg !== 'object') return null;
   const map = normMap(msg.map);
@@ -243,6 +262,7 @@ module.exports = {
   normMap,
   parseFrame,
   sanitizePos,
+  sanitizeRaidContext,
   sanitizeAnno,
   sanitizeQuests,
   sanitizeStoredAnno,

@@ -23,19 +23,35 @@ async function readRaidPng(file) {
 }
 
 /** The watcher and positioning callbacks never await this job. Deletion waits only for the input read. */
-function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, remove = fs.unlink }) {
+function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, remove = fs.unlink, log }) {
   let job = null;
   function enqueue(dir, name, context) {
-    if (job || typeof name !== 'string' || !/\.png$/i.test(name) || path.basename(name) !== name || !eligible(context)) return false;
+    const start = performance.now();
+    function report(message) {
+      try { log?.(`${message} · ${Math.round(performance.now() - start)}ms`); } catch {}
+    }
+    if (typeof name !== 'string' || !/\.png$/i.test(name) || path.basename(name) !== name) return false;
+    if (!eligible(context)) { report('跳过：当前不可估值'); return false; }
+    if (job) { report('跳过：上张截图仍在分析'); return false; }
     const file = path.join(dir, name);
-    const readPromise = Promise.resolve().then(() => read(file)).catch(() => null);
+    const readPromise = Promise.resolve().then(() => read(file)).catch(() => {
+      report('跳过：读取截图失败');
+      return undefined;
+    });
     const current = { file, readPromise };
     job = current;
     void readPromise.then(async bytes => {
-      if (!bytes || !eligible(context)) return;
+      if (bytes === undefined) return;
+      if (!bytes) { report('跳过：截图格式或大小无效'); return; }
+      if (!eligible(context)) { report('跳过：估值条件已变化'); return; }
       const result = await analyze(bytes, context);
-      if (result && eligible(context)) publish(result);
-    }).catch(() => {}).finally(() => { if (job === current) job = null; });
+      if (typeof result?.reason === 'string') { report(`跳过：${result.reason}`); return; }
+      if (!result) { report('跳过：估值无结果'); return; }
+      if (!eligible(context)) { report('跳过：估值结果已过期'); return; }
+      publish(result);
+      const rows = result.payload?.rows?.length;
+      report(Number.isSafeInteger(rows) ? `已交付估值 · ${rows} 项` : '已交付估值');
+    }).catch(() => report('跳过：背包估值失败')).finally(() => { if (job === current) job = null; });
     return true;
   }
   function deleteFile(file) {

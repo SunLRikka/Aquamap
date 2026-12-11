@@ -24,13 +24,14 @@
  * ## 边界
  *
  * - 只读 GitHub 公开接口，不带任何用户标识；不采集、不上传。
- * - 只处理 https，且只接受 github.com / api.github.com / objects.githubusercontent.com 的重定向目标。
+ * - 只处理 HTTPS，每一跳都限制在 GitHub API、发布页与资产 CDN 白名单内。
  * - 任何错误都以 `{ ok: false, error }` 返回，不抛异常给调用方 —— 更新检查失败绝不能影响启动。
  */
 
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const { Readable } = require('node:stream');
 const crypto = require('crypto');
 const { URL } = require('url');
 
@@ -57,6 +58,7 @@ const ALLOWED_HOSTS = new Set([
   'api.github.com',
   'github.com',
   'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
   'codeload.github.com',
 ]);
 
@@ -228,66 +230,146 @@ function normalizeRelease(release, currentVersion, opts) {
   };
 }
 
-/**
- * 发起一个 https 请求，跟随有限次重定向，且只允许白名单主机。
- *
- * @param {string} url
- * @param {{headers?:object, maxRedirects?:number, timeoutMs?:number}} [opts]
- * @returns {Promise<import('http').IncomingMessage>}
- */
-function request(url, opts = {}) {
-  const maxRedirects = opts.maxRedirects == null ? 5 : opts.maxRedirects;
-  const timeoutMs = opts.timeoutMs == null ? 15000 : opts.timeoutMs;
+function validateUpdateUrl(target, base) {
+  let url;
+  try { url = new URL(target, base); } catch { throw new Error('bad-url'); }
+  if (url.protocol !== 'https:') throw new Error('not-https');
+  if (!ALLOWED_HOSTS.has(url.hostname)) throw new Error(`host-not-allowed:${url.hostname}`);
+  if (url.username || url.password || url.port) throw new Error('invalid-update-authority');
+  return url;
+}
+
+function requestNode(url, headers, timeoutMs) {
   return new Promise((resolve, reject) => {
-    let hops = 0;
-    const go = (target) => {
-      let u;
-      try { u = new URL(target); } catch { return reject(new Error('bad-url')); }
-      if (u.protocol !== 'https:') return reject(new Error('not-https'));
-      if (!ALLOWED_HOSTS.has(u.hostname)) return reject(new Error('host-not-allowed:' + u.hostname));
-      const req = https.request({
-        method: 'GET',
-        hostname: u.hostname,
-        path: u.pathname + u.search,
-        headers: {
-          'User-Agent': USER_AGENT,
-          Accept: 'application/vnd.github+json, application/octet-stream',
-          ...(opts.headers || {}),
-        },
-      }, (res) => {
-        const code = res.statusCode || 0;
-        if (code >= 300 && code < 400 && res.headers.location) {
-          res.resume();
-          hops += 1;
-          if (hops > maxRedirects) return reject(new Error('too-many-redirects'));
-          return go(new URL(res.headers.location, u).toString());
-        }
-        resolve(res);
-      });
-      req.on('error', reject);
-      req.setTimeout(timeoutMs, () => req.destroy(new Error('timeout')));
-      req.end();
-    };
-    go(url);
+    const req = https.request(url, { method: 'GET', headers, rejectUnauthorized: true }, res => {
+      clearTimeout(timer);
+      resolve({ statusCode: res.statusCode, headers: res.headers, body: res });
+    });
+    const expire = () => req.destroy(new Error('timeout'));
+    const timer = setTimeout(expire, timeoutMs);
+    req.setTimeout(timeoutMs, expire);
+    req.on('error', error => { clearTimeout(timer); reject(error); });
+    req.end();
   });
 }
 
-/** 读一个小 JSON 响应（Release 元信息），带上限防止被塞爆内存 */
-function readJson(res, limitBytes = 2 * 1024 * 1024) {
+async function requestElectron(netFetch, url, headers, timeoutMs) {
+  const controller = new AbortController();
+  const resetTimeout = () => setTimeout(() => controller.abort(), timeoutMs);
+  let timer = resetTimeout();
+  let response;
+  try {
+    response = await netFetch(url.href, { method: 'GET', headers, redirect: 'manual',
+      credentials: 'omit', cache: 'no-store', bypassCustomProtocolHandlers: true, signal: controller.signal });
+    if (!response.status) throw new Error('opaque-response');
+  } catch (error) {
+    clearTimeout(timer);
+    if (controller.signal.aborted) throw new Error('timeout', { cause: error });
+    throw error;
+  }
+  const stream = response.body ? Readable.fromWeb(response.body) : Readable.from([]);
+  return {
+    statusCode: response.status,
+    headers: Object.fromEntries(response.headers),
+    body: Readable.from((async function* () {
+      try {
+        for await (const chunk of stream) {
+          clearTimeout(timer);
+          timer = resetTimeout();
+          yield chunk;
+        }
+      } catch (error) {
+        if (controller.signal.aborted) throw new Error('timeout', { cause: error });
+        throw error;
+      }
+    })()).once('close', () => {
+      clearTimeout(timer);
+      stream.destroy();
+    }),
+  };
+}
+
+/** 每一跳都验证白名单。传入 Electron net.fetch 时优先走 Chromium 系统代理及证书链。 */
+// Electron 33 的 fetch 无法取得部分 manual 重定向响应。ClientRequest 的 redirect
+// 事件能在发送下一跳之前拿到 Location，仍使用 Windows 信任链与代理。
+function requestElectronRedirect(netRequest, url, headers, timeoutMs) {
   return new Promise((resolve, reject) => {
-    const chunks = [];
-    let size = 0;
-    res.on('data', (c) => {
-      size += c.length;
-      if (size > limitBytes) { res.destroy(); reject(new Error('response-too-large')); return; }
-      chunks.push(c);
+    const req = netRequest({ url: url.href, method: 'GET', redirect: 'manual',
+      credentials: 'omit', useSessionCookies: false, headers });
+    let timer;
+    let reply;
+    const expire = () => {
+      const error = new Error('timeout');
+      if (reply) reply.destroy(error);
+      else reject(error);
+      req.abort();
+    };
+    const resetTimeout = () => {
+      clearTimeout(timer);
+      timer = setTimeout(expire, timeoutMs);
+    };
+    req.once('error', error => {
+      clearTimeout(timer);
+      if (reply) reply.destroy(error);
+      else reject(error);
     });
-    res.on('end', () => {
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
-      catch (e) { reject(new Error('bad-json')); }
+    req.once('redirect', (statusCode, _method, location) => {
+      clearTimeout(timer);
+      resolve({ statusCode, headers: { location }, body: Readable.from([]) });
+      req.abort();
     });
-    res.on('error', reject);
+    req.once('response', response => {
+      reply = Readable.from((async function* () {
+        try {
+          for await (const chunk of response) {
+            resetTimeout();
+            yield chunk;
+          }
+        } finally { clearTimeout(timer); }
+      })());
+      reply.once('close', () => { clearTimeout(timer); req.abort(); });
+      resolve({ statusCode: response.statusCode, headers: response.headers, body: reply });
+    });
+    resetTimeout();
+    req.end();
   });
+}
+
+async function request(target, { netFetch, netRequest, timeoutMs = 15000 } = {}) {
+  let url = validateUpdateUrl(target);
+  const headers = {
+    'User-Agent': USER_AGENT,
+    Accept: 'application/vnd.github+json, application/octet-stream',
+  };
+  for (let hops = 0; ; hops++) {
+    let response;
+    if (netFetch) {
+      try { response = await requestElectron(netFetch, url, headers, timeoutMs); }
+      catch (error) {
+        if (!netRequest) throw error;
+        response = await requestElectronRedirect(netRequest, url, headers, timeoutMs);
+      }
+    }
+    response ??= await requestNode(url, headers, timeoutMs);
+    const { statusCode, body } = response;
+    if (statusCode < 300 || statusCode >= 400 || !response.headers.location) return response;
+    body.destroy();
+    if (hops >= 5) throw new Error('too-many-redirects');
+    url = validateUpdateUrl(response.headers.location, url);
+  }
+}
+
+/** 读一个小 JSON 响应（Release 元信息），带上限防止被塞爆内存。 */
+async function readJson(body, limitBytes = 2 * 1024 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of body) {
+    size += chunk.length;
+    if (size > limitBytes) throw new Error('response-too-large');
+    chunks.push(chunk);
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { throw new Error('bad-json'); }
 }
 
 /**
@@ -295,17 +377,17 @@ function readJson(res, limitBytes = 2 * 1024 * 1024) {
  *
  * 网络错误一律转成 `{ok:false, error}`：调用方据此静默跳过，不打扰用户。
  *
- * @param {{currentVersion:string, allowPrerelease?:boolean, timeoutMs?:number, apiUrl?:string}} opts
+ * @param {{currentVersion:string, allowPrerelease?:boolean, timeoutMs?:number, apiUrl?:string, netFetch?:Function}} opts
  */
 async function checkLatest(opts = {}) {
   try {
-    const res = await request(opts.apiUrl || API_LATEST, { timeoutMs: opts.timeoutMs || 15000 });
-    if (res.statusCode === 404) { res.resume(); return { ok: false, error: 'no-release' }; }
+    const res = await request(opts.apiUrl || API_LATEST, { timeoutMs: opts.timeoutMs || 15000, netFetch: opts.netFetch, netRequest: opts.netRequest });
+    if (res.statusCode === 404) { res.body.destroy(); return { ok: false, error: 'no-release' }; }
     if (res.statusCode !== 200) {
-      res.resume();
+      res.body.destroy();
       return { ok: false, error: 'http-' + res.statusCode };
     }
-    const json = await readJson(res);
+    const json = await readJson(res.body);
     return normalizeRelease(json, opts.currentVersion, opts);
   } catch (e) {
     return { ok: false, error: (e && e.message) || 'network' };
@@ -320,7 +402,7 @@ async function checkLatest(opts = {}) {
  *
  * @param {string} url
  * @param {string} dest 最终文件路径
- * @param {{expectedSha256?:string|null, onProgress?:Function, timeoutMs?:number}} [opts]
+ * @param {{expectedSha256?:string|null, onProgress?:Function, timeoutMs?:number, netFetch?:Function}} [opts]
  * @returns {Promise<{ok:boolean, error?:string, path?:string, sha256?:string, size?:number}>}
  */
 async function downloadAsset(url, dest, opts = {}) {
@@ -330,32 +412,35 @@ async function downloadAsset(url, dest, opts = {}) {
   try { fs.rmSync(part, { force: true }); } catch {}
   let fh = null;
   try {
-    const res = await request(url, { timeoutMs: opts.timeoutMs || 30000 });
+    const res = await request(url, { timeoutMs: opts.timeoutMs || 30000, netFetch: opts.netFetch, netRequest: opts.netRequest });
     if (res.statusCode !== 200) {
-      res.resume();
+      res.body.destroy();
       return { ok: false, error: 'http-' + res.statusCode };
     }
-    const total = Number(res.headers['content-length']) || 0;
+    const total = res.headers['content-encoding'] && res.headers['content-encoding'] !== 'identity'
+      ? 0 : Number(res.headers['content-length']) || 0;
     const hash = crypto.createHash('sha256');
-    fh = fs.openSync(part, 'w');
     let got = 0;
-    await new Promise((resolve, reject) => {
-      res.on('data', (chunk) => {
+    try {
+      fh = fs.openSync(part, 'w');
+      for await (const chunk of res.body) {
         got += chunk.length;
-        if (total && got > total * 1.05 + 1024) {       // 服务端骗人时及时止损
-          res.destroy();
-          reject(new Error('size-mismatch'));
-          return;
-        }
+        if (total && got > total * 1.05 + 1024) throw new Error('size-mismatch');
         hash.update(chunk);
-        try { fs.writeSync(fh, chunk); } catch (e) { res.destroy(); reject(e); return; }
+        let offset = 0;
+        while (offset < chunk.length) {
+          const written = fs.writeSync(fh, chunk, offset, chunk.length - offset);
+          if (!written) throw new Error('write-failed');
+          offset += written;
+        }
         if (onProgress) {
           try { onProgress({ got, total }); } catch {}
         }
-      });
-      res.on('end', resolve);
-      res.on('error', reject);
-    });
+      }
+    } finally {
+      res.body.destroy();
+    }
+    if (total && got !== total) throw new Error('size-mismatch');
     fs.closeSync(fh);
     fh = null;
     const sha256 = hash.digest('hex');

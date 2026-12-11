@@ -2,7 +2,7 @@
 
 /**
  * 截图目录监听器（沿用原客户端思路：fs.watch + 文件名解析）
- * 新截图（文件名携带位置/朝向）→ onPosition({x,y,z,quaternion,file,at})
+ * 新截图（文件名携带位置/朝向）→ onPosition({x,y,z,quaternion,file,at,dir,path})
  */
 const fs = require('fs');
 const path = require('path');
@@ -23,7 +23,7 @@ class ScreenshotWatcher {
    * @param {string} dir 截图目录（默认 文档\Escape from Tarkov\Screenshots）
    * @param {(pos) => void} onPosition
    * @param {(info) => void} [onStatus]
-   * @param {(file: {file: string, at: number}) => void} [onAny] 任意新 PNG（不管文件名能不能解析出坐标）
+   * @param {(file: {file: string, at: number, dir: string, path: string}) => void} [onAny] 任意新 PNG（不管文件名能不能解析出坐标）
    */
   constructor(dir, onPosition, onStatus, onAny) {
     this.dir = dir;
@@ -37,31 +37,40 @@ class ScreenshotWatcher {
     this.floorMtimeMs = 0;
     this.watcher = null;
     this.rescanTimer = null;
+    this.generation = 0;
   }
 
   start() {
-    if (!this.dir && !fs.existsSync(this.dir)) {
+    if (!this.dir) {
       this.onStatus({ state: 'missing', dir: this.dir });
       return;
     }
+    const generation = ++this.generation;
+    const dir = path.resolve(this.dir);
     this.rescan(true);
     try {
-      this.watcher = fs.watch(this.dir, (event, filename) => {
-        if (!filename) return;
+      this.watcher = fs.watch(dir, () => {
+        if (this.generation !== generation) return;
         // 部分环境 rename/change 事件不稳定，节流 + 延迟再确认
         if (this.rescanTimer) clearTimeout(this.rescanTimer);
-        this.rescanTimer = setTimeout(() => this.rescan(false), 80);
+        this.rescanTimer = setTimeout(() => {
+          this.rescanTimer = null;
+          if (this.generation === generation) this.rescan(false);
+        }, 80);
       });
       this.onStatus({ state: 'watching', dir: this.dir });
     } catch (e) {
       // FS 事件不可用时退化为轮询
-      this.onStatus({ state: 'polling', dir: this.dir, error: e.message });
-      // 第一次 rescan(true) 已经建好基线，轮询必须用 false 才会真的通知新截图
-      this.rescanTimer = setInterval(() => this.rescan(false), 1000);
+      // 目录可能在第一张游戏截图落盘时才创建。轮询必须用 false。
+      this.rescanTimer = setInterval(() => {
+        if (this.generation === generation) this.rescan(false);
+      }, 1000);
+      this.onStatus({ state: 'polling', dir, error: e.message });
     }
   }
 
   stop() {
+    this.generation++;
     if (this.watcher) { this.watcher.close(); this.watcher = null; }
     if (this.rescanTimer) { clearInterval(this.rescanTimer); this.rescanTimer = null; }
   }
@@ -91,9 +100,12 @@ class ScreenshotWatcher {
   }
 
   rescan(initial) {
+    if (!this.dir) return;
+    const dir = path.resolve(this.dir);
+    const generation = this.generation;
     let names;
     try {
-      names = fs.readdirSync(this.dir);
+      names = fs.readdirSync(dir);
     } catch {
       return;
     }
@@ -103,9 +115,10 @@ class ScreenshotWatcher {
       // 原来每次 fs.watch 事件都要对整目录每张 PNG statSync，截图攒到几百张时
       // 每次事件（80ms 节流后）就是几百次同步 IO，全钉在主进程上。
       if (!initial && this.seen.has(name)) continue;
-      const full = path.join(this.dir, name);
+      const full = path.join(dir, name);
       let st;
       try { st = fs.statSync(full); } catch { continue; }
+      if (!st.isFile() || st.size === 0) continue;
       const prev = this.seen.get(name);
       const sig = `${st.size}:${st.mtimeMs}`;
       if (prev && prev === sig) continue;
@@ -116,24 +129,28 @@ class ScreenshotWatcher {
       if (stale) continue;
       // 先通知"有新截图"（调用方可能要复制文件），再走定位解析 ——
       // 开了"自动删除截图"时 applyPosition 会把原图删掉，顺序反了就没得复制了。
-      if (!initial && this.onAny) {
-        try { this.onAny({ file: name, at: Date.now() }); } catch {}
-      }
+      if (initial) continue;
+      const info = { file: name, at: Date.now(), dir, path: full };
+      try { this.onAny?.({ ...info }); } catch {}
+      // 回调可同步切换目录。已发现的这张图仍属于原扫描，剩余旧条目不再处理。
       const parsed = parseScreenshotFilename(name);
-      if (!parsed) continue;
-      if (!initial) this.onPosition({ ...parsed, at: Date.now() });
+      if (parsed) this.onPosition({ ...parsed, ...info });
+      if (this.generation !== generation) return;
     }
     this.#trimSeen();
   }
 
   /** 手动导入一张截图（最近一次） */
   latest() {
+    if (!this.dir) return null;
+    const dir = path.resolve(this.dir);
     let names;
-    try { names = fs.readdirSync(this.dir); } catch { return null; }
+    try { names = fs.readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name); }
+    catch { return null; }
     const pngs = names.filter((n) => n.toLowerCase().endsWith('.png')).sort();
     for (let i = pngs.length - 1; i >= 0; i--) {
       const parsed = parseScreenshotFilename(pngs[i]);
-      if (parsed) return parsed;
+      if (parsed) return { ...parsed, dir, path: path.join(dir, pngs[i]) };
     }
     return null;
   }

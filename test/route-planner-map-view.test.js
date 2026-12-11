@@ -94,7 +94,7 @@ const map = (id, base = 'ground') => ({
   extracts: [{ id: 'upper-exit', name: 'Upper exit', faction: 'pmc', position: { x: 20, z: 20, y: 8 } }],
 });
 
-async function fixture(t) {
+async function fixture(t, extractFixtures) {
   const { MapView } = await import('../renderer/common/map-view.js');
   const win = new Node('window');
   const pending = new Map();
@@ -124,7 +124,9 @@ async function fixture(t) {
     }
   };
   const load = async (id, base) => {
-    await view.setMap(map(id, base), null);
+    const detail = map(id, base);
+    if (extractFixtures) detail.extracts = extractFixtures;
+    await view.setMap(detail, null);
     view.setViewport({ cx: 0, cy: 0, scale: 1, rot: 0 });
     flush();
   };
@@ -241,4 +243,44 @@ test('Escape and map changes clear route callbacks, picking cursor and only the 
   assert.deepEqual(reasons.slice(-2), [['pick', 'map-change'], ['route', 'map-change']]);
   assert.equal(routeLayer(), null);
   assert.equal(view.el.classList.contains('route-start-pick'), false);
+});
+
+
+test('合并的撤离点保留条件、点击与两个阵营的 ID，全队纯绿只在人人可撤时出现', async t => {
+  const door = { id: 'pmc-exit', name: 'Door', faction: 'pmc', condition: '电源接通后撤离', conditionShort: '需供电',
+    position: { x: 20, z: 20, y: 8 } };
+  const scavDoor = { ...door, id: 'scav-exit', faction: 'scav', position: { x: 22, z: 20, y: 8 } };
+  const { view, flush } = await fixture(t, [door, scavDoor]);
+  view.setFloor('upper');
+  const peer = { id: 'peer', nick: '小队友', map: 'fictional-map', memberColor: '#c080a0' };
+  const raidExtracts = { mapId: 'fictional-map', entries: [{ id: 'scav-exit', status: 'available' }] };
+  const exits = () => view.overlaySvg.querySelectorAll('.map-marker').filter(el => el.getAttribute('data-group') === 'extract_shared');
+  const marker = () => exits()[0];
+  const dotColors = () => marker().querySelectorAll('.raid-extract-dot').map(el => el.getAttribute('fill'));
+  view.setPeers([peer], { raidExtracts, memberColor: '#010203' });
+  flush();
+  assert.equal(exits().length, 1);
+  assert.equal(marker().getAttribute('data-raid-extract'), 'available');
+  assert.deepEqual(dotColors(), ['#010203']);
+  assert.match(marker().querySelector('title').textContent, /电源接通后撤离.*本局可撤离/);
+  view.setPeers([{ ...peer, extracts: ['pmc-exit'] }]);
+  flush();
+  assert.deepEqual(dotColors(), ['#00ff00']);
+  assert.match(marker().querySelector('title').textContent, /全队可撤离/);
+  let clicked;
+  view.onMarkerClick = mark => { clicked = mark; };
+  marker().dispatch('click');
+  assert.deepEqual(clicked.extractIds, ['pmc-exit', 'scav-exit']);
+  assert.equal(clicked.condition, door.condition);
+  assert.equal(clicked.shortLabel, 'Door · 需供电');
+  view.setPeers([{ ...peer, extracts: ['pmc-exit'] }, { id: 'different-map', map: 'other', extracts: ['pmc-exit'] }]);
+  flush();
+  assert.deepEqual(dotColors(), ['#010203', '#c080a0']);
+  view.setPeers([], { raidExtracts: { ...raidExtracts, entries: [] } });
+  flush();
+  assert.equal(marker().getAttribute('data-raid-extract'), 'absent');
+  view.setPeers([], { raidExtracts: null });
+  flush();
+  assert.equal(marker().getAttribute('data-raid-extract'), null);
+  assert.match(marker().querySelector('title').textContent, /电源接通后撤离/);
 });

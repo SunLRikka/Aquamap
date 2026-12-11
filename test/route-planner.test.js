@@ -96,3 +96,12 @@ test('12 stops use exact sorting, 13 use deterministic 2-opt that improves the n
   assert.deepEqual(new Set(plan.tasks), new Set(tasks));
   assert.deepEqual(planRoute({ start, tasks, end }), plan);
 });
+
+test('filters conditional and unavailable live extracts even when nearer', async () => {
+  const { planRoute } = await planner;
+  const start = point(0, 0);
+  const extracts = [point(1, 0, { group: 'extract_shared', status: 'unavailable' }),
+    point(2, 0, { group: 'extract_shared', status: 'conditional' }),
+    point(8, 0, { group: 'extract_shared', status: 'available' })];
+  assert.equal(planRoute({ start, extracts }).points.at(-1), extracts[2]);
+});

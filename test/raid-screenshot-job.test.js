@@ -63,3 +63,24 @@ test('backpack threshold keeps a zero setting and bounds corrupt settings', () =
   assert.equal(normalizeBackpackThreshold(-99), 0);
   assert.equal(normalizeBackpackThreshold(null), 10000);
 });
+
+test('scan job logs analyze reason, elapsed time, and successful handoff', async () => {
+  const entries = [];
+  const job = createRaidScreenshotJob({
+    read: () => Buffer.from('input'), eligible: () => true,
+    analyze: (_bytes, context) => context.result, publish: result => entries.push(result),
+    log: message => entries.push(message),
+  });
+  const skip = { reason: '未检测到背包' };
+  const found = { payload: { rows: [{}] } };
+  assert.equal(job.enqueue('screens', 'backpack.png', { result: skip }), true);
+  assert.equal(job.enqueue('screens', 'another.png', { result: found }), false);
+  await tick();
+  assert.match(entries[0], /跳过：上张截图仍在分析 · \d+ms/);
+  assert.match(entries[1], /跳过：未检测到背包 · \d+ms/);
+  assert.equal(entries.length, 2);
+  assert.equal(job.enqueue('screens', 'another.png', { result: found }), true);
+  await tick();
+  assert.equal(entries[2], found);
+  assert.match(entries[3], /已交付估值 · 1 项 · \d+ms/);
+});

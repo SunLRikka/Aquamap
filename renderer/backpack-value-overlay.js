@@ -20,8 +20,14 @@
   function render(payload) {
     if (payload?.status !== 'inventory') { panel.hidden = true; return; }
     const entries = Array.isArray(payload.rows) ? payload.rows : [];
-    const { knownValue = 0, unresolvedRows = 0 } = payload.totals || {};
-    byId('summary').textContent = `已估 ${roubles(knownValue)} · 单格低于 ${roubles(payload.threshold)}${unresolvedRows ? ` · ${unresolvedRows} 项待确认` : ''}`;
+    const { knownValue = 0, unresolvedRows = 0, lowRows = 0, keepRows = 0 } = payload.totals || {};
+    byId('summary').textContent = [
+      `已估 ${roubles(knownValue)}`,
+      `低价线 ${roubles(payload.threshold)}/格`,
+      lowRows && `${lowRows} 项低单格价`,
+      keepRows && `${keepRows} 项建议保留`,
+      unresolvedRows && `${unresolvedRows} 项待确认`,
+    ].filter(Boolean).join(' · ');
     const fragment = document.createDocumentFragment();
     for (const entry of entries) {
       const row = document.createElement('tr');
@@ -54,7 +60,11 @@
       const hideout = reasons.includes('藏身处缺口');
       const needLabel = task && hideout ? '任务/藏身处需求' : task ? '任务需求' : hideout ? '藏身处需求' : '';
       const recommendation = row.dataset.advice === 'keep' && needLabel ? `${needLabel} · 建议保留` : advice[row.dataset.advice];
-      const decision = cell(row, recommendation, 'advice');
+      const decision = cell(row, '', 'advice');
+      const badge = document.createElement('span');
+      badge.className = 'recommendation';
+      badge.textContent = recommendation;
+      decision.append(badge);
       const details = reasons.filter(reason => reason !== '任务缺口' && reason !== '藏身处缺口');
       if (details.length) {
         const detail = document.createElement('small');

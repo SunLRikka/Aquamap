@@ -52,6 +52,11 @@ test('ONNX helper 常驻文件模式保留旧 wire、中文路径和结构化框
   assert.deepEqual(JSON.parse(await request(JSON.stringify({ file, box: [2, 3, 11, 9] }))), { text: '', lines: [] });
   assert.match(JSON.parse(await request(JSON.stringify({ file, box: [0, 0] }))).error, /box must be/);
 
+  const cropOutput = path.join(scratch, 'raid-crop.png');
+  const invalidRaid = JSON.parse(await request(JSON.stringify({ raidScreen: [6000, 0, 5000, 3400], captureFile: cropOutput })));
+  assert.match(invalidRaid.error, /Invalid raid screen region/);
+  assert.equal(fs.existsSync(cropOutput), false);
+
   const fixture = process.env.AQUAMAP_OCR_TEST_IMAGE;
   if (fixture) {
     const text = await request(`f "${path.resolve(fixture)}"`);

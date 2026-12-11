@@ -18,7 +18,7 @@
       <button id="dismiss" type="button" aria-label="关闭背包估值">×</button>
     </header>
     <p id="empty" hidden>可见网格中暂无可估值的物品</p>
-    <div id="scroll" hidden>
+    <div id="scroll" tabindex="0" role="region" aria-label="物品估值明细" hidden>
       <table>
         <thead><tr><th scope="col">物品／来源</th><th scope="col">占格</th><th scope="col">总价</th><th scope="col">单格</th><th scope="col">建议</th></tr></thead>
         <tbody id="rows"></tbody>

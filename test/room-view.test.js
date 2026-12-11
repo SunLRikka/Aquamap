@@ -232,8 +232,8 @@ test('提示行接线：状态刷新时重算，且没有任何地方能把它�
 
 test('渲染层接线：队友图层、图例分组、点击、雷达同步都在', () => {
   const mv = read('renderer/common/map-view.js');
-  assert.ok(mv.includes("import { peerColor, peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './room.js';"));
-  assert.ok(mv.includes('setPeers(list)') && mv.includes('setPeerAnnos(list)'), '缺少 setPeers/setPeerAnnos');
+  assert.match(mv, /effectiveMemberColor\(peer\)/, '队友标记优先使用有效成员颜色');
+  assert.ok(mv.includes('setPeers(list, options = {})') && mv.includes('setPeerAnnos(list)'), '缺少 setPeers/setPeerAnnos');
   assert.ok(mv.includes('#renderPeers()'), '缺少队友渲染');
   // 位置 / 轨迹 / 绘图 三个独立分组，每组一人一行（关掉轨迹他的点还得在）
   assert.match(mv, /id: 'g-room-pos',\s*\n\s*label: '队友位置'/, '图例里必须有「队友位置」分组');
@@ -253,7 +253,7 @@ test('渲染层接线：队友图层、图例分组、点击、雷达同步都�
 
   const mj = read('renderer/map.js');
   assert.ok(mj.includes('function applyRoomView(roomState)'), '缺少 applyRoomView');
-  assert.ok(mj.includes('view.setPeers(peers)') && mj.includes('view.setPeerAnnos(mine)'));
+  assert.ok(mj.includes('view.setPeers(peers, { raidExtracts: state.raidExtracts, memberColor: selfColor })') && mj.includes('view.setPeerAnnos(mine)'));
   assert.ok(mj.includes('peersSignature(peers, mapId, annosByMap)'), '图例要按指纹重建');
   assert.ok(mj.includes("kind === 'peer'"), '图例 swatch 要支持队友（圆底+首字）');
   assert.ok(mj.includes('escapeHtml(initial'), '队友昵称来自网络，进 innerHTML 前必须转义');

@@ -66,6 +66,20 @@ string Handle(string command)
         {
             using var document = JsonDocument.Parse(command);
             var root = document.RootElement;
+            if (root.TryGetProperty("raidScreen", out var raidRegion))
+            {
+                var bounds = ParseJsonBox(raidRegion);
+                if (bounds.Any(n => n < 0 || n > 10_000) || bounds[0] + bounds[2] > 10_000 ||
+                    bounds[1] + bounds[3] > 10_000 || bounds[2] < 100 || bounds[3] < 100)
+                    throw new ArgumentException("Invalid raid screen region");
+                var captureFile = root.GetProperty("captureFile").GetString();
+                if (string.IsNullOrEmpty(captureFile)) throw new ArgumentException("Missing raid crop output path");
+                using var crop = ScreenCapture.ReadRaidRegion(bounds);
+                if (!Cv2.ImEncode(".png", crop, out var data)) throw new InvalidOperationException("Could not encode raid crop");
+                using (var output = new FileStream(captureFile, FileMode.CreateNew, FileAccess.Write)) output.Write(data);
+                var rows = engine.Read(crop, 0, 0, false);
+                return JsonSerializer.Serialize(new OcrReply(string.Join('\n', rows.Select(row => row.Text)), rows), OcrJson.Default.OcrReply);
+            }
             bool hasFile = root.TryGetProperty("file", out var fileNode);
             screen = root.TryGetProperty("screen", out var screenNode);
             if (hasFile == screen) throw new ArgumentException("need exactly one of file or screen");

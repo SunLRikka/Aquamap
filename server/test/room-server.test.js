@@ -489,3 +489,35 @@ test('不落盘时不会碰磁盘：默认纯内存', async (t) => {
   p.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('撤离上下文按能力扩展，成员快照保留空数组，新局或跨图清除本局数据', async (t) => {
+  const { srv, url } = await start({ posMinIntervalMs: 0 });
+  t.after(() => srv.close());
+  const { p: a, w: welcome } = await join(url, { nick: 'A', pid: 'peerAAAA1' });
+  t.after(() => a.close());
+  const { p: b } = await join(url, { nick: 'B', pid: 'peerBBBB2' });
+  t.after(() => b.close());
+  assert.ok(welcome.caps.includes('raid-context'));
+  assert.equal(welcome.ver, '2.4.2');
+  await a.next('peer-join');
+  b.send({ t: 'map', map: 'customs' });
+  await a.next('peer-map');
+  b.send({ t: 'raid-context', extracts: [], memberColor: '#83B0FF' });
+  assert.deepEqual(await a.next('peer-raid-context'), { t: 'peer-raid-context', id: 'peerBBBB2', extracts: [], memberColor: '#83b0ff' });
+
+  const { p: c, w } = await join(url, { nick: 'C', pid: 'peerCCCC3' });
+  t.after(() => c.close());
+  assert.deepEqual(w.peers.find(peer => peer.id === 'peerBBBB2'), { id: 'peerBBBB2', nick: 'B', map: 'customs', extracts: [], memberColor: '#83b0ff' });
+  b.send({ t: 'newraid' });
+  assert.equal((await a.next('peer-reset')).id, 'peerBBBB2');
+  b.send({ t: 'raid-context', extracts: ['exit1'], memberColor: '#00ff00' });
+  assert.deepEqual(await a.next('peer-raid-context'), { t: 'peer-raid-context', id: 'peerBBBB2', extracts: ['exit1'] });
+  b.send({ t: 'pos', map: 'woods', x: 0, y: 0, z: 0 });
+  assert.equal((await a.next('peer-pos')).map, 'woods');
+
+  const { p: d, w: afterSwitch } = await join(url, { nick: 'D', pid: 'peerDDDD4' });
+  t.after(() => d.close());
+  const bPeer = afterSwitch.peers.find(peer => peer.id === 'peerBBBB2');
+  assert.equal(bPeer.extracts, undefined);
+  assert.equal(bPeer.memberColor, '#83b0ff');
+});

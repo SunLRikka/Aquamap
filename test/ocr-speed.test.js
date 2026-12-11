@@ -100,7 +100,8 @@ test('④ paddle 请求串行排队，失败也不能把队列卡死', () => {
   assert.match(main, /const p = paddleChain\.then\(run, run\);/,
     '前一个请求 reject 时后续请求没接上（队列会永久卡死）');
   assert.match(main, /paddleChain = p\.then\(\(\) => \{\}, \(\) => \{\}\);/, '队列没有吞掉上一次的失败');
-  assert.match(main, /function paddleRequest\(cmd, timeoutMs = 6000\)/, 'paddleRequest 没有转发超时');
+  assert.match(main, /function paddleRequest\(cmd, timeoutMs = 6000, valid = null\)/, 'paddleRequest 没有保留超时默认值');
+  assert.match(main, /!valid \|\| valid\(\) \? paddleRequestNow\(cmd, timeoutMs\) : null/, '等待队列时战局过期的请求仍会截屏');
 });
 
 // ── 2026-11-13 追加：连点取消 / 任意键收框 / 搜按钮收框 ──────────────

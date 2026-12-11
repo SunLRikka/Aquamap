@@ -102,6 +102,8 @@ export const LIVE_ACTIONS = [
   '#fitness-delays-reset', '#fitness-delays-cancel',
   '#settings-about', '#settings-close',
   '#room-test', '#room-connect', '#room-disconnect',
+  // 成员颜色与动态队友列表共用 map.js 的校验和即时预览。
+  '#set-member-color', '#set-member-color-reset',
   '#server-start', '#server-stop',
   '#set-mini-size-up', '#set-mini-size-up-capture', '#set-mini-size-down', '#set-mini-size-down-capture',
   // 都在 map.js 里自己接线，这里只是登记一下免得被"每个控件都要有归宿"的测试拦下

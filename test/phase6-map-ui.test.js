@@ -748,3 +748,68 @@ test('提交物品目标与隐藏地点独立，手动完成并撤销，目标�
   await Promise.resolve();
   assert.ok(!ctx.quest.completedObjectives.has('b'));
 });
+
+
+test('成员调色优先级保留旧默认色，并拒绝纯绿作为成员色', async () => {
+  const { effectiveMemberColor } = await import('../renderer/common/phase6-map-ui.js');
+  const { peerColor } = await import('../renderer/common/room.js');
+  const peer = { id: 'p', memberColor: '#AaBbCc' };
+  assert.equal(effectiveMemberColor(peer, { p: '#123ABC' }), '#123abc');
+  assert.equal(effectiveMemberColor(peer, { p: '#00FF00' }), '#aabbcc');
+  assert.equal(effectiveMemberColor({ ...peer, memberColor: '#00ff00' }), peerColor('p'));
+  assert.equal(effectiveMemberColor({ id: 'p' }), peerColor('p'));
+});
+
+test('共享钥匙去重，消耗品按各自任务和进度计算', async () => {
+  const { memberCarryForMap } = await import('../renderer/common/phase6-map-ui.js');
+  const objectives = [{ id: 'mine-only', type: 'mark', maps: ['test-map'], text: '标记' },
+    { id: 'team', type: 'mark', maps: ['test-map'], text: '标记', count: 2, requiredKeys: [['key1', 'key2']] }];
+  const tasks = [{ id: 'task', name: 'Task', maps: ['test-map'], objectives }];
+  const members = [{ id: 'mine', options: { checked: new Set(['task']), hiddenObjectives: new Set(['mine-only']) } },
+    { id: 'peer', options: { checked: new Set(['task']) } }];
+  const result = memberCarryForMap(tasks, 'test-map', members, { itemName: id => id });
+  assert.deepEqual(result.keys.map(key => [key.ids, key.taskIds]), [[['key1', 'key2'], ['task']]]);
+  assert.deepEqual(result.members.map(member => member.bring.items[0].count), [2, 3]);
+});
+
+
+test('大地图用本局可撤点更新雷达路线，未知时回退阵营，清除时发布 null', async () => {
+  const { planRoute } = await import('../renderer/common/route-planner.js');
+  const { mergeExtractFactions } = await import('../renderer/common/extract-merge.js');
+  const { raidExtractStatuses, raidExtractStatus, extractMarkerIds } = await import('../renderer/common/phase6-map-ui.js');
+  const { isRoutePoint } = await import('../renderer/common/route-planner-contract.js');
+  const nodes = new Map();
+  const $ = id => {
+    if (!nodes.has(id)) nodes.set(id, { value: 'pmc', options: [{}, {}, {}], classList: { toggle() {} }, setAttribute() {} });
+    return nodes.get(id);
+  };
+  const state = { detail: { id: 'map', extracts: [
+    { id: 'pmc-door', name: 'PMC door', faction: 'pmc', position: { x: 5, z: 0 } },
+    { id: 'conditional-door', name: 'Closed', faction: 'scav', position: { x: 10, z: 0 } },
+    { id: 'open-door', name: 'Open', faction: 'scav', position: { x: 20, z: 0 } },
+  ] } };
+  const payloads = [];
+  let onCancel;
+  const context = vm.createContext({ $, state, quest: { dump: { tasks: [] } }, questLine: { done: new Set() },
+    currentMapId: () => state.detail.id, questSuppressedObjectives: () => new Set(),
+    api: { setLocalRoute: route => { payloads.push(route); return Promise.resolve(true); } },
+    view: { player: { x: 0, z: 0 }, setRoute(_plan, options) { onCancel = options.onCancel; return true; },
+      cancelRouteStartPick() {}, clearRoute() { const callback = onCancel; onCancel = null; callback?.('clear'); } },
+    planRoute, mergeExtractFactions, isRoutePoint, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
+  vm.runInContext(source.slice(source.indexOf('let routeActive = false;'), source.indexOf('function currentMapId()')), context);
+  vm.runInContext('startTaskRoute()', context);
+  assert.equal(payloads.at(-1).points.at(-1).label, 'PMC door');
+  assert.equal($('#route-available').hidden, true);
+  state.raidExtracts = { mapId: 'map', entries: [
+    { id: 'conditional-door', status: 'conditional' }, { id: 'open-door', status: 'available' },
+  ] };
+  vm.runInContext('renderTaskRoute(); renderTaskRoute()', context);
+  assert.equal(payloads.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(payloads.at(-1))), { mapId: 'map', points: [
+    { x: 0, z: 0, floor: '', label: '当前位置' }, { x: 20, z: 0, floor: '', label: 'Open' },
+  ] });
+  assert.equal($('#route-available').textContent, '本局可撤离 1 处');
+  vm.runInContext('clearTaskRoute()', context);
+  assert.equal(payloads.length, 3);
+  assert.equal(payloads.at(-1), null);
+});

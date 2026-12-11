@@ -29,6 +29,19 @@
       clip-path: none;
       background: linear-gradient(180deg, rgba(11,14,19,0.92) 0%, rgba(6,8,12,0.97) 100%);
     }
+    #mini-nav { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
+    #mini-nav[hidden] { display: none; }
+    #mini-nav svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #mini-nav-line { stroke: #5ee4ff; stroke-width: 2; stroke-dasharray: 4 5; }
+    #mini-nav-target { fill: rgba(8,19,29,.8); stroke: #5ee4ff; stroke-width: 2; }
+    #mini-nav-arrow { fill: #5ee4ff; stroke: #08131d; stroke-width: 2; stroke-linejoin: round; }
+    #mini-nav-caption {
+      position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%);
+      max-width: 65%; padding: 3px 7px; border: 1px solid #43879b; border-radius: 5px;
+      overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+      color: #c3f5ff; background: rgba(8,19,29,.94); font: 600 12px system-ui, sans-serif;
+    }
+    body.square #mini-nav-caption { bottom: 6%; }
     body.dragging #mini-root { box-shadow: inset 0 0 0 2px rgba(34,211,238,0.85), inset 0 0 24px rgba(0,0,0,0.55); }
     /* Ctrl + 拖动 = 平移圆盘里的地图：用琥珀色圆环区分"这次动的是地图，不是窗口" */
     body.panning #mini-root { box-shadow: inset 0 0 0 2px rgba(251,191,36,0.9), inset 0 0 24px rgba(0,0,0,0.55); }
@@ -101,7 +114,16 @@
   </style>
 </head>
 <body>
-  <div id="mini-root"></div>
+  <div id="mini-root">
+    <div id="mini-nav" hidden>
+      <svg aria-hidden="true">
+        <line id="mini-nav-line" />
+        <circle id="mini-nav-target" r="6" />
+        <path id="mini-nav-arrow" d="M 10 0 L -8 -7 L -4 0 L -8 7 Z" />
+      </svg>
+      <span id="mini-nav-caption"></span>
+    </div>
+  </div>
   <!-- 「人居中」独立定位在右上角，不能放在 #mini-lockbar 里（那是右下角小条，
        放进去就会跟着跑到右下角、而且 bar-live 之前收不到点击） -->
   <button id="mini-center" tabindex="-1" class="on">人居中</button>

@@ -45,7 +45,7 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 双击启动后，窗口里会**直接打印该填什么**：
 
 ```
-  塔科夫地图 · 房间服务端 v2.4.1（协议 v2）
+  塔科夫地图 · 房间服务端 v2.4.2（协议 v2）
   正在监听：0.0.0.0:8787
   客户端「设置 → 房间（联机）」里填：
       服务器地址 = 192.168.31.101   （以太网）  端口 = 8787
@@ -193,11 +193,13 @@ room.example.com {
 | ↑ | `quests{ids:[...]}` — 我勾选的任务 id（**整份覆盖**，最多 200 个；空数组 = 全取消。服务端不认识任务内容，只校验+转发） |
 | ↑ | `newraid` — 我开新一局了（上一局的定位作废；不带字段） |
 | ↑ | `ping` |
+| ↑ | `raid-context{extracts?,memberColor?}` — 仅在 `caps` 含 `raid-context` 时发。`extracts` 为当前地图可用点 ID（最多 64 个），空数组表示已识别且无可用点。`null` 清除对应字段。 |
 | ↓ | `welcome{proto,ver,caps,self,peers[],annos{},quests{}}` — 进房快照（`caps:['quests']` 表示服务端支持共享勾选） |
 | ↓ | `peer-join{peer}` / `peer-left{id}` |
 | ↓ | `peer-map{id,map}` — `peer-*` 系列都**不回给本人**，只表示"别人的状态变了" |
 | ↓ | `peer-pos{id,map,x,y,z,hdg,ts,trail?}` |
 | ↓ | `peer-reset{id}` — 他开新一局了：把他之前的点抹掉（`newraid` 的转达） |
+| ↓ | `peer-raid-context{id,extracts?,memberColor?}` — 成员上下文增量。进房时 `peers[]` 可带这两个字段。换图及新局会清除撤离列表，成员颜色保留。 |
 | ↓ | `peer-quests{id,ids}` — 他改了勾选（整份；空数组 = 他全取消了） |
 | ↓ | `anno{op,map,id,...,owner}` — 含回显给发送者 |
 | ↓ | `pong{now}` / `err{code,msg}` |

@@ -164,3 +164,96 @@ test('仓库地址只有一个来源，且能按环境变量覆盖（换仓库�
   assert.ok(!/const UPDATE_PAGE = 'https:\/\/github\.com/.test(MAIN),
     'main.js 里不该再写死第二份发布页地址');
 });
+
+test('update check uses Electron with no credentials and validates each redirect target', async () => {
+  const responses = [];
+  const netFetch = async (url, opts) => {
+    responses.push(url);
+    assert.equal(opts.redirect, 'manual');
+    assert.equal(opts.credentials, 'omit');
+    assert.equal(opts.bypassCustomProtocolHandlers, true);
+    if (responses.length === 1) return new Response(null, { status: 302, headers: { location: '/validated' } });
+    return Response.json({ tag_name: 'v2.6.9' });
+  };
+  const result = await uc.checkLatest({ currentVersion: '2.6.8', netFetch });
+  assert.equal(result.hasUpdate, true);
+  assert.deepEqual(responses, [uc.API_LATEST, 'https://api.github.com/validated']);
+  for (const [location, error] of [['http://github.com/', 'not-https'],
+    ['https://github.com.example.org/', 'host-not-allowed:github.com.example.org'],
+    ['https://user@github.com/', 'invalid-update-authority']]) {
+    const response = await uc.checkLatest({
+      netFetch: async () => new Response(null, { status: 302, headers: { location } }),
+    });
+    assert.deepEqual(response, { ok: false, error });
+  }
+});
+
+test('update check uses verified Node HTTPS after Electron transport failure, not HTTP status', async t => {
+  const https = require('node:https');
+  const { Readable } = require('node:stream');
+  const { EventEmitter } = require('node:events');
+  const nodeRequest = t.mock.method(https, 'request', (url, options, callback) => {
+    assert.equal(url.href, uc.API_LATEST);
+    assert.equal(options.rejectUnauthorized, true);
+    const req = new EventEmitter();
+    req.setTimeout = () => {};
+    req.end = () => queueMicrotask(() => {
+      const res = Readable.from([Buffer.from('{"tag_name":"v2.6.9"}')]);
+      Object.assign(res, { statusCode: 200, headers: {} });
+      callback(res);
+    });
+    return req;
+  });
+  assert.equal((await uc.checkLatest()).ok, true);
+  assert.deepEqual(await uc.checkLatest({ netFetch: async () => { throw new Error('ERR_CERT_AUTHORITY_INVALID'); } }),
+    { ok: false, error: 'ERR_CERT_AUTHORITY_INVALID' });
+  assert.deepEqual(await uc.checkLatest({ netFetch: async () => new Response(null, { status: 404 }) }), { ok: false, error: 'no-release' });
+  assert.equal(nodeRequest.mock.callCount(), 1);
+});
+
+test('download follows verified release CDN and removes partial files on failed integrity', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const hash = require('node:crypto').createHash('sha256').update('content').digest('hex');
+  const scratch = await fs.mkdtemp(path.join(__dirname, 'tmp-update-'));
+  const dest = path.join(scratch, 'payload.zip');
+  const src = 'https://github.com/owner/repo/releases/download/v1/app.zip';
+  const cdn = 'https://release-assets.githubusercontent.com/fake-asset';
+  const netFetch = async url => url === src ? new Response(null, { status: 302, headers: { location: cdn } })
+    : new Response('content', { headers: { 'content-length': '7' } });
+  try {
+    assert.equal((await uc.downloadAsset(src, dest, { netFetch, expectedSha256: hash })).ok, true);
+    assert.equal(await fs.readFile(dest, 'utf8'), 'content');
+    const mismatch = await uc.downloadAsset(src, dest, { netFetch, expectedSha256: '0'.repeat(64) });
+    assert.equal(mismatch.error, 'sha256-mismatch');
+    assert.deepEqual(await fs.readdir(scratch), ['payload.zip']);
+  } finally {
+    await fs.unlink(dest).catch(() => {});
+    await fs.rmdir(scratch);
+  }
+});
+
+
+test('Electron 33 redirect fallback uses ClientRequest and revalidates the target', async () => {
+  const { EventEmitter } = require('node:events');
+  const src = 'https://github.com/owner/project/releases/download/v1.0.0/latest.json';
+  const accepted = 'https://release-assets.githubusercontent.com/blob';
+  const calls = [];
+  const netFetch = async url => {
+    calls.push(url);
+    if (url === src) throw new Error('net::ERR_FAILED');
+    return Response.json({ tag_name: 'v2.6.9' });
+  };
+  const fallback = location => opts => {
+    assert.equal(opts.redirect, 'manual');
+    assert.equal(opts.credentials, 'omit');
+    const req = new EventEmitter();
+    req.abort = () => {};
+    req.end = () => queueMicrotask(() => req.emit('redirect', 302, 'GET', location));
+    return req;
+  };
+  assert.equal((await uc.checkLatest({ apiUrl: src, netFetch, netRequest: fallback(accepted) })).ok, true);
+  assert.deepEqual(calls, [src, accepted]);
+  assert.deepEqual(await uc.checkLatest({ apiUrl: src, netFetch, netRequest: fallback('https://example.com/') }),
+    { ok: false, error: 'host-not-allowed:example.com' });
+});

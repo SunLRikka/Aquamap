@@ -1,6 +1,7 @@
 import { isEditableKeyEvent } from './keyboard-input.js';
 // UI 数据适配：不依赖主进程或地图全局状态。
 import { locationsByMap, mapBringList } from './quest-filter.js';
+import { peerColor } from './room.js';
 
 export function safeWikiLink(value) {
   if (typeof value !== 'string') return null;
@@ -457,4 +458,71 @@ export function taskCarryForMap(task, mapId, opts = {}) {
   const localCounts = new Map(local.items.map(i => [`${i.id}|${i.alt}`, i.count]));
   const items = total.items.map(i => ({ ...i, total: i.count, count: localCounts.get(`${i.id}|${i.alt}`) || 0 }));
   return { keys: total.keys, items, empty: total.empty, mapId };
+}
+
+export const TEAM_EXTRACT_COLOR = '#00ff00';
+export const SELF_MEMBER_COLOR = '#22d3ee';
+
+export function memberColorValue(value) {
+  if (typeof value !== 'string' || !/^#[\da-f]{6}$/i.test(value)) return null;
+  const color = value.toLowerCase();
+  return color === TEAM_EXTRACT_COLOR ? null : color;
+}
+
+export function effectiveMemberColor(peer, overrides) {
+  return memberColorValue(Object.hasOwn(overrides || {}, peer.id) ? overrides[peer.id] : null)
+    || memberColorValue(peer.memberColor) || peerColor(peer.id);
+}
+
+/** mergeExtractFactions keeps one display ID even if the two factions use different IDs. */
+export function extractMarkerIds(extract, originals) {
+  if (!extract.mergedFactions) return [extract.id];
+  const own = originals.find(item => item.id === extract.id && item.name === extract.name && item.position);
+  if (!own) return [extract.id];
+  const partner = originals.find(item => item !== own && item.id && item.name === extract.name && item.position
+    && Math.abs((item.position.x + own.position.x) / 2 - extract.position.x) < 0.001
+    && Math.abs((item.position.z + own.position.z) / 2 - extract.position.z) < 0.001);
+  return partner ? [extract.id, partner.id] : [extract.id];
+}
+
+export function raidExtractStatuses(raid, mapId) {
+  if (!mapId || raid?.mapId !== mapId || !Array.isArray(raid.entries)) return null;
+  return new Map(raid.entries.filter(entry => entry?.id).map(entry => [entry.id, entry.status]));
+}
+
+export function raidExtractStatus(statuses, ids) {
+  if (!statuses) return null;
+  return ['available', 'conditional', 'unavailable'].find(status => ids.some(id => statuses.get(id) === status)) || 'absent';
+}
+
+export function extractHighlight(statuses, ids, peers, mapId, selfColor) {
+  const status = raidExtractStatus(statuses, ids);
+  const owners = [];
+  if (status === 'available') owners.push({ name: '我', color: selfColor });
+  for (const peer of peers) {
+    if ((peer.map || peer.pos?.map) !== mapId || !Array.isArray(peer.extracts)) continue;
+    if (ids.some(id => peer.extracts.includes(id))) owners.push({ name: peer.nick || '队友', color: effectiveMemberColor(peer) });
+  }
+  const team = status === 'available' && peers.length > 0 && owners.length === peers.length + 1;
+  return { status, owners, team };
+}
+
+/** 同组备选钥匙只列一次，消耗品依然按各自的任务数量计算。 */
+export function memberCarryForMap(tasks, mapId, members, opts) {
+  const sharedKeys = new Map();
+  const lists = members.map(member => {
+    const bring = mapBringList(tasks, mapId, { ...opts, ...member.options });
+    for (const key of bring.keys) {
+      const sig = [...key.ids].sort().join('|');
+      const shared = sharedKeys.get(sig);
+      if (!shared) {
+        sharedKeys.set(sig, { ...key, taskIds: [...key.taskIds], tasks: [...key.tasks] });
+      } else {
+        shared.taskIds = [...new Set([...shared.taskIds, ...key.taskIds])];
+        shared.tasks = [...new Set([...shared.tasks, ...key.tasks])];
+      }
+    }
+    return { ...member, bring };
+  });
+  return { members: lists, keys: [...sharedKeys.values()].sort((a, b) => a.names[0].localeCompare(b.names[0], 'zh')) };
 }

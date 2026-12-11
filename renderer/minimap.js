@@ -10,6 +10,7 @@ import { taskLocation, questsFingerprint } from './common/quest-filter.js';
 import { checkedOf, progressOf, suppressedObjectives } from './common/quest-progress.js';
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
+import { createRadarRouteTracker, radarEdge, radarScreenPoint } from './common/radar-navigation.js';
 
 const api = window.api;
 
@@ -18,11 +19,52 @@ const api = window.api;
 const miniScales = createScaleStore(window.localStorage, 'mapScales.mini.v1');
 
 const view = new MapView(document.getElementById('mini-root'), { mini: true, scaleStore: miniScales });
+const radarRoute = createRadarRouteTracker();
+const nav = document.getElementById('mini-nav');
+const navLine = document.getElementById('mini-nav-line');
+const navTarget = document.getElementById('mini-nav-target');
+const navArrow = document.getElementById('mini-nav-arrow');
+const navCaption = document.getElementById('mini-nav-caption');
+let navState = null;
+let navNext = null;
+
+function syncRadarRoute(state) {
+  navNext = radarRoute.update({ mapId: state.mapId, route: state.localRoute, position: state.position,
+    detail: state.mapId === view.detail?.id ? view.detail : null });
+  drawRadarRoute();
+}
+
+function drawRadarRoute() {
+  if (!navNext || !navState?.position || navState.mapId !== view.detail?.id || !view.proj) {
+    nav.hidden = true;
+    return;
+  }
+  const { width, height } = view.container.getBoundingClientRect();
+  if (!width || !height) { nav.hidden = true; return; }
+  const vp = view.getViewport();
+  const square = document.body.classList.contains('square');
+  const from = radarScreenPoint(navState.position, view.proj, vp, width, height);
+  const to = radarScreenPoint(navNext.point, view.proj, vp, width, height);
+  const edge = radarEdge(to, width, height, square);
+  nav.hidden = false;
+  navArrow.style.display = edge.offscreen ? '' : 'none';
+  navTarget.style.display = edge.offscreen ? 'none' : '';
+  navLine.style.display = radarEdge(from, width, height, square, 0).offscreen ? 'none' : '';
+  navArrow.setAttribute('transform', `translate(${edge.x} ${edge.y}) rotate(${edge.heading})`);
+  navTarget.setAttribute('cx', edge.x);
+  navTarget.setAttribute('cy', edge.y);
+  for (const [attr, n] of [['x1', from.x], ['y1', from.y], ['x2', edge.x], ['y2', edge.y]]) {
+    navLine.setAttribute(attr, n);
+  }
+  const detail = [`${Math.round(navNext.meters)} 米`, navNext.floor].filter(Boolean).join(' · ');
+  navCaption.textContent = detail;
+  navCaption.title = [navNext.point.label, detail].filter(Boolean).join(' · ');
+}
 window.__view = view; // 可视化自检 / CDP 验收用（与主窗口一致）
 // 用户一旦在雷达上滚轮缩放过，这张图就按他调的倍率走，不再被"按半径重设"打回去。
 // 换图时重置成"这张图有没有记录"（见 applyState 换图分支）。
 let miniScaleManual = false;
-view.onUserZoom = () => { miniScaleManual = true; };
+view.onUserZoom = () => { miniScaleManual = true; drawRadarRoute(); };
 // 诊断用（CDP / tools 里能直接看"现在是不是手动倍率模式、半径有没有被误判成改过"）
 window.__miniDebug = () => ({
   manual: miniScaleManual,
@@ -216,6 +258,7 @@ function centerOnPlayer(zoomToRadius = false) {
     view.view.rot = 0;
   }
   view.setViewport({ cx: view.view.cx, cy: view.view.cy, scale: view.view.scale, rot: view.view.rot });
+  drawRadarRoute();
 }
 
 /**
@@ -225,6 +268,7 @@ function centerOnPlayer(zoomToRadius = false) {
 function applyMiniRotation() {
   view.view.rot = miniRotate && view.heading ? ((view.heading.screenAngleDeg + 90) * Math.PI) / 180 : 0;
   view.setViewport({ cx: view.view.cx, cy: view.view.cy, scale: view.view.scale, rot: view.view.rot });
+  drawRadarRoute();
 }
 
 /** 这张图上次调过的雷达倍率（没有就是 null -> 用标准视野） */
@@ -260,6 +304,14 @@ let lastMiniState = null;
 
 async function applyState(s) {
   if (!s) return;
+  const incoming = s;
+  navState = incoming;
+  if (!s.localRoute || s.mapId !== s.localRoute.mapId || !s.position || s.mapId === view.detail?.id) {
+    syncRadarRoute(incoming);
+  } else {
+    navNext = null;
+    nav.hidden = true;
+  }
   if (s.config === undefined) {
     if (lastMiniState && lastMiniState.config) s = { ...s, config: lastMiniState.config };
     else {
@@ -350,6 +402,7 @@ async function applyState(s) {
     miniScaleManual = miniScales.get(detail.id) != null;
     centerOnMap(miniScales.get(detail.id));
   }
+  if (navState === incoming) syncRadarRoute(incoming);
   // 勾选的任务点：换图或勾选变了才重算（与主窗口画的是同一批）
   await maybeSyncQuests(detail.id);
   if (s.position && s.quaternion) {
@@ -393,6 +446,7 @@ async function applyState(s) {
   // 楼层：永远按玩家高度自动切层（用户 2026-11-15 把雷达那个独立开关删了 ——
   // 它和「定位与显示」里的「自动切换地图图层」重复）。
   view.setFloor('auto');
+  drawRadarRoute();
   // 房间成员：雷达上也画队友（离得近的时候比主窗口更有用）
   const myId = room && room.self ? room.self.id : null;
   const peerAnnos = room && Array.isArray((room.annos || {})[detail.id])
@@ -449,7 +503,7 @@ function syncDiscSize() {
   // （「显示半径(米)」已删，没有"按半径铺满"这回事了）。
   if (miniAutoCenter) centerOnPlayer(false);
 }
-window.addEventListener('resize', () => requestAnimationFrame(syncDiscSize));
+window.addEventListener('resize', () => requestAnimationFrame(() => { syncDiscSize(); drawRadarRoute(); }));
 requestAnimationFrame(syncDiscSize); // 启动时先记下圆盘尺寸（不重算视野）
 
 // 可视化自检 / CDP 验收用（和主窗口的 window.__view 一个用途）：
@@ -539,6 +593,7 @@ function panToCenter(cx, cy) {
     panOffset.y = cy - p.y;
   }
   view.setViewport({ cx, cy, scale: view.view.scale, rot: view.view.rot });
+  drawRadarRoute();
 }
 
 // 主进程 12ms 轮询推送的真实光标位置（DIP，绝对坐标）：Delta 相对按下时的基准点算，
@@ -733,6 +788,7 @@ function applyMiniShape(shape, opaque) {
   // 不透明窗口 + 圆形时，窗口被主进程 setShape 裁成圆 —— 四角属于"窗口外"，
   // 那两个角落按钮必须挪进圆内，否则直接消失（样式见 minimap.html 的 body.opaque）
   document.body.classList.toggle('opaque', !!opaque);
+  drawRadarRoute();
 }
 
 function syncCenterBtn() {

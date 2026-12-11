@@ -234,6 +234,9 @@ class RoomClient {
     this.pendingPos = null;   // 被节流挡住、等着补发的位置
     this.lastPosAt = 0;
     this.lastPingAt = 0;
+    this.myMap = null;
+    this.myRaidContext = {};
+    this.lastRaidContextSent = null;
     this.myQuests = [];       // 我勾选的任务（共享给队友的那份）
     this.lastQuestsSent = null; // 上一次真的发出去的指纹（内容没变就不重复发）
     this.closedByUs = false;
@@ -339,8 +342,12 @@ class RoomClient {
   setMap(mapId) {
     const map = P.normMap(mapId);
     if (!map || map === this.myMap) return;
+    const changedMaps = this.myMap != null;
     this.myMap = map;
-    this.send({ t: 'map', map });
+    this.cancelPendingPosition();
+    if (this.state.status === 'online') this.send({ t: 'map', map });
+    if (changedMaps) this.setRaidContext({ extracts: null });
+    this.flushRaidContext();
   }
 
   /**
@@ -356,9 +363,18 @@ class RoomClient {
    * @returns {number} 本机清掉了几个队友的定位
    */
   newRaid(beforeTs = Infinity) {
+    this.cancelPendingPosition();
     const dropped = this.dropPeerPositions(beforeTs);
-    if (dropped) this.emit();
-    this.send({ t: 'newraid' });
+    let clearedContext = false;
+    const limit = Number.isFinite(beforeTs) ? beforeTs : Infinity;
+    this.state.peers = this.state.peers.map((peer) => {
+      if (peer.extracts == null || (peer.extractsAt ?? peer.at) >= limit) return peer;
+      clearedContext = true;
+      return patchRaidContext(peer, { extracts: null });
+    });
+    if (this.state.status === 'online') this.send({ t: 'newraid' });
+    this.setRaidContext({ extracts: null });
+    if (dropped || clearedContext) this.emit();
     return dropped;
   }
 
@@ -383,6 +399,10 @@ class RoomClient {
   /** 上报定位（带轨迹尾巴）；节流合并，保证最后一条一定会发出去 */
   setPosition(pos) {
     if (!pos || !this.cfg || !this.cfg.sharePos) return;
+    const map = P.normMap(pos.map);
+    if (!map) return;
+    if (this.myMap !== map) this.setMap(map);
+    if (this.state.status !== 'online') return;
     const msg = {
       t: 'pos',
       map: pos.map,
@@ -454,11 +474,42 @@ class RoomClient {
     return this.send({ t: 'quests', ids: list });
   }
 
+  setRaidContext(context) {
+    const patch = P.sanitizeRaidContext(context ?? {});
+    if (Object.keys(patch).length === 0) return false;
+    const next = patchRaidContext(this.myRaidContext, patch);
+    if (sameRaidContext(next, this.myRaidContext)) return false;
+    this.myRaidContext = next;
+    const sent = this.flushRaidContext();
+    this.emit();
+    return sent;
+  }
+
+  flushRaidContext() {
+    if (this.state.status !== 'online' || !this.state.caps.includes('raid-context')) return false;
+    const { extracts, memberColor } = this.myRaidContext;
+    const msg = { t: 'raid-context', extracts: this.myMap ? extracts ?? null : null, memberColor: memberColor ?? null };
+    const key = JSON.stringify(msg);
+    if (key === this.lastRaidContextSent || !this.send(msg)) return false;
+    this.lastRaidContextSent = key;
+    return true;
+  }
+
+  cancelPendingPosition() {
+    if (this.timers.pos) clearTimeout(this.timers.pos);
+    this.timers.pos = null;
+    this.pendingPos = null;
+  }
+
   /** 给设置页/状态栏看的快照 */
   snapshot() {
     return {
       ...this.state,
-      peers: this.state.peers.map((p) => ({ ...p })),
+      self: this.state.self && copyRaidContext({ ...this.state.self, ...this.myRaidContext }),
+      peers: this.state.peers.map((p) => {
+        const { extractsAt, ...peer } = p;
+        return copyRaidContext(peer);
+      }),
       annos: this.state.annos,
       quests: this.state.quests,
     };
@@ -501,7 +552,7 @@ class RoomClient {
 
   onOpen() {
     this.onLog('连接已建立，发送 hello');
-    this.myMap = null;
+    this.lastRaidContextSent = null;
     this.send({
       t: 'hello',
       v: PROTO,
@@ -521,6 +572,8 @@ class RoomClient {
     this.state.attempts = 0;
     this.setState({ status: 'online', error: null, onlineSince: this.now() });
     this.startPing();
+    if (this.myMap) this.send({ t: 'map', map: this.myMap });
+    this.flushRaidContext();
     // 刚进房：把"我勾选的任务"整份发一遍（caps 里没有 quests 的服务端会自动跳过）
     this.flushQuests();
     if (this.onOnline) this.onOnline();
@@ -557,10 +610,10 @@ class RoomClient {
     }
     switch (m.t) {
       case 'welcome': {
-        this.state.self = m.self || null;
+        this.state.self = m.self ? { id: m.self.id, nick: m.self.nick } : null;
         this.state.roomHint = null;
         this.state.caps = Array.isArray(m.caps) ? m.caps.filter((c) => typeof c === 'string').slice(0, 16) : [];
-        this.state.peers = (m.peers || []).map((p) => ({ id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, at: this.now(), quests: sanitizeQuestIds(p.quests) || [] }));
+        this.state.peers = (m.peers || []).map((p) => normalizePeer(p, this.now()));
         this.state.annos = normalizeAnnos(m.annos);
         this.state.quests = normalizeQuests(m.quests);
         this.onHello();
@@ -571,7 +624,7 @@ class RoomClient {
       case 'peer-join': {
         const p = m.peer || {};
         if (!p.id || p.id === (this.state.self && this.state.self.id)) return;
-        this.state.peers = [...this.state.peers.filter((x) => x.id !== p.id), { id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, at: this.now(), quests: sanitizeQuestIds(p.quests) || [] }];
+        this.state.peers = [...this.state.peers.filter((x) => x.id !== p.id), normalizePeer(p, this.now())];
         if (p.quests) this.state.quests = { ...this.state.quests, [p.id]: sanitizeQuestIds(p.quests) || [] };
         this.onLog(`队友加入：${p.nick}`);
         this.emit();
@@ -593,6 +646,16 @@ class RoomClient {
       case 'peer-quests': {
         // 队友改了勾选：整份覆盖（含空数组 = 他全取消了）
         if (m.id) this.state.quests = { ...this.state.quests, [m.id]: sanitizeQuestIds(m.ids) || [] };
+        this.emit();
+        return;
+      }
+      case 'peer-raid-context': {
+        const peer = this.state.peers.find(p => p.id === m.id);
+        if (!peer || m.id === this.state.self?.id) return;
+        const patch = P.sanitizeRaidContext(m);
+        if (patch.extracts != null && !peer.map) delete patch.extracts;
+        if (!Object.keys(patch).length) return;
+        this.state.peers = this.state.peers.map(p => p === peer ? patchRaidContext(p, patch, this.now()) : p);
         this.emit();
         return;
       }
@@ -645,7 +708,9 @@ class RoomClient {
     this.state.peers = this.state.peers.map((p) => {
       if (p.id !== id) return p;
       hit = true;
-      return { ...p, ...patch };
+      const next = { ...p, ...patch };
+      if (next.map !== p.map || patch.pos === null) return patchRaidContext(next, { extracts: null });
+      return next;
     });
     if (!hit) {
       // 没见过的 id（比如刚重连、peer-join 丢了）：先占个位置，等下一帧补齐昵称
@@ -733,6 +798,36 @@ function sameTarget(a, b) {
     a.nick === b.nick &&
     a.peerId === b.peerId
   );
+}
+
+function normalizePeer(p, at) {
+  const peer = { id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, at, quests: sanitizeQuestIds(p.quests) || [] };
+  const patch = P.sanitizeRaidContext(p);
+  if (!peer.map) delete patch.extracts;
+  return patchRaidContext(peer, patch, at);
+}
+
+function patchRaidContext(target, patch, at) {
+  const next = { ...target };
+  if (patch.extracts === null) {
+    delete next.extracts;
+    delete next.extractsAt;
+  } else if (patch.extracts !== undefined) {
+    next.extracts = patch.extracts;
+    if (at != null) next.extractsAt = at;
+  }
+  if (patch.memberColor === null) delete next.memberColor;
+  else if (patch.memberColor !== undefined) next.memberColor = patch.memberColor;
+  return next;
+}
+
+function sameRaidContext(a, b) {
+  return a.memberColor === b.memberColor && JSON.stringify(a.extracts) === JSON.stringify(b.extracts);
+}
+
+function copyRaidContext(snapshot) {
+  if (snapshot.extracts) snapshot.extracts = [...snapshot.extracts];
+  return snapshot;
 }
 
 function pickPos(m) {
