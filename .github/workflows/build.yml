@@ -33,8 +33,6 @@ jobs:
   build-windows:
     name: Windows x64 (zip)
     runs-on: windows-latest
-    # 60 分钟不够：OCR 运行时用 PyInstaller 重建，paddle 那套依赖装完再打包
-    # 首次要 20-30 分钟（命中缓存时跳过，只要几分钟）。
     timeout-minutes: 120
     steps:
       - name: Checkout
@@ -46,10 +44,10 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Setup .NET (更新器需要)
+      - name: Setup .NET (更新器与 OCR)
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '8.0.423'
 
       - name: Install dependencies
         run: npm ci
@@ -102,56 +100,8 @@ jobs:
           ls -lh updater/out/
           test -f updater/out/aquamap-updater.exe
 
-      # ── OCR 运行时 ────────────────────────────────────────────────────────
-      # 为什么要在这里重建：ocr-helper/dist/paddle_ocr 是 950MB 的 PyInstaller 产物，
-      # 其中 libpaddle.pyd 单文件 128MB，超过 GitHub 单文件 100MB 上限，进不了 git。
-      # 仓库里只有源码（paddle_ocr.py/.spec）和模型（21MB）。
-      #
-      # **不能省掉这一步。** electron-builder 对不存在的 extraResources 源目录是
-      # 静默跳过（appFileCopier 里只有一行 log.debug 'skipped copying'），
-      # 少了它构建照样"成功"，但产出的是个没有 OCR 的 zip —— 用户自动更新上来
-      # 就悄悄丢了这个功能，比构建失败难查得多。所以下面还有一道显式校验。
-      - name: Setup Python (OCR 运行时需要)
-        uses: actions/setup-python@v5
-        with:
-          # 必须和 requirements-build.txt 的出处一致：那套版本是在 Python 3.12.10 上验证的
-          python-version: '3.12'
-
-      - name: Restore cached OCR runtime
-        id: ocr-cache
-        uses: actions/cache@v4
-        with:
-          path: ocr-helper/dist/paddle_ocr
-          # 任一输入变了就重打：脚本 / 打包配置 / 依赖清单
-          key: ocr-runtime-${{ runner.os }}-${{ hashFiles('ocr-helper/paddle_ocr.py', 'ocr-helper/paddle_ocr.spec', 'ocr-helper/requirements-build.txt') }}
-
-      - name: Build OCR runtime (PyInstaller)
-        if: steps.ocr-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -e
-          python -m pip install --upgrade pip
-          python -m pip install -r ocr-helper/requirements-build.txt
-          # 打出来看看实际解析到什么版本 —— requirements 里 numpy 那组是范围，
-          # 出问题时靠这份 freeze 才能复现
-          python -m pip freeze | grep -iE "^(paddle|numpy|scipy|scikit-image|opencv|pillow|cython|pyinstaller)" || true
-          python -c "import paddle, paddleocr; print('paddle', paddle.__version__, '| paddleocr', paddleocr.__version__)"
-          pyinstaller ocr-helper/paddle_ocr.spec --noconfirm \
-            --distpath ocr-helper/dist --workpath ocr-helper/build
-          du -sh ocr-helper/dist/paddle_ocr
-
-      # 命中缓存也要跑这条：确认目录真的在、入口 exe 真的存在。
-      - name: Verify OCR runtime
-        shell: bash
-        run: |
-          set -e
-          EXE=ocr-helper/dist/paddle_ocr/paddle_ocr.exe
-          if [ ! -f "$EXE" ]; then
-            echo "::error::OCR 运行时缺失：$EXE"
-            echo "没有它打出来的 zip 不含 OCR，用户更新后会丢掉识图功能。"
-            exit 1
-          fi
-          du -sh ocr-helper/dist/paddle_ocr
+      - name: Build OCR runtime (Windows x64)
+        run: npm run prepare:ocr
 
       - name: Build app (electron-builder, dir target)
         run: npm run dist
@@ -159,6 +109,9 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           # 让打进去的 update-check 指向本仓库（fork / 改名后不用改源码）
           AQUAMAP_UPDATE_REPO: ${{ github.repository }}
+
+      - name: Verify packaged ASAR and OCR runtime
+        run: node tools/verify-asar.js dist/win-unpacked/resources/app.asar
 
       # zip 是自动更新下载的对象。latest.json 是补充资产（给"不想调 API"的场景），
       # 但权威校验值在正文里的 SHA256 —— 自动更新从正文抓（见 src/update-check.js#findSha256）。

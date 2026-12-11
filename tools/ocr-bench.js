@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * OCR 查价端到端基准：**渲染物品名 → 真跑 PaddleOCR → 真跑匹配 → 对答案**。
+ * OCR 查价端到端基准：**渲染物品名 → 运行 OCR 助手 → 真跑匹配 → 对答案**。
  *
  * 为什么不是只测"匹配有多快"：用户要的是"识别逻辑改好了没有"。
  * 匹配快 0.4ms 还是 4ms，跟 350ms 的引擎比都是零头；真正决定体验的是
@@ -26,6 +26,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
+const { END_MARK } = require('../src/ocr-protocol');
 
 const ROOT = path.join(__dirname, '..');
 const { buildEconIndex } = require(path.join(ROOT, 'src', 'econ-index.js'));
@@ -41,6 +42,7 @@ const has = (name) => process.argv.includes(`--${name}`);
 const STAGE = arg('stage', 'all');
 const N = Number(arg('n', '40')) || 40;
 const NOISY = has('noisy');
+const OCR_EXE = path.resolve(arg('ocr-exe', path.join(ROOT, 'ocr-helper', 'onnx', 'out', 'AquamapOcr.exe')));
 
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const f = (v, d = 3) => Number(v).toFixed(d);
@@ -145,23 +147,18 @@ Write-Output "rendered $i"
 /** 起常驻 OCR 服务，返回 { ocr(file) -> Promise<text>, close() } */
 function startOcrServer(exe) {
   return new Promise((resolve) => {
-    const child = spawn(exe, [], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let buf = '';
+    const child = spawn(exe, [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    let body = [];
     const pending = [];
     let ready = false;
     let onReady = null;
     const readyPromise = new Promise((r) => { onReady = r; });
     const t0 = now();
-    child.stdout.setEncoding('utf-8');
-    child.stdout.on('data', (chunk) => {
-      buf += chunk;
-      let pos;
-      while ((pos = buf.indexOf('__OCR_END__\n')) >= 0) {
-        const body = buf.slice(0, pos).replace(/\n$/, '');
-        buf = buf.slice(pos + '__OCR_END__\n'.length);
-        const cb = pending.shift();
-        if (cb) cb(body);
-      }
+    require('node:readline').createInterface({ input: child.stdout }).on('line', line => {
+      if (line !== END_MARK) { body.push(line); return; }
+      const text = body.join('\n').trim();
+      body = [];
+      pending.shift()?.(text);
     });
     child.stderr.setEncoding('utf-8');
     child.stderr.on('data', (d) => {
@@ -169,7 +166,7 @@ function startOcrServer(exe) {
     });
     const ocr = (file) => new Promise((res) => {
       pending.push(res);
-      child.stdin.write(`f ${file}\n`, 'utf8');
+      child.stdin.write(`f "${file}"\n`, 'utf8');
     });
     const close = () => { try { child.stdin.write('quit\n'); } catch {} try { child.kill(); } catch {} };
     resolve({ ocr, close, readyPromise });
@@ -219,8 +216,8 @@ function benchMatch() {
 
 // ── ② 引擎基准（只测速度）───────────────────────────────────────────────
 async function benchOcr() {
-  const exe = path.join(ROOT, 'paddle_ocr', 'paddle_ocr.exe');
-  if (!fs.existsSync(exe)) { console.log('\n=== ② 引擎：跳过（没有 paddle_ocr.exe）==='); return null; }
+  const exe = OCR_EXE;
+  if (!fs.existsSync(exe)) { console.log('\n=== ② 引擎：跳过（缺少 OCR 助手，先运行 npm run prepare:ocr）==='); return null; }
   const items = pickItems(N);
   const imgDir = path.join(os.tmpdir(), 'aquamap-ocr-bench');
   fs.rmSync(imgDir, { recursive: true, force: true });
@@ -232,7 +229,7 @@ async function benchOcr() {
   execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps, listFile, imgDir], { stdio: 'ignore' });
   const files = fs.readdirSync(imgDir).filter((n) => n.endsWith('.png')).sort();
 
-  console.log(`\n=== ② PaddleOCR 引擎（${files.length} 张 450x45 图）===`);
+  console.log(`\n=== ② OCR 引擎（${files.length} 张 450x45 图）===`);
   const srv = await startOcrServer(exe);
   const loadMs = await srv.readyPromise;
   console.log(`  模型加载 ${f(loadMs, 0)}ms`);
@@ -252,8 +249,8 @@ async function benchOcr() {
 
 // ── ③ 端到端（准确率 + 耗时分解）───────────────────────────────────────
 async function benchE2E() {
-  const exe = path.join(ROOT, 'paddle_ocr', 'paddle_ocr.exe');
-  if (!fs.existsSync(exe)) { console.log('\n=== ③ 端到端：跳过（没有 paddle_ocr.exe）==='); return null; }
+  const exe = OCR_EXE;
+  if (!fs.existsSync(exe)) { console.log('\n=== ③ 端到端：跳过（缺少 OCR 助手，先运行 npm run prepare:ocr）==='); return null; }
   const items = pickItems(N);
   const imgDir = path.join(os.tmpdir(), 'aquamap-ocr-e2e');
   fs.rmSync(imgDir, { recursive: true, force: true });

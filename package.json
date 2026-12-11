@@ -1,7 +1,7 @@
 {
   "name": "aquamap",
   "productName": "淼图-Aqua Map",
-  "version": "2.6.8",
+  "version": "2.6.9",
   "description": "淼图-Aqua Map - 日志自动识别地图 + 截图定位 + 悬浮小地图，默认完全本地运行；房间联机（和队友互看位置与标注）为可选功能",
   "main": "main.js",
   "private": true,
@@ -41,6 +41,11 @@
     "check:upstream": "node tools/check-upstream.js",
     "changelog": "node tools/make-changelog.js",
     "make:icon": "node tools/make-icon.js",
+    "prepare:ocr": "node tools/prepare-ocr-runtime.js",
+    "verify:ocr": "node tools/prepare-ocr-runtime.js --verify",
+    "predist": "npm run verify:ocr",
+    "predist:dir": "npm run verify:ocr",
+    "predist:ci": "npm run verify:ocr",
     "dist": "electron-builder --win dir --publish never",
     "dist:dir": "electron-builder --win dir --publish never",
     "dist:ci": "electron-builder --win dir --publish never",
@@ -103,12 +108,8 @@
         "to": "AquamapWindowState.exe"
       },
       {
-        "from": "ocr-helper/dist/paddle_ocr",
-        "to": "paddle_ocr"
-      },
-      {
-        "from": "ocr-helper/models",
-        "to": "paddle_ocr_models"
+        "from": "ocr-helper/onnx/out",
+        "to": "ocr_onnx"
       },
       {
         "from": "updater/out/aquamap-updater.exe",

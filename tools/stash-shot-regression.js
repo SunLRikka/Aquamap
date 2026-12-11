@@ -1,6 +1,6 @@
 'use strict';
 // Real screenshot regression, requires locally installed Pillow and the existing
-// offline PaddleOCR helper. No fixture images or generated data are committed.
+// offline ONNX or PaddleOCR helper. No fixture images or generated data are committed.
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,7 +14,7 @@ const { buildHideoutIndex } = require('../src/ocr-needs');
 const hideout = require('../data/market-dump.json').hideout;
 for (const itemId of buildHideoutIndex(hideout.modules).keys()) if (!Object.hasOwn(taskItems, itemId)) taskItems[itemId] = [];
 const [exe, ...files] = process.argv.slice(2);
-if (!exe || !files.length) throw new Error('Usage: node tools/stash-shot-regression.js <paddle.exe> <screenshot> ...');
+if (!exe || !files.length) throw new Error('Usage: node tools/stash-shot-regression.js <ocr-helper.exe> <screenshot> ...');
 const helper = spawn(exe, [], { windowsHide: true, env: { ...process.env, PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True' } });
 const lines = createInterface({ input: helper.stdout });
 let handle, ready = false, failure;

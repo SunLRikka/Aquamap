@@ -22,7 +22,7 @@ function decode(file) {
 function startHelper(exe) {
   const child = spawn(exe, [], { windowsHide: true, env: { ...process.env, PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True' } });
   let pending;
-  const failure = () => new Error('本地 PaddleOCR 未启动、退出或响应超时');
+  const failure = () => new Error('本地 OCR 助手未启动、退出或响应超时');
   const ready = new Promise((resolve, reject) => {
     const timer = setTimeout(() => { child.kill(); reject(failure()); }, 30000);
     const finish = error => { clearTimeout(timer); if (error) reject(error); else resolve(); };

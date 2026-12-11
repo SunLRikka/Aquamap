@@ -40,6 +40,7 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 const { PROTECTED } = require('../src/update-apply');
+const { verifyOcrResources, formatRuntimeSize } = require('./verify-ocr-runtime');
 
 const ROOT = path.join(__dirname, '..');
 const UNPACKED = path.join(ROOT, 'dist', 'win-unpacked');
@@ -94,6 +95,14 @@ function walk(dir, base = dir, acc = []) {
     else if (ent.isFile()) acc.push({ abs, rel });
   }
   return acc;
+}
+
+const MAX_INSTALL_FILES = 500;
+function verifyInstallFileCount(files) {
+  if (files.length > MAX_INSTALL_FILES) {
+    throw new Error(`安装目录 ${files.length} 个分发文件，超过 ${MAX_INSTALL_FILES} 文件上限`);
+  }
+  return `安装目录 ${files.length} / ${MAX_INSTALL_FILES} 文件`;
 }
 
 /**
@@ -237,14 +246,14 @@ async function main() {
     process.exit(1);
   }
 
+  console.log(verifyInstallFileCount(files));
+
   // 两道前置检查。都出过真实的坑：
   //   1) 以前手工打包时把一堆历史 zip 放在 dist/ 里，如果 UNPACKED 指错就会把整个 dist
   //      连同 800MB 的旧包一起打进去（这次实测 25602 个文件 / 1.2GB，正常应该 ~600MB）。
   //   2) 更新器是 extraResources 进来的。少了它，用户能查到更新、能下载、能在最后一秒失败 ——
   //      这种"末尾才炸"的体验最糟，所以宁可在这里拒绝打包。
   // 只查**顶层**的 zip：正常的产物里顶层是 exe/dll/asar，不会有 zip。
-  // （不能查全部 —— `resources/paddle_ocr/_internal/base_library.zip` 是 Python 运行时的一部分，
-  //   它是必须打进去的，误判会导致永远打不了包。）
   const stray = files.filter((f) => /^[^/]+\.zip$/i.test(f.rel));
   if (stray.length) {
     console.error(`产物顶层有 ${stray.length} 个 zip（dist 里堆了旧包？打包源指错了？）：`
@@ -258,21 +267,8 @@ async function main() {
     process.exit(1);
   }
 
-  // OCR 运行时（2026-12-01 补）。
-  //
-  // 这道检查存在的理由：electron-builder 对**不存在的 extraResources 源目录是静默跳过**的
-  // （appFileCopier 里只有一行 log.debug 'skipped copying'），所以缺 OCR 时 `npm run dist`
-  // 照样成功退出，只产出一个没有 resources/paddle_ocr 的目录。
-  // 那种 zip 一旦发出去、被用户自动更新上去，识图功能就悄悄没了 —— 现场只会表现为
-  // "日志里写着 OCR 不可用"，没人会想到是打包漏了。宁可在打包这一步硬失败。
-  const ocrExe = path.join(UNPACKED, 'resources', 'paddle_ocr', 'paddle_ocr.exe');
-  if (!fs.existsSync(ocrExe)) {
-    console.error(`产物里缺少 OCR 运行时：${path.relative(ROOT, ocrExe)}`);
-    console.error('目录版 zip 必须带 OCR，否则用户更新后会丢掉日志识图功能。');
-    console.error('CI 里由 "Build OCR runtime (PyInstaller)" 这一步产出；');
-    console.error('本地打包前先跑一次 pyinstaller ocr-helper/paddle_ocr.spec --noconfirm');
-    process.exit(1);
-  }
+  // extraResources 缺失时 electron-builder 会静默跳过，ZIP 入口也要做硬校验。
+  console.log(formatRuntimeSize(verifyOcrResources(path.join(UNPACKED, 'resources'))));
 
   const windowState = path.join(UNPACKED, 'resources', 'AquamapWindowState.exe');
   if (!fs.existsSync(windowState)) {
@@ -333,4 +329,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { writeZip, walk, sha256File, toZipPath, isPrivateReleasePath };
+module.exports = { writeZip, walk, sha256File, toZipPath, isPrivateReleasePath, verifyInstallFileCount };

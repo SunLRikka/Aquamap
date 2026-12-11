@@ -1,5 +1,5 @@
 /**
- * 常驻 PaddleOCR 的响应协议（纯函数，不依赖 electron，可单测）。
+ * 常驻 OCR helper 的响应协议（纯函数，不依赖 electron，可单测）。
  *
  * 背景（2026-11-02 的真实故障）：
  *   旧实现认为"一行请求 -> 一行响应"，客户端 `if (out.includes('\n')) finish()`，
@@ -8,12 +8,14 @@
  *   每张只剩最上面的「总览」，任务一个都匹配不上（日志：`8 张 / 8 行 / 命中 0`）。
  *
  * 现在协议是「正文（可多行）+ 结束哨兵」，客户端攒到哨兵才收工，
- * 正文里的换行一律保留。哨兵由 ocr-helper/paddle_ocr.py 的 END_MARK 发出，
+ * 正文里的换行一律保留。C# helper 和旧版差分用的 Python helper 均发送哨兵，
  * 两边字符串必须一致（test/ocr-protocol.test.js 钉住这一点）。
  */
 
-/** 响应结束哨兵 —— 必须与 ocr-helper/paddle_ocr.py 的 END_MARK 完全相同 */
+/** 响应结束哨兵 —— 必须与两个 helper 的哨兵完全相同 */
 const END_MARK = '__OCR_END__';
+const END_LINE = new RegExp(`(?:^|\\n)${END_MARK}(?=\\r?\\n|$)`);
+const COMPLETE_END_LINE = new RegExp(`(?:^|\\n)${END_MARK}\\r?\\n`);
 
 /**
  * 把常驻进程的一段原始输出解析成识别文本。
@@ -21,7 +23,7 @@ const END_MARK = '__OCR_END__';
  * @returns {string|null} 完整多行文本（\n 连接）；没有有效文字返回 null
  */
 function parsePaddleResponse(raw) {
-  const body = String(raw == null ? '' : raw).split(END_MARK)[0];
+  const body = String(raw == null ? '' : raw).split(END_LINE)[0];
   const lines = body
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -31,10 +33,9 @@ function parsePaddleResponse(raw) {
 
 /**
  * 这次累积的输出是否已经收到完整的一条响应（出现了哨兵）。
- * 没有哨兵的旧版 exe 靠调用方的静默兜底收尾。
  */
 function hasEndMark(raw) {
-  return String(raw == null ? '' : raw).includes(END_MARK);
+  return COMPLETE_END_LINE.test(String(raw == null ? '' : raw));
 }
 
 module.exports = { END_MARK, parsePaddleResponse, hasEndMark };

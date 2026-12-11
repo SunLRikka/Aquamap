@@ -100,7 +100,7 @@ test('insertChangelog / releaseBody：正文里没有任何标题时直接追加
   assert.strictEqual(rb, '模板\n\n' + RN.MARK_START + '\n- 内容\n' + RN.MARK_END + '\n');
 });
 
-test('真仓库：CHANGELOG 里每个已发布版本都切得出小节（含当前版本）', () => {
+test('真仓库：已发布版本有独立小节，尚未打 tag 的开发版本可用未发布小节', () => {
   const md = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf-8');
   const versions = RN.parseSections(md).map((s) => s.version);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8'));
@@ -109,7 +109,17 @@ test('真仓库：CHANGELOG 里每个已发布版本都切得出小节（含当�
     const s = RN.sectionFor(md, v);
     assert.ok(s.split('\n').length > 3, v + ' 这一节看起来是空的');
   }
-  assert.ok(versions.includes(pkg.version), 'package.json 的版本 ' + pkg.version + ' 在 CHANGELOG 里没有小节');
+  if (versions.includes(pkg.version)) {
+    assert.ok(RN.sectionFor(md, pkg.version));
+    return;
+  }
+  const tag = `v${pkg.version}`;
+  const { spawnSync } = require('node:child_process');
+  const local = spawnSync('git', ['tag', '--list', tag], { cwd: ROOT, windowsHide: true, encoding: 'utf8' });
+  assert.ok(process.env.GITHUB_REF !== `refs/tags/${tag}` && local.stdout?.trim() !== tag,
+    `${tag} 已打 tag，必须有 CHANGELOG 正式小节`);
+  const draft = md.split(/^## /m).find(section => section.startsWith('[未发布]'));
+  assert.match(draft || '', /^- /m, `${tag} 缺少未发布条目`);
 });
 
 test('接线：workflow 用这个脚本拼正文（body_path），server workflow 不许碰正文', () => {

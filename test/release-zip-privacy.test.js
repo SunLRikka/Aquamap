@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const { createHash } = require('node:crypto');
+const { REQUIRED, HARD_LIMIT, pins, models } = require('../tools/verify-ocr-runtime');
 const { execFileSync } = require('node:child_process');
 const { readZipEntries, extractEntry, PROTECTED } = require('../src/update-apply');
 const root = path.resolve(__dirname, '..');
@@ -21,7 +23,7 @@ test('真实发行 ZIP 入口排除运行过的便携目录和旧备份，保留
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content);
   }
-  for (const rel of ['tools/make-release-zip.js', 'src/update-apply.js']) {
+  for (const rel of ['tools/make-release-zip.js', 'tools/verify-ocr-runtime.js', 'src/update-apply.js']) {
     put(rel, fs.readFileSync(path.join(root, rel)));
   }
   const version = '0.0.0-private-fixture';
@@ -33,10 +35,15 @@ test('真实发行 ZIP 入口排除运行过的便携目录和旧备份，保留
     ['resources/app.asar', Buffer.from('synthetic app archive')],
     ['resources/AquamapWindowState.exe', helper],
     ['resources/updater/aquamap-updater.exe', Buffer.from('synthetic updater')],
-    ['resources/paddle_ocr/paddle_ocr.exe', Buffer.from('synthetic ocr')],
-    ['resources/paddle_ocr/_internal/base_library.zip', Buffer.from('synthetic bundled library')],
+    ...REQUIRED.map(name => [`resources/ocr_onnx/${name}`, Buffer.from(`synthetic OCR: ${name}`)]),
   ]);
   for (const [rel, bytes] of publicFiles) put(prefix + rel, bytes);
+  // 使用合成资源和独立锁定文件，走真实 ZIP 的缺件和 SHA256 守卫。
+  const fixturePin = asset => ({ ...asset, sha256: createHash('sha256')
+    .update(publicFiles.get(`resources/ocr_onnx/${asset.name}`)).digest('hex') });
+  put('tools/ocr-runtime.lock.json', JSON.stringify({ ...pins,
+    licenses: pins.licenses.filter(asset => !asset.appendToNotice).map(fixturePin), contents: pins.contents.map(fixturePin) }));
+  put('ocr-helper/onnx/models.lock.json', JSON.stringify({ ...models, assets: models.assets.map(fixturePin) }));
   const sentinel = 'SYNTHETIC-PRIVATE-SENTINEL-NEVER-IN-RELEASE';
   for (const name of [...PROTECTED, 'tarkov-offline-map']) {
     // Windows 目录名不区分大小写，混合大小写的历史目录同样要排除。
@@ -53,9 +60,38 @@ test('真实发行 ZIP 入口排除运行过的便携目录和旧备份，保留
   for (const rel of ['output/phase1-regression/result.txt', 'resources/test-artifacts/check.txt', 'resources/temp/stale.txt', 'resources/backups/old.json', 'resources/app.asar.unpacked/data/custom-quest-progress.json', 'resources/nested/last.log', 'resources/nested/file.tmp', 'resources/nested/Aquamap_data/settings.json']) put(prefix + rel, sentinel);
   const env = { ...process.env };
   delete env.GITHUB_OUTPUT;
-  execFileSync(process.execPath, [path.join(fixture, 'tools/make-release-zip.js'), '--notes', 'synthetic privacy regression'],
-    { cwd: fixture, env, encoding: 'utf8' });
+  const args = [path.join(fixture, 'tools/make-release-zip.js'), '--notes', 'synthetic privacy regression'];
+  const run = () => execFileSync(process.execPath, args, { cwd: fixture, env, encoding: 'utf8', stdio: 'pipe' });
   const zipPath = path.join(fixture, 'dist', `AquaMap-${version}-win-x64.zip`);
+  const fatal = expected => {
+    assert.throws(run, error => error.status === 1 && expected.test(error.stderr));
+    assert.equal(fs.existsSync(zipPath), false);
+  };
+  const model = 'resources/ocr_onnx/rec.onnx';
+  fs.unlinkSync(path.join(fixture, prefix, model));
+  fatal(/OCR 运行时缺件/);
+  put(prefix + model, 'changed model');
+  fatal(/SHA256 不匹配/);
+  put(prefix + model, publicFiles.get(model));
+  const legacy = 'resources/PADDLE_OCR_MODELS';
+  fs.mkdirSync(path.join(fixture, prefix, legacy));
+  fatal(/仍含旧 PaddleOCR/);
+  fs.rmdirSync(path.join(fixture, prefix, legacy));
+  const extra = 'resources/ocr_onnx/oversized.bin';
+  put(prefix + extra, '');
+  fs.truncateSync(path.join(fixture, prefix, extra), HARD_LIMIT.bytes + 1);
+  fatal(/超过 120 MB \/ 150 文件上限/);
+  fs.unlinkSync(path.join(fixture, prefix, extra));
+  const ocrExtras = Array.from({ length: HARD_LIMIT.files + 1 - REQUIRED.length },
+    (_, i) => `resources/ocr_onnx/extra-${i}.bin`);
+  for (const rel of ocrExtras) put(prefix + rel, 'extra');
+  fatal(/超过 120 MB \/ 150 文件上限/);
+  for (const rel of ocrExtras) fs.unlinkSync(path.join(fixture, prefix, rel));
+  const extras = Array.from({ length: 501 - publicFiles.size }, (_, i) => `resources/install-${i}.bin`);
+  for (const rel of extras) put(prefix + rel, 'extra');
+  fatal(/超过 500 文件上限/);
+  for (const rel of extras) fs.unlinkSync(path.join(fixture, prefix, rel));
+  run();
   const bytes = fs.readFileSync(zipPath);
   const entries = readZipEntries(zipPath);
   assert.deepEqual(entries.map(e => e.name).sort(), [...publicFiles.keys()].sort());

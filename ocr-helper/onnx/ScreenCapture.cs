@@ -1,0 +1,83 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using OpenCvSharp;
+
+internal static class ScreenCapture
+{
+    internal static Mat Read(int x, int y, int width, int height)
+    {
+        // Electron 传入物理像素。切到线程级 PMv2，仅在截屏期间关闭 DPI 坐标虚拟化。
+        nint previousDpi = SetThreadDpiAwarenessContext(-4);
+        try { return ReadPhysical(x, y, width, height); }
+        finally { if (previousDpi != 0) SetThreadDpiAwarenessContext(previousDpi); }
+    }
+
+    private static Mat ReadPhysical(int x, int y, int width, int height)
+    {
+        var left = GetSystemMetrics(76); // SM_XVIRTUALSCREEN
+        var top = GetSystemMetrics(77);
+        var right = left + GetSystemMetrics(78);
+        var bottom = top + GetSystemMetrics(79);
+        int sx = Math.Max(x, left), sy = Math.Max(y, top);
+        int w = (int)Math.Max(0, Math.Min((long)x + width, right) - sx);
+        int h = (int)Math.Max(0, Math.Min((long)y + height, bottom) - sy);
+        if ((long)width * height > 100_000_000) throw new ArgumentException("screen region too large");
+        if (w == 0 || h == 0) return new Mat(height, width, MatType.CV_8UC3, Scalar.All(0));
+
+        nint desktop = GetDC(0), memory = 0, bitmap = 0, previous = 0;
+        if (desktop == 0) throw new Win32Exception();
+        try
+        {
+            memory = CreateCompatibleDC(desktop);
+            if (memory == 0) throw new Win32Exception();
+            var info = new BitmapInfoHeader { Size = 40, Width = w, Height = -h, Planes = 1, BitCount = 32 };
+            bitmap = CreateDIBSection(desktop, ref info, 0, out var pixels, 0, 0);
+            if (bitmap == 0) throw new Win32Exception();
+            previous = SelectObject(memory, bitmap);
+            if (previous == 0 || previous == -1 || !BitBlt(memory, 0, 0, w, h, desktop, sx, sy, 0x00CC0020))
+                throw new Win32Exception();
+            GdiFlush();
+            using var source = Mat.FromPixelData(h, w, MatType.CV_8UC4, pixels, w * 4L);
+            using var bgr = new Mat();
+            Cv2.CvtColor(source, bgr, ColorConversionCodes.BGRA2BGR);
+            var output = new Mat();
+            try
+            {
+                int dx = sx - x, dy = sy - y;
+                Cv2.CopyMakeBorder(bgr, output, dy, height - dy - h, dx, width - dx - w, BorderTypes.Constant);
+                return output;
+            }
+            catch { output.Dispose(); throw; }
+        }
+        finally
+        {
+            if (previous != 0 && previous != -1) SelectObject(memory, previous);
+            if (bitmap != 0) DeleteObject(bitmap);
+            if (memory != 0) DeleteDC(memory);
+            ReleaseDC(0, desktop);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BitmapInfoHeader
+    {
+        public uint Size;
+        public int Width, Height;
+        public ushort Planes, BitCount;
+        public uint Compression, SizeImage;
+        public int XPelsPerMeter, YPelsPerMeter;
+        public uint ClrUsed, ClrImportant;
+    }
+
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] private static extern nint SetThreadDpiAwarenessContext(nint context);
+    [DllImport("user32.dll", SetLastError = true)] private static extern nint GetDC(nint window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
+    [DllImport("gdi32.dll", SetLastError = true)] private static extern nint CreateCompatibleDC(nint dc);
+    [DllImport("gdi32.dll", SetLastError = true)] private static extern nint CreateDIBSection(nint dc, ref BitmapInfoHeader info, uint usage, out nint pixels, nint section, uint offset);
+    [DllImport("gdi32.dll", SetLastError = true)] private static extern nint SelectObject(nint dc, nint obj);
+    [DllImport("gdi32.dll", SetLastError = true)] private static extern bool BitBlt(nint target, int x, int y, int width, int height, nint source, int sx, int sy, uint rasterOperation);
+    [DllImport("gdi32.dll")] private static extern bool GdiFlush();
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
+}

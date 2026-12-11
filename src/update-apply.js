@@ -48,6 +48,8 @@ const protectedKeys = new Set(PROTECTED.map((name) => name.toLowerCase()));
 const ROLLBACK_PREFIX = '.aquamap-update-rollback-';
 const OCR_ROOTS = ['resources/paddle_ocr', 'resources/paddle_ocr_models'];
 const isOcrPath = (key) => OCR_ROOTS.some((root) => key === root || key.startsWith(root + '/'));
+const ONNX_OCR_ROOT = 'resources/ocr_onnx';
+const ONNX_OCR_FILES = ['aquamapocr.exe', 'det.onnx', 'rec.onnx', 'ppocrv5_dict.txt', 'onnxruntime.dll', 'opencvsharpextern.dll'];
 
 /**
  * 判断某个相对路径是否受保护（等于保护项，或在其内部）。
@@ -183,7 +185,7 @@ function extractTo(zipPath, stagingDir) {
  *
  * @param {string} stagingDir 已解压的新版本
  * @param {string} targetDir  程序目录（exe 所在目录）
- * @param {{retireLegacyOcr?: boolean}} options 完整候选明确停运旧 OCR 时才允许清理旧组件
+ * @param {{retireLegacyOcr?: boolean}} options 完整 ONNX 候选自动退役旧 OCR，也可显式指定
  * @returns {{ok:boolean, error?:string, plan?:object}}
  */
 function buildPlan(stagingDir, targetDir, { retireLegacyOcr = false } = {}) {
@@ -216,10 +218,16 @@ function buildPlan(stagingDir, targetDir, { retireLegacyOcr = false } = {}) {
     for (const rel of incoming) {
       const key = rel.toLowerCase();
       if (incomingSet.has(key)) return { ok: false, error: 'duplicate-incoming-path' };
-      if (retireLegacyOcr === true && isOcrPath(key)) return { ok: false, error: 'retired-ocr-still-shipped' };
       incomingSet.add(key);
       for (let dir = path.posix.dirname(key); dir !== '.'; dir = path.posix.dirname(dir)) incomingDirs.add(dir);
     }
+
+    const hasOnnx = incomingDirs.has(ONNX_OCR_ROOT);
+    if (hasOnnx && ONNX_OCR_FILES.some(name => !incomingSet.has(`${ONNX_OCR_ROOT}/${name}`))) {
+      return { ok: false, error: 'onnx-ocr-incomplete' };
+    }
+    const retireOcr = retireLegacyOcr === true || hasOnnx;
+    if (retireOcr && [...incomingSet].some(isOcrPath)) return { ok: false, error: 'retired-ocr-still-shipped' };
 
     const stale = [];
     const removeDirs = [];
@@ -233,7 +241,7 @@ function buildPlan(stagingDir, targetDir, { retireLegacyOcr = false } = {}) {
           empties = false;
         } else if (ent.isSymbolicLink() && (incomingSet.has(key) || incomingDirs.has(key))) {
           throw new Error('target-contains-link: ' + rel);
-        } else if (retireLegacyOcr !== true && isOcrPath(key) && !incomingDirs.has(key)) {
+        } else if (!retireOcr && isOcrPath(key) && !incomingDirs.has(key)) {
           empties = false;
         } else if (ent.isDirectory()) {
           const childEmpties = scan(abs) && !incomingDirs.has(key);

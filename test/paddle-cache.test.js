@@ -5,7 +5,7 @@
  *
  * 中文用户名（C:\Users\老实人）会让 Paddle Inference 的 C++ Config 打不开模型
  * JSON，报 `parse_error.101 ... empty input`。这里钉住：缓存必须走纯 ASCII、
- * 不在 C:\Users 下的目录，并且主进程和 helper 都要认这个目录。
+ * 不在 C:\Users 下的目录，供历史 Paddle helper 使用。
  */
 
 const test = require('node:test');
@@ -62,16 +62,11 @@ test('pickPaddleCacheDir 会建目录并确认可写', () => {
   }
 });
 
-test('主进程把 PADDLE_PDX_CACHE_HOME 传给 helper，而不是让它用 ~/.paddlex', () => {
+test('主进程使用包内 ONNX 助手，不再初始化旧 Paddle 模型缓存', () => {
   const main = read('main.js');
-  assert.match(main, /require\('\.\/src\/paddle-cache'\)/, 'main.js 没接缓存目录模块');
-  const fn = main.slice(main.indexOf('function initPaddleOcr'), main.indexOf('function runPaddleOcr'));
-  assert.match(fn, /pickPaddleCacheDir\(\)/, 'initPaddleOcr 没选安全缓存目录');
-  assert.match(fn, /PADDLE_PDX_CACHE_HOME:\s*paddleCacheDir/, 'childEnv 没覆盖 PADDLE_PDX_CACHE_HOME');
-  assert.ok(
-    fn.indexOf('pickPaddleCacheDir()') < fn.indexOf('spawn(cmd, args'),
-    '缓存目录要在 spawn 前确定',
-  );
+  assert.ok(/path\.join\(RES_DIR, 'ocr_onnx', 'AquamapOcr\.exe'\)/.test(main), '缺少包内 ONNX 助手路径');
+  assert.ok(/path\.join\(REPO_ROOT, 'ocr-helper', 'onnx', 'out', 'AquamapOcr\.exe'\)/.test(main), '缺少开发目录 ONNX 助手路径');
+  assert.ok(!/src\/paddle-cache|PADDLE_PDX_CACHE_HOME|seedPaddleModels/.test(main), '仍初始化旧模型缓存');
 });
 
 test('helper 自己也会拒绝用户目录/非 ASCII 路径（手动运行也安全）', () => {
@@ -156,16 +151,14 @@ test('seedPaddleModels：包里没带模型时不炸，交给原来的下载逻�
   assert.deepStrictEqual(r.failed, PADDLE_MODEL_NAMES);
 });
 
-test('真实数据：仓库里的内置模型是完整的，打包配置也带上了它', async () => {
-  const { modelDirOk, PADDLE_MODEL_NAMES } = await import('../src/paddle-cache.js');
+test('打包：模型由 ONNX 运行时准备脚本固定来源和 SHA256，旧 Paddle 模型不随包', () => {
   const root = pathx.join(__dirname, '..');
-  for (const n of PADDLE_MODEL_NAMES) {
-    assert.ok(modelDirOk(pathx.join(root, 'ocr-helper', 'models', n)), `ocr-helper/models/${n} 不完整`);
+  const models = JSON.parse(fsx.readFileSync(pathx.join(root, 'ocr-helper/onnx/models.lock.json'), 'utf-8'));
+  assert.deepEqual(models.assets.map(asset => asset.name).sort(), ['det.onnx', 'ppocrv5_dict.txt', 'rec.onnx']);
+  for (const asset of models.assets) {
+    assert.match(asset.sha256, /^[0-9a-f]{64}$/);
+    assert.match(asset.url, /^https:\/\/.*\/v3\.\d+\.\d+\//);
   }
   const pkg = JSON.parse(fsx.readFileSync(pathx.join(root, 'package.json'), 'utf-8'));
-  assert.ok((pkg.build.extraResources || []).some((x) => x.from === 'ocr-helper/models' && x.to === 'paddle_ocr_models'),
-    'package.json 没把模型打进 resources/paddle_ocr_models');
-  const main = fsx.readFileSync(pathx.join(root, 'main.js'), 'utf-8');
-  assert.match(main, /seedPaddleModels\(paddleCacheDir, PADDLE_OCR_MODELS/, '主进程没在启动前铺模型');
-  assert.match(main, /PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True'/, '没关掉会卡住的连通性检查');
+  assert.ok(!(pkg.build.extraResources || []).some(resource => /paddle_ocr|ocr-helper\/models/i.test(JSON.stringify(resource))));
 });

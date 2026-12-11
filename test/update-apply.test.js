@@ -280,7 +280,9 @@ test('更新器本体不在受保护目录里，但也不会被误列入写清�
 });
 
 const oldData = 'resources/app.asar.unpacked/data';
-const ocrFiles = ['resources/paddle_ocr/paddle_ocr.exe', 'resources/paddle_ocr_models/det/inference.pdiparams'];
+const legacyOcrFiles = ['resources/paddle_ocr/paddle_ocr.exe', 'resources/paddle_ocr_models/det/inference.pdiparams'];
+const onnxOcrFiles = ['AquamapOcr.exe', 'det.onnx', 'rec.onnx', 'ppocrv5_dict.txt', 'onnxruntime.dll', 'OpenCvSharpExtern.dll']
+  .map(name => `resources/ocr_onnx/${name}`);
 const keepFiles = [
   'Aquamap_data/settings.json',
   'Aquamap_data/annotations.json',
@@ -301,7 +303,7 @@ function read(root, rel) {
 
 function seedInstall(root, count) {
   const target = path.join(root, 'install');
-  for (const file of [...ocrFiles, ...keepFiles]) write(target, file);
+  for (const file of [...legacyOcrFiles, ...keepFiles]) write(target, file);
   write(target, 'resources/app.asar', 'old-asar');
   write(target, 'resources/app.asar.unpacked/src/keep.js', 'old-src');
   const dirs = ['tiles/factory', 'tiles/interchange', 'items/icons', 'quests/images'];
@@ -319,7 +321,7 @@ function stageCandidate(root, target, ocr = true, extra = [], userDir = path.joi
     ['resources/app.asar', 'new-asar'],
     ['resources/app.asar.unpacked/src/keep.js', 'new-src'],
     ['resources/static-assets.pack', 'new-pack'],
-    ...(ocr ? ocrFiles.map((file) => [file, 'new-ocr']) : []),
+    ...((ocr === 'onnx' ? onnxOcrFiles : ocr ? legacyOcrFiles : []).map(file => [file, 'new-ocr'])),
     ...extra,
   ];
   // 使用独立的最小 ZIP 夹具验证解包接口，不生成发布包。
@@ -346,7 +348,7 @@ test('buildPlan：资源目录按从内到外清理，旧 OCR 仅在明确停运
   assert.ok(plan.removeDirs.every((dir) => dir === oldData || dir.startsWith(oldData + '/')));
   assert.equal(plan.removeDirs.at(-1), oldData);
   assert.ok(plan.removeDirs.indexOf(`${oldData}/legacy/empty`) < plan.removeDirs.indexOf(`${oldData}/legacy`));
-  for (const file of ocrFiles) assert.ok(plan.write.includes(file));
+  for (const file of legacyOcrFiles) assert.ok(plan.write.includes(file));
   assert.ok(plan.write.every((file) => !ua.isProtected(file)));
   assert.equal(ua.buildPlan(stage, target, { retireLegacyOcr: true }).error, 'retired-ocr-still-shipped');
 
@@ -355,12 +357,31 @@ test('buildPlan：资源目录按从内到外清理，旧 OCR 仅在明确停运
   assert.deepEqual(absent.remove, plan.remove);
   assert.deepEqual(absent.removeDirs, plan.removeDirs);
   const retired = checkedPlan(stage, target, { retireLegacyOcr: true });
-  for (const file of [...ocrFiles, 'resources/paddle_ocr/_internal/legacy.dll']) {
+  for (const file of [...legacyOcrFiles, 'resources/paddle_ocr/_internal/legacy.dll']) {
     assert.ok(retired.remove.includes(file));
   }
   assert.ok(retired.removeDirs.includes('resources/paddle_ocr'));
   assert.ok(retired.removeDirs.includes('resources/paddle_ocr_models'));
   for (const file of keepFiles) assert.equal(read(target, file), file);
+});
+
+test('buildPlan：完整 ONNX 候选自动退役旧 OCR，拒绝缺件与新旧同发', () => {
+  const root = tmpDir('onnx-update');
+  const target = seedInstall(root, 1);
+  const stage = stageCandidate(root, target, 'onnx');
+  const plan = checkedPlan(stage, target);
+  for (const file of onnxOcrFiles) assert.ok(plan.write.includes(file), file);
+  for (const file of legacyOcrFiles) assert.ok(plan.remove.includes(file), file);
+  for (const dir of ['resources/paddle_ocr', 'resources/paddle_ocr_models']) {
+    assert.ok(plan.removeDirs.includes(dir), dir);
+  }
+  for (const file of onnxOcrFiles) {
+    fs.unlinkSync(path.join(stage, file));
+    assert.equal(ua.buildPlan(stage, target).error, 'onnx-ocr-incomplete', file);
+    write(stage, file, 'new-ocr');
+  }
+  stageCandidate(root, target, 'onnx', legacyOcrFiles.map(file => [file, 'old-ocr']));
+  assert.equal(ua.buildPlan(stage, target).error, 'retired-ocr-still-shipped');
 });
 
 test('buildPlan：保护未隔离的暂存路径，拒绝写入安装目录内的链接目标', () => {
@@ -439,16 +460,17 @@ test('v2.6.8 实际更新器的首跳边界', actualUpdaterTest, async (t) => {
   const runner = buildRunner(legacySource('updater/Program.cs'));
   const legacy = require(path.join(root, 'old-apply.cjs'));
 
-  await t.test('16097 个旧资源文件由旧执行器清除，旧空树由新版启动钩子补清', async () => {
+  await t.test('旧执行器写入 ONNX 并清除 16097 个旧静态文件和旧 OCR，新版启动钩子清空树', async () => {
     const fixture = tmpDir('legacy-success');
     const target = seedInstall(fixture, 16_097);
-    const stage = stageCandidate(fixture, target);
+    const stage = stageCandidate(fixture, target, 'onnx');
     stageRunner(newRunner(), stage);
     const result = legacy.buildPlan(stage, target);
     assert.equal(result.ok, true, result.error);
-    assert.equal(result.plan.remove.length, 16_097);
+    assert.equal(result.plan.remove.length, 16_097 + legacyOcrFiles.length);
     const oldFiles = result.plan.remove;
-    assert.ok(oldFiles.every((file) => file.startsWith(oldData + '/')));
+    assert.equal(oldFiles.filter(file => file.startsWith(`${oldData}/`)).length, 16_097);
+    for (const file of legacyOcrFiles) assert.ok(oldFiles.includes(file), file);
     const planned = checkedPlan(stage, target);
     assert.deepEqual(new Set(planned.remove), new Set(oldFiles));
     assert.ok(planned.removeDirs.includes(oldData));
@@ -459,20 +481,25 @@ test('v2.6.8 实际更新器的首跳边界', actualUpdaterTest, async (t) => {
     assert.equal(fs.existsSync(path.join(target, oldData)), true, '旧执行器留空树');
     assert.ok(fs.readdirSync(path.join(target, oldData), { recursive: true, withFileTypes: true })
       .every((entry) => entry.isDirectory()));
-    for (const file of ocrFiles) assert.equal(read(target, file), 'new-ocr');
+    for (const file of onnxOcrFiles) assert.equal(read(target, file), 'new-ocr');
+    for (const file of legacyOcrFiles) assert.equal(fs.existsSync(path.join(target, file)), false, file);
     for (const file of keepFiles) assert.equal(read(target, file), file);
     assert.equal(fs.existsSync(stage), false);
     assert.equal(fs.existsSync(run.planPath), false);
 
     const resources = path.join(target, 'resources');
     fs.mkdirSync(path.join(resources, 'paddle_ocr/_internal/empty'), { recursive: true });
-    const pruned = await ua.pruneLegacyEmptyDirs(resources);
+    const pruned = await ua.pruneLegacyEmptyDirs(resources, { retireLegacyOcr: true });
     assert.deepEqual(pruned.errors, []);
     assert.ok(pruned.removed.includes('app.asar.unpacked/data'));
     assert.equal(fs.existsSync(path.join(target, oldData)), false);
     assert.equal(read(target, 'resources/app.asar.unpacked/src/keep.js'), 'new-src');
-    assert.ok(fs.existsSync(path.join(resources, 'paddle_ocr/_internal/empty')));
-    assert.deepEqual(await ua.pruneLegacyEmptyDirs(resources), { removed: [], errors: [] });
+    for (const dir of ['paddle_ocr', 'paddle_ocr_models']) {
+      assert.ok(pruned.removed.includes(dir), dir);
+      assert.equal(fs.existsSync(path.join(resources, dir)), false, dir);
+    }
+    for (const file of onnxOcrFiles) assert.equal(read(target, file), 'new-ocr');
+    assert.deepEqual(await ua.pruneLegacyEmptyDirs(resources, { retireLegacyOcr: true }), { removed: [], errors: [] });
   });
 
   await t.test('写入故障返回错误但旧执行器仍清理旧资源，保留暂存和用户目录', () => {
@@ -510,7 +537,7 @@ test('当前 C# 执行器支持便携和 AppData 用户数据路径', actualUpda
       assert.equal(read(target, 'resources/app.asar'), 'new-asar');
       assert.equal(read(target, 'resources/static-assets.pack'), 'new-pack');
       assert.equal(fs.existsSync(path.join(target, oldData)), false);
-      for (const file of ocrFiles) assert.equal(read(target, file), 'new-ocr');
+      for (const file of legacyOcrFiles) assert.equal(read(target, file), 'new-ocr');
       for (const file of keepFiles) {
         if (mode === 'portable' && ['Aquamap_data/settings.json', 'Aquamap_data/updates/runner/updater.log',
           'Aquamap_data/updates/download.partial'].includes(file)) continue;
@@ -549,7 +576,7 @@ test('当前 C# 执行器支持便携和 AppData 用户数据路径', actualUpda
     assert.equal(run.status, 3, run.stdout + run.stderr);
     assert.equal(read(target, 'resources/app.asar'), 'old-asar');
     assert.equal(read(target, 'resources/app.asar.unpacked/src/keep.js'), 'old-src');
-    for (const file of [...ocrFiles, ...keepFiles]) assert.equal(read(target, file), file);
+    for (const file of [...legacyOcrFiles, ...keepFiles]) assert.equal(read(target, file), file);
     assert.equal(fs.existsSync(path.join(target, 'resources/static-assets.pack')), false);
     assert.equal(fs.existsSync(path.join(target, 'resources/new-sibling')), false);
     for (const file of plan.remove) assert.equal(read(target, file), 'old-asset');

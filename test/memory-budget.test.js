@@ -6,8 +6,8 @@
  * 三处改动，每处都有明确理由：
  *  1) OCR 模型换 mobile：体积 22MB vs 166MB，常驻内存少一大截；实测还更快（13.1s vs 20.1s）
  *     且识别到的行更多（121 vs 90）。
- *  2) OCR 常驻进程**不自动退出**（2.5.4 起，用户要求）：冷启动要重新解包 880MB + 加载模型，
- *     比一直占 200~500MB 更烦人。以前的"空闲 10 分钟自动退出"已删除，只在 app 退出时结束。
+ *  2) OCR 常驻进程**不自动退出**（2.5.4 起，用户要求）：复用已加载的模型。
+ *     退出、关闭功能或失败时回收进程。
  *  3) maps-dump.json 只 parse 一次：6MB 的文件每次切图都 fetch+parse，会反复分配几十 MB 临时对象。
  */
 
@@ -30,17 +30,17 @@ test('OCR 用 mobile 模型（体积 22MB vs 166MB，还更快）', () => {
 });
 
 test('常驻 OCR 进程不自动退出（用户要求「别让 ocr 自动关闭」）', () => {
-  // 以前的"空闲 10 分钟自动退掉"整套删了：冷启动要重新解包 880MB + 加载模型，
-  // 十几秒起步，比一直占 200~500MB 更烦。只在 app 退出时才结束它。
   assert.ok(!/PADDLE_IDLE_MS/.test(MAIN), 'main.js 里还有空闲阈值（会自己杀进程）');
   assert.ok(!/startPaddleIdleWatch/.test(MAIN), 'main.js 里还有空闲监视');
   assert.ok(!/paddleIdleTimer/.test(MAIN), 'main.js 里还有空闲定时器');
   assert.ok(!/paddleBusy/.test(MAIN), 'main.js 里还留着只为空闲回收服务的 busy 计数');
   // 进程自己崩了/被外部杀掉时仍要能重新拉起：
   // 退出时把 initPromise 清掉，否则 initPaddleOcr 拿到已 resolve 的旧 promise，永远拉不起来
-  const exit = /proc\.on\('exit'[\s\S]{0,700}\n      \}/.exec(MAIN);
-  assert.ok(exit, '没找到 proc exit 处理');
-  assert.match(exit[0], /paddleInitPromise = null/, '进程退出后没重置初始化状态，重启会失效');
+  const init = MAIN.slice(MAIN.indexOf('function initPaddleOcr'), MAIN.indexOf('function paddleRequestNow'));
+  const stop = MAIN.slice(MAIN.indexOf('function stopPaddleOcr'), MAIN.indexOf('function initPaddleOcr'));
+  assert.match(init, /proc\.on\('close', \(code\) => fail\(/, '进程结束后没有走失败路径');
+  assert.match(init, /const fail = .*=> \{[\s\S]*?stopPaddleOcr\(\)/, '失败没有复位进程');
+  assert.match(stop, /paddleInitPromise = null/, '进程退出后没有清空初始化 promise');
   assert.match(MAIN, /if \(!paddleReady && \(!paddleInitTried \|\| Date\.now\(\) >= paddleRetryAt\)\)/, '未就绪时不会重新初始化');
 });
 

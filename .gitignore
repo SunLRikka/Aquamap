@@ -62,6 +62,11 @@ ocr-helper/*
 !ocr-helper/ocr-helper.csproj
 !ocr-helper/nuget.config
 !ocr-helper/models/
+!ocr-helper/onnx/
+ocr-helper/onnx/bin/
+ocr-helper/onnx/obj/
+ocr-helper/onnx/out/
+ocr-helper/onnx/out.previous-*/
 
 # 顶层遗留的 PyInstaller 产物目录。这两个不在 ocr-helper/ 里，是历次折腾
 # 留在仓库根目录的：paddle_ocr/ 950MB、build-paddle2/ 122MB。

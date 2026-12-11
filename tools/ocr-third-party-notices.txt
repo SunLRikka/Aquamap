@@ -1,0 +1,51 @@
+Aquamap OCR (Windows x64) — third-party components
+
+PP-OCRv5 mobile detection and recognition models are provided by RapidAI's
+RapidOCR v3.8.0 model repository. The ONNX files are redistributed unmodified.
+The character dictionary comes from PaddleOCR v3.0.3 and is redistributed
+unmodified. Both upstream license texts are included alongside this file.
+  https://www.modelscope.cn/models/RapidAI/RapidOCR
+  https://github.com/RapidAI/RapidOCR
+  https://github.com/PaddlePaddle/PaddleOCR
+
+ONNX Runtime 1.27.1 (Microsoft Corporation) is distributed under the MIT
+license. Its license and third-party notices are included alongside this file.
+  https://github.com/microsoft/onnxruntime
+
+OpenCvSharp4 Windows Slim 4.13.0.20260627 and OpenCV 4.13.0 are licensed under
+Apache-2.0. Their upstream license texts and OpenCV's third-party notices
+are included alongside this file.
+  https://github.com/shimat/opencvsharp
+  https://github.com/opencv/opencv
+
+Clipper2 1.5.4 (Angus Johnson) is licensed under BSL-1.0. Its license text
+is included alongside this file.
+  https://github.com/AngusJohnson/Clipper2
+
+The self-contained helper includes the Microsoft .NET 8.0.33 runtime
+and System.Numerics.Tensors 9.0.0. The .NET MIT license and upstream
+third-party notices are included alongside this file.
+  https://github.com/dotnet/runtime
+
+Microsoft Visual C++ V14 x64 Runtime
+
+The portable distribution carries the same four Microsoft app-local CRT
+file names as the previous PaddleOCR distribution. The ONNX Runtime CPU DLL
+imports these files. They are Windows runtime dependencies shared across
+engine generations. The packaged files are signed Microsoft binaries and
+are copied unmodified from the Visual Studio versioned redistributable
+payload, package 14.51.36247.
+
+  msvcp140.dll
+  msvcp140_1.dll
+  vcruntime140.dll
+  vcruntime140_1.dll
+
+Copyright Microsoft Corporation. The files come from the VC/Redist folder
+covered by the Visual Studio Distributable Code list. The Visual Studio
+license terms govern app-local redistribution. Microsoft's Visual C++
+V14 Redistributable and Runtime terms apply to the runtime itself. Those
+files retain their separate Microsoft terms in this distribution.
+  https://learn.microsoft.com/visualstudio/releases/2026/redistribution
+  https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
+  https://visualstudio.microsoft.com/license-terms/

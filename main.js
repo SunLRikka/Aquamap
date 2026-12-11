@@ -1039,10 +1039,10 @@ const QUEST_SHOT_TMP_ROOT = (() => {
 let annoSaveTimer = null;
 
 // ---------------------------------------------------------------------------
-// OCR 查价（F3）：截取鼠标上方一块小区域 → PaddleOCR 识别文字 →
+// OCR 查价（F3）：截取鼠标上方一块小区域 → ONNX Runtime 识别文字 →
 // 用识别结果匹配 economy-dump 物品 → 在置顶浮窗里显示跳蚤价 + 商人价。
 //
-// 只用 PaddleOCR。原先还有一条「Windows 自带 OCR（ocr-helper.exe）」的 fallback，
+// 只用 PP-OCRv5。原先还有一条「Windows 自带 OCR（ocr-helper.exe）」的 fallback，
 // 已经整条删掉 —— 它会把「惩罚者」认成「危、讠刂者」，识别错了比识别不出来更糟：
 // 玩家照着错字去搜反而更费时间，而且没有角标时根本分不清是引擎差还是自己看错。
 // ---------------------------------------------------------------------------
@@ -1080,104 +1080,19 @@ let econFetchedAt = null;      // economy-dump 的 fetchedAt（查价浮窗上�
 // 300x30 DIP"，即用户这台机器上验证过的基准，换成别的缩放时体验不变。
 // 查价浮窗与鼠标的间距是纯视觉量，用 DIP（不随缩放变），别拿物理像素的 OCR_GAP 顶。
 const OCR_POPUP_GAP = 20;
-// PaddleOCR 常驻识别服务（唯一引擎）。
-// 两种形态：
-//   1) PADDLE_OCR_EXE：PyInstaller 打包的独立 exe（自带 Python + paddleocr，优先用，发给别人零依赖）
-//   2) PADDLE_OCR_SCRIPT：源码 .py，需要本机有 Python + paddleocr（开发者本机用）
-// 打包后 exe 放在 resources/ 根目录（extraResources），用 RES_DIR 定位；
-// 源码脚本只存在于开发环境（打包后不可能有 Python 环境 + .py 文件），所以仍用 REPO_ROOT。
-// onedir 形态优先（2026-11-15 起）：目录里直接摆依赖，启动零解包 —— onefile 每次要把 880MB
-// 解到临时目录，主进程能卡 117 秒（用户 app.log 里的 [lag]）。旧的单文件 exe 仍兼容（老安装包/开发机）。
-const PADDLE_OCR_ONEDIR = path.join(RES_DIR, 'paddle_ocr', process.platform === 'win32' ? 'paddle_ocr.exe' : 'paddle_ocr');
-const PADDLE_OCR_EXE = path.join(RES_DIR, 'paddle_ocr.exe');
-/** 实际要 spawn 的可执行文件：onedir 优先，其次旧的 onefile，都没有返回空串 */
-function paddleOcrBin() {
-  try { if (fs.existsSync(PADDLE_OCR_ONEDIR)) return PADDLE_OCR_ONEDIR; } catch {}
-  try { if (fs.existsSync(PADDLE_OCR_EXE)) return PADDLE_OCR_EXE; } catch {}
-  return '';
-}
-const PADDLE_OCR_SCRIPT = path.join(REPO_ROOT, 'ocr-helper', 'paddle_ocr.py');
-// 模型缓存不能落在用户目录：中文用户名会让 Paddle 的 C++ Config 打不开模型 JSON。
-// 这里统一改到 %ProgramData%\AquaMap\paddlex（纯 ASCII），详见 src/paddle-cache.js。
-const { pickPaddleCacheDir, seedPaddleModels } = require('./src/paddle-cache');
+// PP-OCRv5 常驻识别服务。
+// 开发态用本地构建输出，打包态用 extraResources 中的同目录模型和 DLL。
+const ONNX_OCR_BIN = app.isPackaged
+  ? path.join(RES_DIR, 'ocr_onnx', 'AquamapOcr.exe')
+  : path.join(REPO_ROOT, 'ocr-helper', 'onnx', 'out', 'AquamapOcr.exe');
 
-/**
- * 内置模型目录（21MB：det 4.8M + rec 17M）。
- *
- * 打包版在 `resources/paddle_ocr/models`（package.json 的 extraResources），
- * 源码模式在 `ocr-helper/models`。
- *
- * 为什么要内置（用户 2026-11-21 反馈「OCR 识物一直在加载」）：助手自己不会带模型，
- * 缓存里没有就去 `paddle-model-ecology.bj.bcebos.com` 下载。那个下载在没有外网 /
- * 被防火墙拦 / 被杀软插一脚的机器上会**卡住**——不是报错，是干等，于是 60 秒超时、
- * 报一句笼统的「模型加载超时/失败」、2 分钟后重来，永远 ready 不了。
- * 现在先从包里把模型铺进缓存，正常情况下一次网络请求都不会发生。
- */
-const PADDLE_OCR_MODELS = app.isPackaged
-  ? path.join(RES_DIR, 'paddle_ocr_models')
-  : path.join(REPO_ROOT, 'ocr-helper', 'models');
-
-// ---- PaddleOCR 常驻服务管理 ----
-// 策略：启动时探测 Python 解释器 + paddleocr，可用就 spawn 常驻进程（模型只加载一次），
-// 之后每次识别走 stdin/stdout，毫秒级出结果。不可用就**明确报错**，不再降级到别的引擎。
-let paddleProc = null;       // 常驻 Python 进程
-let paddleReady = false;     // 模型是否加载完（"ready" 已打印）
-let paddleInitTried = false; // 是否已尝试初始化（避免每次都重复探测）
+// 保持既有调用点与 wire 协议。进程只在关功能、退出或异常时停止。
+let paddleProc = null;
+let paddleReady = false;
+let paddleInitTried = false;
 let paddleInitPromise = null;
-let paddleQueue = [];        // 排队等模型加载完的识别请求 {resolve}
-// 初始化失败后允许重试的时间点。原来是一次失败就整场都不再试（paddleInitTried 一置就不回头），
-// 于是"探测恰好赶上一次超时"会让整场游戏都用不了 OCR。现在隔 2 分钟自动重试一次。
-const PADDLE_RETRY_MS = 2 * 60 * 1000;
-
-// 常驻进程**不自动退出**（用户要求「别让 ocr 自动关闭」）。
-// 以前的"空闲 10 分钟就退掉"删了：OCR 冷启动要重新解包 880MB + 加载模型，十几秒起步，
-// 比一直占着 200~500MB 更让人烦。现在它只在 app 退出（before-quit）或自己崩溃时结束。
 let paddleRetryAt = 0;
-
-/** 异步探测可用的 Python 解释器（优先 D:\PYTHON，其次 PATH 里的 python）。
- *  注意：用异步 exec，绝不能 execSync —— import paddleocr 很重，同步会卡死主进程 UI。 */
-function findPython() {
-  const { exec } = require('child_process');
-  const candidates = [
-    'D:\\PYTHON\\python.exe',
-    'C:\\Python312\\python.exe',
-    'C:\\Python311\\python.exe',
-    'python',
-  ];
-  const tryOne = (c) => new Promise((resolve) => {
-    exec(`"${c}" --version`, { timeout: 5000, windowsHide: true }, (err, stdout) => {
-      if (!err && /Python 3\.(8|9|10|11|12|13)/.test(stdout || '')) resolve(c);
-      else resolve(null);
-    });
-  });
-  return (async () => {
-    for (const c of candidates) {
-      const hit = await tryOne(c);
-      if (hit) return hit;
-    }
-    return null;
-  })();
-}
-
-/** 异步检测某解释器是否装了 paddleocr（能否 import）。
- *
- *  ⚠ 这里踩过坑：实测 `import paddleocr, paddle` 冷启动就要 9 秒多（杀软扫描/机械盘能到 20 秒+），
- *  原来只给 15 秒超时，一超时就判"没装 paddleocr"→ 整场都没有 OCR 可用。
- *  所以：超时给 90 秒；**超时不算"没装"**，只是"慢"，交给后面 spawn + 等 ready 去验证。 */
-function pythonHasPaddle(py) {
-  const { exec } = require('child_process');
-  return new Promise((resolve) => {
-    exec(`"${py}" -c "import paddleocr, paddle"`, { timeout: 90000, windowsHide: true }, (err) => {
-      if (!err) return resolve(true);
-      // killed/signal = 被超时杀掉，说明不了有没有装，继续尝试启动（spawn 那步有 60 秒等 ready）
-      if (err.killed || err.signal) {
-        appLog('PaddleOCR：探测 paddleocr 超时（可能只是慢），继续尝试启动常驻服务');
-        return resolve(true);
-      }
-      resolve(false);
-    });
-  });
-}
+const PADDLE_RETRY_MS = 2 * 60 * 1000;
 
 /**
  * 递归算目录大小（只用于日志里报"清掉了多少 MB"）。
@@ -1239,201 +1154,111 @@ async function cleanOcrTmpLeftovers() {
   } catch {}
 }
 
-/**
- * 停掉常驻 PaddleOCR（用户 2026-11-26：识物开关必须**立即**生效，
- * 不能等下次重启 —— 关了还在后台占约 300MB 内存，那开关等于没用）。
- */
+/** 立即停止当前 OCR 进程，包括仍在加载模型的进程。 */
 function stopPaddleOcr() {
-  try {
-    if (paddleProc) { try { paddleProc.kill(); } catch {} paddleProc = null; }
-    paddleReady = false;
-    paddleInitPromise = null;   // 清掉 promise，允许再次开启时重新启动
-    appLog('[ocr] 识物已关闭：常驻识别服务已停止');
-  } catch (e) { appLog('[ocr] 停止失败：' + ((e && e.message) || e)); }
+  const proc = paddleProc;
+  paddleProc = null;
+  paddleReady = false;
+  paddleInitPromise = null;
+  paddleRetryAt = 0;
+  if (proc) { try { proc.kill(); } catch {} }
 }
 
-/** 启动常驻 PaddleOCR 进程并等待模型加载完 */
+/** 启动本地 OCR helper 并等待 stderr 的 ready 行。 */
 function initPaddleOcr() {
-  // 识物关掉了就不启动（用户 2026-11-26 功能开关）：
-  // 省约 300MB 内存。
-  // 放在这里而不是各个调用点，是为了让「启动预启 / F3 查价 / 就绪等待」全部自动被拦。
   if (settings && settings.ocrEnabled === false) {
     return Promise.reject(new Error('识物已关闭（设置 → 功能开关 → 识物）'));
   }
   if (paddleInitPromise) return paddleInitPromise;
-  paddleInitPromise = (async () => {
-    try {
-      const { spawn } = require('child_process');
+  if (!fs.existsSync(ONNX_OCR_BIN)) {
+    paddleInitTried = true;
+    paddleRetryAt = Date.now() + PADDLE_RETRY_MS;
+    appLog('[ocr] 未找到 ONNX OCR helper');
+    return Promise.resolve(false);
+  }
 
-      // 决定用哪个后端：打包 exe > 系统 Python + 源码脚本 > 无
-      let cmd = null, args = null, label = '';
-      const bin = paddleOcrBin();
-      if (bin) {
-        cmd = bin; args = []; label = bin === PADDLE_OCR_ONEDIR ? '打包 exe（onedir）' : '打包 exe（onefile）';
-      } else {
-        const py = await findPython();
-        if (py && (await pythonHasPaddle(py))) {
-          cmd = py; args = [PADDLE_OCR_SCRIPT]; label = '系统 Python';
-        } else if (py) {
-          appLog('OCR 不可用：Python 环境缺 paddleocr（装一个，或用打包版）'); return false;
-        } else {
-          appLog('OCR 不可用：未找到 Python 3.8+（装一个，或用打包版）'); return false;
-        }
-      }
-
-      // 模型缓存必须是纯 ASCII、且不能落在 C:\Users\<用户名> 下：
-      // Paddle Inference 的 C++ Config 打不开非 ASCII 路径，中文用户名会直接报
-      // `json.exception.parse_error.101 ... empty input`。
-      const paddleCacheDir = pickPaddleCacheDir();
-      if (!paddleCacheDir) {
-        appLog('OCR 不可用：无法创建 ASCII 模型缓存目录（%ProgramData%\\AquaMap\\paddlex）');
-        return false;
-      }
-      // 给子进程单独指一个 TMP：PyInstaller onefile 会解到 TMP 下的 _MEIxxxxx，
-      // 这样解包残留全落在我们自己的目录里，清的时候绝不会碰到别人的临时文件。
-      try { fs.mkdirSync(OCR_TMP_DIR, { recursive: true }); } catch {}
-      // 先把内置模型铺进缓存，再启动 —— 否则没有缓存的机器会去下载模型（见 PADDLE_OCR_MODELS 注释）
-      seedPaddleModels(paddleCacheDir, PADDLE_OCR_MODELS, { log: appLog });
-      const childEnv = {
-        ...process.env,
-        PADDLE_PDX_CACHE_HOME: paddleCacheDir,
-        // 关掉「先探测模型站点连通性」那一步：它本身是一次网络请求，
-        // 在没外网的机器上会卡住（就是用户报的「一直在加载」）。
-        // 模型已经内置，本来也不需要下载。
-        PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True',
-        TMP: OCR_TMP_DIR, TEMP: OCR_TMP_DIR, TMPDIR: OCR_TMP_DIR,
-      };
-      const proc = spawn(cmd, args, {
-        windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: childEnv,
-      });
-      proc.on('error', () => { paddleReady = false; });
-      // 进程退出（崩溃 / 用户 quit）：把初始化状态一起清掉，
-      // 否则 initPaddleOcr 会拿着已 resolve 的旧 promise 直接返回，永远拉不起来。
-      proc.on('exit', () => {
-        paddleProc = null;
-        paddleReady = false;
-        paddleInitPromise = null;
-        // 被 kill 掉的话 bootloader 来不及删自己解出来的目录（一次 880MB），
-        // 等它退干净再扫一遍我们的临时目录。
-        setTimeout(cleanOcrTmpLeftovers, 3000);
-      });
-      // 等 "ready"（模型加载完成）/ 模型加载失败 / 进程退出 / 超时 —— 四个出口都要有。
-      // 以前只等 ready：助手打印 `MODEL_LOAD_FAIL: ...` 后退出，这边照样白等满 60 秒，
-      // 用户看到的就是「OCR 一直在加载」；而且真正的原因（模型没下全、DLL 没起来、
-      // 解包不完整）被那句笼统的超时提示吞掉了，日志里一点线索都没有（用户 2026-11-21 报的）。
-      const tail = [];   // 最近几段 stderr，失败时写进日志
-      let settled = false;
-      const tailText = () => tail.join('').slice(-600).replace(/\s+/g, ' ').trim();
-      const wait = await new Promise((resolve) => {
-        const done = (v) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          resolve(v);
-        };
-        const timer = setTimeout(() => done({ ok: false, why: '60 秒内没等到 ready' }), 60000);
-        proc.stderr.on('data', (chunk) => {
-          const s = String(chunk);
-          if (settled) return;   // 就绪后继续排空管道（免得子进程写满缓冲卡住），但不再处理
-          tail.push(s);
-          if (tail.length > 20) tail.shift();
-          if (s.includes('ready')) done({ ok: true });
-          else if (s.includes('MODEL_LOAD_FAIL')) {
-            const m = s.match(/MODEL_LOAD_FAIL:?\s*([^\n]*)/);
-            done({ ok: false, why: '模型加载失败' + (m && m[1] ? '：' + m[1].trim() : '') });
-          }
-        });
-        proc.on('error', (e) => done({ ok: false, why: '进程启动失败：' + ((e && e.message) || e) }));
-        proc.on('exit', (code) => done({ ok: false, why: `进程提前退出（code=${code}）` }));
-      });
-      if (!wait.ok) {
-        const detail = tailText();
-        appLog(`OCR 不可用：PaddleOCR 模型加载超时/失败（${wait.why}${detail ? '｜' + detail.slice(0, 300) : ''}）（2 分钟后自动重试）`);
-        try { proc.kill(); } catch {}
-        return false;
-      }
-      paddleProc = proc;
-      paddleReady = true;
-      appLog('PaddleOCR：常驻识别服务就绪（CPU，' + label + '，缓存 ' + paddleCacheDir + '）');
-      return true;
-    } catch (e) {
-      appLog('PaddleOCR：初始化异常 ' + (e && e.message));
-      return false;
-    } finally {
-      paddleInitTried = true;
-      // 失败就放开重试：清掉缓存的 promise，并定一个 2 分钟后的重试时间点
-      if (!paddleReady) {
-        paddleInitPromise = null;
+  const { spawn } = require('child_process');
+  const proc = spawn(ONNX_OCR_BIN, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  paddleProc = proc;
+  proc.stdout.setEncoding('utf8');
+  proc.stderr.setEncoding('utf8');
+  proc.stdin.on('error', () => {}); // write 的回调负责当前请求
+  paddleInitTried = false;
+  paddleInitPromise = new Promise((resolve) => {
+    const stderr = require('readline').createInterface({ input: proc.stderr });
+    let settled = false;
+    let tail = '';
+    const timer = setTimeout(() => fail('启动超时'), 60000);
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const fail = (reason) => {
+      if (paddleProc === proc) {
+        stopPaddleOcr();
+        paddleInitTried = true;
         paddleRetryAt = Date.now() + PADDLE_RETRY_MS;
+        appLog(`[ocr] ONNX OCR ${reason}${tail ? ` · ${tail}` : ''}`);
       }
-    }
-  })();
+      done(false);
+    };
+    stderr.on('line', (line) => {
+      if (line.trim() === 'ready' && paddleProc === proc && !settled) {
+        paddleReady = true;
+        paddleInitTried = true;
+        appLog('[ocr] ONNX OCR 常驻服务就绪（CPU）');
+        done(true);
+      } else {
+        tail = line.trim().slice(-600);
+        if (line.includes('MODEL_LOAD_FAIL')) fail('模型加载失败');
+      }
+    });
+    proc.on('error', (error) => fail(error.message));
+    proc.on('close', (code) => fail(`进程退出 (${code})`));
+  });
   return paddleInitPromise;
 }
 
-/**
- * 常驻 PaddleOCR 的响应结束哨兵 —— 与 ocr-helper/paddle_ocr.py 的 END_MARK 一致，
- * 解析逻辑见 src/ocr-protocol.js（那里有这次故障的完整说明）。
- */
 const { parsePaddleResponse, hasEndMark } = require('./src/ocr-protocol');
 
-/**
- * 通过常驻 PaddleOCR 进程识别，返回 Promise<string|null>（失败返回 null 触发 fallback）。
- * cmd 就是协议里的一行：截屏是 "x y w h"，文件是 `f "路径" x y w h`。
- * 返回值是**完整多行文本**（行间用 \n）；调用方要单行自己取第一行（查价就是这么做的）。
- */
+/** 返回完整多行结果。超时后结束当前进程，避免迟到结果串到下一条请求。 */
 function paddleRequestNow(cmd, timeoutMs = 6000) {
   return new Promise((resolve) => {
-    try {
-      const p = paddleProc;
-      if (!p || !paddleReady) { resolve(null); return; }
-      // 上一次响应如果留了尾巴（旧版 exe 没有哨兵时会），不清掉就会串到这一次的结果里
-      try { while (p.stdout.read() !== null) { /* 丢弃残留 */ } } catch {}
-      let out = '';
-      let done = false;
-      let idle = null;
-      const cleanup = () => {
-        clearTimeout(timer);
-        if (idle) clearTimeout(idle);
-        p.stdout.off('data', onData);
-        p.off('close', onClose);
-      };
-      const finish = () => {
-        if (done) return;
-        done = true;
-        cleanup();
-        resolve(parsePaddleResponse(out));
-      };
-      const onData = (c) => {
-        out += c.toString();
-        if (hasEndMark(out)) { finish(); return; }
-        // 兜底：万一跑的是没有哨兵的旧 exe，收到数据后静默 600ms 就当这一条发完了。
-        // （新 exe 走不到这里 —— 哨兵和正文在同一次 write 里，会立刻 finish。）
-        if (idle) clearTimeout(idle);
-        idle = setTimeout(finish, 600);
-      };
-      const onClose = () => {
-        if (done) return;
-        done = true;
-        cleanup();
-        resolve(null);
-      };
-      const timer = setTimeout(onClose, timeoutMs);
-      p.stdout.on('data', onData);
-      p.once('close', onClose);
-      p.stdin.write(`${cmd}\n`);
-    } catch { resolve(null); }
+    const proc = paddleProc;
+    if (!proc || !paddleReady) { resolve(null); return; }
+    let out = '';
+    let finished = false;
+    const finish = (text) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      proc.stdout.off('data', onData);
+      proc.off('close', onClose);
+      resolve(text);
+    };
+    const onData = (chunk) => {
+      out += chunk;
+      if (hasEndMark(out)) {
+        finish(parsePaddleResponse(out));
+      }
+    };
+    const onClose = () => finish(null);
+    const abandon = () => {
+      if (finished) return;
+      if (paddleProc === proc) stopPaddleOcr();
+      finish(null);
+    };
+    const timer = setTimeout(abandon, timeoutMs);
+    proc.stdout.on('data', onData);
+    proc.once('close', onClose);
+    try { proc.stdin.write(`${cmd}\n`, (error) => { if (error) abandon(); }); }
+    catch { abandon(); }
   });
 }
 
-/**
- * 所有 OCR 请求排成一条队：PaddleOCR 是单进程 + stdin/stdout 管道，两个请求
- * 同时挂在管道上会互相吃掉响应（连按两次 F3 最容易撞上）。原来靠开头的
- * stdout.read() 丢残留只是事后补救，抢在中间注册的 onData 照样串包。
- * 排队才根治 —— 每条请求独占管道，直到收到自己的结束哨兵。
- * 任务截图识别期间仍由 questShotBusy 直接挡住查价：几十张图的队列会把 F3 饿死，
- * 给用户一句提示比让他干等好。
- */
+// 所有调用继续共享同一进程和一条队列，每个请求独占管道直至哨兵或退出。
 let paddleChain = Promise.resolve();
 function paddleRequest(cmd, timeoutMs = 6000) {
   const run = () => paddleRequestNow(cmd, timeoutMs);
@@ -1442,7 +1267,7 @@ function paddleRequest(cmd, timeoutMs = 6000) {
   return p;
 }
 
-/** 截屏识别 */
+/** 识别屏幕上的指定区域（物理像素）。 */
 function runPaddleOcr(x, y, w, h) {
   return paddleRequest(`${x} ${y} ${w} ${h}`);
 }
@@ -2530,7 +2355,7 @@ async function questShotRecognize() {
   if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
   if (!paddleProc || !paddleReady) {
     appLog('[quest-shot] 识别中止：OCR 引擎未就绪');
-    return { ok: false, error: 'OCR 引擎未就绪（PaddleOCR 加载失败），稍后再试' };
+    return { ok: false, error: 'OCR 引擎未就绪（ONNX OCR 加载失败），稍后再试' };
   }
   const files = [...questShot.files];
   const mode = questShot.mode;
@@ -7127,7 +6952,7 @@ async function triggerOcrPrice() {
     // 是两回事 —— 一律显示「未识别到文字」会让用户以为是自己截图截歪了。
     if (!paddleProc || !paddleReady) {
       hideOcrBox();
-      showOcrNotice('PaddleOCR 未就绪，查价暂不可用');
+      showOcrNotice('OCR 引擎未就绪，查价暂不可用');
       return;
     }
     // 文字识别完了，进入匹配阶段 —— 状态文字跟着变（用户要看到"在动"，不是干等）
@@ -9444,7 +9269,7 @@ app.whenReady().then(async () => {
   // 2.6.8 更新器删除旧文件后会留下空目录，首屏加载后由新版更新器收尾。
   if (app.isPackaged && process.platform === 'win32') {
     const cleanupTimer = setTimeout(async () => {
-      const { removed, errors } = await updateApply.pruneLegacyEmptyDirs(RES_DIR);
+      const { removed, errors } = await updateApply.pruneLegacyEmptyDirs(RES_DIR, { retireLegacyOcr: true });
       if (removed.length) appLog(`[update] 已清理 ${removed.length} 个旧资源空目录`);
       for (const error of errors) appLog(`[update] 旧资源空目录清理：${error}`);
     }, 1500);

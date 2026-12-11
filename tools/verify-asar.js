@@ -1,5 +1,5 @@
 // 校验打包产物里的 app.asar 是否真的含目标版本的代码
-//   node test-artifacts/check-release-asar.mjs <app.asar 路径>
+//   node tools/verify-asar.js <app.asar 路径>
 //
 // 分成两类检查：
 //   1) 文件清单（用 @electron/asar 列目录）—— 共用的协议文件、ws 依赖、服务端本体都要在（客户端能自己开房）
@@ -13,7 +13,8 @@ const require = createRequire(import.meta.url);
 const p = process.argv[2];
 const buf = fs.readFileSync(p);
 const unpackedDir = p.replace(/app\.asar$/, 'app.asar.unpacked');
-const { isPrivateReleasePath } = require('./make-release-zip.js');
+const { isPrivateReleasePath, walk, verifyInstallFileCount } = require('./make-release-zip.js');
+const { OCR_DIR, LEGACY_DIRS, verifyOcrResources, formatRuntimeSize } = require('./verify-ocr-runtime.js');
 
 let fail = 0;
 const ok = (cond, label) => {
@@ -62,8 +63,17 @@ if (files.length) {
     ok(hasFile(entry), `清单含 ${entry}`);
   }
   const resources = path.dirname(p);
-  for (const entry of ['AquamapWindowState.exe', 'paddle_ocr/paddle_ocr.exe', 'updater/aquamap-updater.exe']) {
+  for (const entry of ['AquamapWindowState.exe', 'updater/aquamap-updater.exe']) {
     ok(fs.existsSync(path.join(resources, entry)), `资源含 ${entry}`);
+  }
+  const externalOcrDirs = new Set([OCR_DIR, ...LEGACY_DIRS]);
+  ok(!files.some(name => name.toLowerCase().split('/').some(part => externalOcrDirs.has(part))),
+    '不应把 OCR 原生运行时或旧 PaddleOCR 收进 ASAR');
+  try {
+    ok(true, formatRuntimeSize(verifyOcrResources(resources)));
+    ok(true, verifyInstallFileCount(walk(path.dirname(resources))));
+  } catch (error) {
+    ok(false, error.message);
   }
   // 无 SVG 的地图（实验室/迷宫/破冰船）的瓦片底图必须一起打进包，否则那三张图又变成"只有标记没有地面"
   ok(files.some((f) => f.startsWith('/data/tiles/') && f.endsWith('.png')), '清单含 data/tiles 瓦片底图（实验室/迷宫/破冰船）');

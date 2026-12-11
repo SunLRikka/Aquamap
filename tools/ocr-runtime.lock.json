@@ -1,0 +1,220 @@
+{
+  "sdk": "8.0.423",
+  "runtimeFramework": "8.0.33",
+  "nuget": {
+    "clipper2": {
+      "version": "1.5.4",
+      "sha256": "f58657851828f3445419988af4f77196c744b5e53a8244d95c7adc4e8dfa30bb"
+    },
+    "microsoft.aspnetcore.app.runtime.win-x64": {
+      "version": "8.0.33",
+      "sha256": "8429d2eefd18f93578d45b32faad12d112f9f197b190ab4de4c1561171a83750"
+    },
+    "microsoft.ml.onnxruntime": {
+      "version": "1.27.1",
+      "sha256": "9359e46eba4482ded00e678c98f22b68f51bb411d7934f5516d64050edfa3383"
+    },
+    "microsoft.ml.onnxruntime.managed": {
+      "version": "1.27.1",
+      "sha256": "fdea1c6ef33e2b8b30a4ab674ed24e37ea2238462420ffc11a0e74da2d6cc77c"
+    },
+    "microsoft.net.illink.tasks": {
+      "version": "8.0.33",
+      "sha256": "3f0e6c6401123bbf85f71e8e9dbd0a5fbe770b8766ddab78533f689f7d27d90c"
+    },
+    "microsoft.netcore.app.runtime.win-x64": {
+      "version": "8.0.33",
+      "sha256": "82b2c1ad62b334ba0de2e7c2d957d9bc8045fd1b643a9b119087d4a0a02f5e1c"
+    },
+    "microsoft.win32.systemevents": {
+      "version": "10.0.9",
+      "sha256": "d9135d751ae7472a9ae6f8d41b05a7b606f4528ddda22daeb4db0ac8822b475e"
+    },
+    "microsoft.windowsdesktop.app.runtime.win-x64": {
+      "version": "8.0.33",
+      "sha256": "e496f8b363ad364aa59075973c587b56c7c5ae54a9a86a8e06462c3891405a2d"
+    },
+    "opencvsharp4": {
+      "version": "4.13.0.20260627",
+      "sha256": "8acee778364e5eee6495d923732cacd8d895c7f683d2144f622b54418623d12c"
+    },
+    "opencvsharp4.runtime.win.slim": {
+      "version": "4.13.0.20260627",
+      "sha256": "281551a6c032d1aab316db9c1817bcded5a85188b24b2efd12c02665e7233817"
+    },
+    "opencvsharp4.windows.slim": {
+      "version": "4.13.0.20260627",
+      "sha256": "72d6a3fad4e4749d8bf4862257b9c35b30987e6e6c2c89f609af23de18cba37e"
+    },
+    "opencvsharp4.wpfextensions": {
+      "version": "4.13.0.20260627",
+      "sha256": "32624f333e86e4aba533b2c1cccd8570fa5167b55991efac4da934ca15edb693"
+    },
+    "system.drawing.common": {
+      "version": "10.0.9",
+      "sha256": "0002aa454786fde725864d7cc526eaa565a1b8b072f48fa1cd38892dc91c8697"
+    },
+    "system.memory": {
+      "version": "4.6.3",
+      "sha256": "26078aeb758c9ae985e8bf851f973026061da6a5eb4837204d0c2d2204c72955"
+    },
+    "system.numerics.tensors": {
+      "version": "9.0.0",
+      "sha256": "b750243c36002a62b28b1ac5d3fbc284ad340ba1494cc36aca110611a0b1f959"
+    }
+  },
+  "vcCrt": {
+    "version": "14.51.36247",
+    "name": "Microsoft.VC.14.51.CRT.Redist.X64.base.vsix",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/3984a6ef-2ffc-4c07-962e-bf9e9b862819/24a1c8dba0376d9b008ac2ba430d13c06664fc6f163511fd7866485030e289af/Microsoft.VC.14.51.CRT.Redist.X64.base.vsix",
+    "sha256": "24a1c8dba0376d9b008ac2ba430d13c06664fc6f163511fd7866485030e289af"
+  },
+  "licenses": [
+    {
+      "name": "PaddleOCR-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/v3.0.3/LICENSE",
+      "sha256": "3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e"
+    },
+    {
+      "name": "RapidOCR-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/RapidAI/RapidOCR/v3.8.0/LICENSE",
+      "sha256": "3e0af25fdd06aa9586ae97adb00ea927ebe5a3805ac77d2d3a81ce5f55693333"
+    },
+    {
+      "name": "OpenCvSharp-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/shimat/opencvsharp/b161e7e012f5101f6d5dc68a835c59db6cc88b18/LICENSE",
+      "sha256": "93a73400a67ba64071d073386c96b21da8d8265574de0c71520061f741b0d645"
+    },
+    {
+      "name": "OpenCV-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/opencv/opencv/4.13.0/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "name": "OpenCV-3rdparty-README.txt",
+      "appendToNotice": true,
+      "url": "https://raw.githubusercontent.com/opencv/opencv/4.13.0/3rdparty/readme.txt",
+      "sha256": "b30b065be8aeefef3822be8af5eee0025238af758e2005aa3b5e8702b952bed2"
+    },
+    {
+      "name": "OpenCV-libjpeg-turbo-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/opencv/opencv/4.13.0/3rdparty/libjpeg-turbo/LICENSE.md",
+      "sha256": "96f5b328adbb78eeaaec6980d73fd558cb1e4d62560ed615646bc3cf5e532430"
+    },
+    {
+      "name": "OpenCV-libpng-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/opencv/opencv/4.13.0/3rdparty/libpng/LICENSE",
+      "sha256": "16d9daaafbf63a31a5bdc91d4600972548fef5aaa1244202393288dbd079c49a"
+    },
+    {
+      "name": "OpenCV-libtiff-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/opencv/opencv/4.13.0/3rdparty/libtiff/LICENSE.md",
+      "sha256": "0e27c2382d7b8147972bbb746e04059a1152c8d0fda9d03ef1399d1a433c4ade"
+    },
+    {
+      "name": "OpenCV-zlib-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/opencv/opencv/4.13.0/3rdparty/zlib/LICENSE",
+      "sha256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243"
+    },
+    {
+      "name": "OpenCV-openjpeg-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/opencv/opencv/4.13.0/3rdparty/openjpeg/LICENSE",
+      "sha256": "a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6"
+    },
+    {
+      "name": "OpenCV-openexr-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/opencv/opencv/4.13.0/3rdparty/openexr/LICENSE",
+      "sha256": "14eba5f05238f57c77e94f0ebd29a0b3736ba0456ff990cda16e21b6903ac453"
+    },
+    {
+      "name": "OpenCV-libwebp-COPYING.txt",
+      "url": "https://raw.githubusercontent.com/opencv/opencv/4.13.0/3rdparty/libwebp/COPYING",
+      "sha256": "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
+    },
+    {
+      "name": "OpenCV-quirc-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/opencv/opencv/4.13.0/3rdparty/quirc/LICENSE",
+      "sha256": "f64a0d2030dd3bb501f303eb66097ed92cd0c63f824e515b1116dafbce5346fe"
+    }
+  ],
+  "contents": [
+    {
+      "package": "microsoft.ml.onnxruntime",
+      "entry": "runtimes/win-x64/native/onnxruntime.dll",
+      "name": "onnxruntime.dll",
+      "sha256": "79df49bcbefb604c019785925daef859c0348280616364e28103d73d4152f6d7"
+    },
+    {
+      "package": "microsoft.ml.onnxruntime",
+      "entry": "runtimes/win-x64/native/onnxruntime_providers_shared.dll",
+      "name": "onnxruntime_providers_shared.dll",
+      "sha256": "b8ecc1b05e21d1226dda18dd3cb70c7fff16713fcdcef050cacea83b8cbf315c"
+    },
+    {
+      "package": "microsoft.ml.onnxruntime",
+      "entry": "LICENSE",
+      "name": "ONNXRuntime-LICENSE.txt",
+      "sha256": "c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674"
+    },
+    {
+      "package": "microsoft.ml.onnxruntime",
+      "entry": "ThirdPartyNotices.txt",
+      "name": "ONNXRuntime-ThirdPartyNotices.txt",
+      "sha256": "fb0af774b4d7cffc5b9d046f2aaeade2f37df2f80abf8033c95dfffcc77a8866"
+    },
+    {
+      "package": "opencvsharp4.runtime.win.slim",
+      "entry": "runtimes/win-x64/native/OpenCvSharpExtern.dll",
+      "name": "OpenCvSharpExtern.dll",
+      "sha256": "1fa122bdb8e94175e7719fb8aa8f2ab211268a756f5d0c7a13c710ed79ae30cd"
+    },
+    {
+      "package": "microsoft.netcore.app.runtime.win-x64",
+      "entry": "LICENSE.TXT",
+      "name": "dotNET-LICENSE.txt",
+      "sha256": "d7a68596ab69b06f51ca278a6545148e4269a9381c26d597c13df5d88e08cf5b"
+    },
+    {
+      "package": "microsoft.netcore.app.runtime.win-x64",
+      "entry": "THIRD-PARTY-NOTICES.TXT",
+      "name": "dotNET-ThirdPartyNotices.txt",
+      "sha256": "b60b2912da28eaa6518593c9e2efb5334ee062d3c42e80d8fdfa806b3dc52977"
+    },
+    {
+      "package": "clipper2",
+      "entry": "License.txt",
+      "name": "Clipper2-LICENSE.txt",
+      "sha256": "36266a8fd073568394cb81cdb2b124f7fdae2c64c1a7ed09db34b4d22efa2951"
+    },
+    {
+      "package": "system.numerics.tensors",
+      "entry": "THIRD-PARTY-NOTICES.TXT",
+      "name": "System.Numerics.Tensors-ThirdPartyNotices.txt",
+      "sha256": "40686c6447a7d5b5d3693068e4571b5f483d7ed335aeee773ef662440de4c5d5"
+    },
+    {
+      "package": "vc-crt",
+      "entry": "Contents/VC/Redist/MSVC/14.51.36231/x64/Microsoft.VC145.CRT/msvcp140.dll",
+      "name": "msvcp140.dll",
+      "sha256": "7c26614e1d733892c2deac7e245ce115504b1d80592dd0a01b08e3e5a55f89ca"
+    },
+    {
+      "package": "vc-crt",
+      "entry": "Contents/VC/Redist/MSVC/14.51.36231/x64/Microsoft.VC145.CRT/msvcp140_1.dll",
+      "name": "msvcp140_1.dll",
+      "sha256": "206c931bf90fdad8816de3b5e2ef80b2bcaa9406c89ecc05fe6fddffe251e982"
+    },
+    {
+      "package": "vc-crt",
+      "entry": "Contents/VC/Redist/MSVC/14.51.36231/x64/Microsoft.VC145.CRT/vcruntime140.dll",
+      "name": "vcruntime140.dll",
+      "sha256": "d1f4225df2cd877dbf130d5668a021dce3f94118455ff5ec952061c30afc9ce7"
+    },
+    {
+      "package": "vc-crt",
+      "entry": "Contents/VC/Redist/MSVC/14.51.36231/x64/Microsoft.VC145.CRT/vcruntime140_1.dll",
+      "name": "vcruntime140_1.dll",
+      "sha256": "a7146c08f89fe5b04541ab507cdb59ff7b44534d4ba3c668a426c6450a03434e"
+    }
+  ]
+}
