@@ -182,8 +182,9 @@ Electron 桌面程序（对外名 `淼图-Aqua Map` / 包名 `aquamap`），《�
 
 1. **测试**：新增/修改逻辑就补 `test/xxx.test.js`（`node:test`，文件名必须以 `.test.js` 结尾才会被 `npm test` 拾取）。
    只跑相关的：`node --test test/key-spawns.test.js`。
-2. **CHANGELOG**：在 `CHANGELOG.md` 的 `## [未发布]` 对应小节（`新增` / `修复` / `重构` / `验证`）顶部加一条，
-   写清 **用户原话 / 根因 / 怎么改的 / 怎么验的**。这个项目的 changelog 是"为什么"的档案，不是流水账。
+2. **CHANGELOG**：在 `CHANGELOG.md` 的 `## [未发布]` 顶部追加面向用户的精简变更，发版时归入该版本的 `## [x.y.z]` 小节。
+   每项聚焦用户可感知的功能、修复或使用变化。开发批次、根因分析、测试统计、回归过程与诊断证据记录在提交正文或 `docs/` 独立文档，禁止写入新版本发布节。
+   发版前运行 `node --test test/release-notes.test.js`，并核对 `node tools/release-notes.js --version <x.y.z>` 输出只含该版本精简说明。
 3. **UI 验收（改了界面才需要）**：`tools/verify-*.js` 是对着真 UI 点一遍的脚本，
    入口 `tools/verify-all.js`。**新增套件要在 `SUITES` 数组里注册**，否则 `--list` 里看不到。
    ```bash
