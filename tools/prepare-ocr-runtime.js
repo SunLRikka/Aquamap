@@ -153,7 +153,11 @@ function prepare() {
       }
     }
     const csproj = path.join(project, 'AquamapOcr.csproj');
-    const platform = ['-r', 'win-x64', `-p:RuntimeFrameworkVersion=${pins.runtimeFramework}`];
+    // Resolve SDK packs from the SHA-256-pinned feed even when the local SDK has them preinstalled.
+    const packs = path.join(scratch, 'packs');
+    fs.mkdirSync(packs);
+    const platform = ['-r', 'win-x64', `-p:RuntimeFrameworkVersion=${pins.runtimeFramework}`,
+      `-p:NetCoreTargetingPackRoot=${packs}`];
     const opts = { cwd: scratch, env: { ...process.env, NUGET_PACKAGES: path.join(scratch, 'packages'),
       DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_GENERATE_ASPNET_CERTIFICATE: 'false' } };
     run('dotnet', ['restore', csproj, ...platform, '--locked-mode', '--no-cache', '--source', feed,

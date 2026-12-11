@@ -6,6 +6,10 @@
       "version": "1.5.4",
       "sha256": "f58657851828f3445419988af4f77196c744b5e53a8244d95c7adc4e8dfa30bb"
     },
+    "microsoft.aspnetcore.app.ref": {
+      "version": "8.0.29",
+      "sha256": "d302b92ec6b86b56a78bf82f4b3b2acae637478301b87ffd5cec997960945a85"
+    },
     "microsoft.aspnetcore.app.runtime.win-x64": {
       "version": "8.0.33",
       "sha256": "8429d2eefd18f93578d45b32faad12d112f9f197b190ab4de4c1561171a83750"
@@ -22,6 +26,14 @@
       "version": "8.0.33",
       "sha256": "3f0e6c6401123bbf85f71e8e9dbd0a5fbe770b8766ddab78533f689f7d27d90c"
     },
+    "microsoft.netcore.app.host.win-x64": {
+      "version": "8.0.33",
+      "sha256": "427c42a3955b5756cb79d0aacaf9b5936a3daab51976255bed621e697b4c3251"
+    },
+    "microsoft.netcore.app.ref": {
+      "version": "8.0.29",
+      "sha256": "77102e11453554e1254380a92fd1cb855e0a545b510c07194bc5b4193d838ba8"
+    },
     "microsoft.netcore.app.runtime.win-x64": {
       "version": "8.0.33",
       "sha256": "82b2c1ad62b334ba0de2e7c2d957d9bc8045fd1b643a9b119087d4a0a02f5e1c"
@@ -29,6 +41,10 @@
     "microsoft.win32.systemevents": {
       "version": "10.0.9",
       "sha256": "d9135d751ae7472a9ae6f8d41b05a7b606f4528ddda22daeb4db0ac8822b475e"
+    },
+    "microsoft.windowsdesktop.app.ref": {
+      "version": "8.0.29",
+      "sha256": "f51c7176f5a91998657ffdd6cc551eb5d2193f02a7ca1ee4c4821512728ef641"
     },
     "microsoft.windowsdesktop.app.runtime.win-x64": {
       "version": "8.0.33",
