@@ -24,7 +24,8 @@ const { MODES, UPSTREAM_MODE } = require('../src/game-mode');
 const REPO = path.join(__dirname, '..');
 const BASE = 'https://json.tarkov.dev';
 const CACHE = path.join(REPO, 'build', 'upstream');
-const OUT = path.join(REPO, 'data', 'economy-dump.json');
+const DATA = process.env.TARKOV_REFRESH_DIR || path.join(REPO, 'data');
+const OUT = path.join(DATA, 'economy-dump.json');
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));
@@ -239,7 +240,7 @@ function priceOf(it) {
     };
     idx[it.id] = [...trip(it.p.regular), ...trip(it.p.pve), ...trip(it.p.pvps)];
   }
-  const IDX = path.join(REPO, 'data', 'price-index.json');
+  const IDX = path.join(DATA, 'price-index.json');
   writeAtomic(IDX, JSON.stringify({
     fetchedAt: payload.fetchedAt,
     note: '物品 -> [pvp当前价, pvp24h均价, pvp最高商人收购, pve当前价, pve24h均价, pve最高商人收购, pvps当前价, pvps24h均价, pvps最高商人收购]',

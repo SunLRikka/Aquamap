@@ -124,3 +124,25 @@ test('analyze scopes OCR to labelled grid cells, supports ammunition quantities 
   assert.deepEqual(result.rows.slice(1, 3).map(row => row.reasons), [['物品重名'], ['物品未识别']]);
   assert.deepEqual(result.totals, { knownValue: 156000, pricedRows: 2, unresolvedRows: 2, keepRows: 0, lowRows: 1 });
 });
+
+test('背包估值只在当前模式比较有效跳蚤和玩家卖给商人的报价', () => {
+  const price = (record, item = {}) => bestBackpackPrice({
+    ...plainItem, ...item, p: { regular: plainItem.p.regular, pve: record },
+  }, 'pve');
+  const sell = [{ t: 'a', p: 9000 }, { t: 'b', p: 12000 }, { p: Infinity }, { p: 1.5 }, { p: '999999' }];
+  const unrelated = { buy: [{ t: 'c', p: 999999 }], base: 999999 };
+  const trader = { unitPrice: 12000, priceSource: 'trader', traderId: 'b' };
+  assert.deepEqual(price({ ...unrelated, sell, last: 11000, avg: 19000, offers: 5 }), { ...trader, priceComplete: true });
+  assert.deepEqual(price({ ...unrelated, sell, last: 16000, avg: 50000, offers: 5 }), {
+    unitPrice: 16000, priceSource: 'flea', traderId: null, priceComplete: true,
+  });
+  assert.equal(price({ sell, last: 0, avg: 13000 }).unitPrice, 13000);
+  assert.deepEqual(price({ ...unrelated, sell, last: 16000, avg: 19000, offers: 0 }), { ...trader, priceComplete: false });
+  for (const item of [{ types: ['noFlea'] }, { fleaAllowed: false }]) {
+    assert.deepEqual(price({ sell, last: 16000, avg: 19000, offers: 5 }, item), { ...trader, priceComplete: true });
+  }
+  for (const record of [unrelated, undefined, { ...unrelated, last: -1, avg: '999999', sell: [{ p: 0 }] }]) {
+    assert.deepEqual(price(record), { unitPrice: null, priceSource: null, traderId: null, priceComplete: false });
+  }
+  assert.equal(price(unrelated, { nameEn: 'Roubles' }).unitPrice, null);
+});

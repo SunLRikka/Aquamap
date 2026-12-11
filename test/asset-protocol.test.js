@@ -16,6 +16,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
+const { isPng, refreshOverlayPath } = require('../src/refresh-data');
 
 const ROOT = path.join(__dirname, '..');
 const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf-8');
@@ -34,8 +36,35 @@ test('app:// 静态资源必须异步读，不许 statSync / readFileSync', () =
   const h = protocolHandler().replace(/^\s*\/\/.*$/gm, '');
   assert.ok(h, '找不到 app:// 协议处理器');
   assert.ok(!/readFileSync/.test(h), '协议处理器还在 readFileSync —— 缩放时会同步读几十张瓦片，卡死主进程');
-  assert.ok(!/statSync/.test(h), '协议处理器还在 statSync（同步 IO 一样会占住事件循环）');
+  assert.doesNotMatch(h, /statSync|existsSync|\brefreshFile\(/, '静态请求绕回同步探测');
   assert.match(h, /await fs\.promises\.readFile\(full\)/, '没有改成异步读');
+});
+
+test('普通图片只异步读取包内路径，动态资源尝试覆盖层再回退', async () => {
+  const calls = [];
+  const fixtureRefresh = path.join(ROOT, 'fixture-user-data');
+  const context = {
+    URL, Response, path, REPO_ROOT: ROOT, REFRESH_DIR: fixtureRefresh, isPng, refreshOverlayPath,
+    fs: { promises: { readFile: async file => { calls.push(file); return Buffer.from('bundled'); } } },
+    readRefreshOverlay: async file => {
+      calls.push(file);
+      return file.endsWith('price-index.json') ? Buffer.from('refreshed') : null;
+    },
+    assetCacheControl: () => 'no-cache',
+    protocol: { handle: (scheme, handle) => { assert.strictEqual(scheme, 'app'); context.handle = handle; } },
+  };
+  vm.runInNewContext(protocolHandler(), context);
+  const request = async (resource, body, expectedFiles) => {
+    calls.length = 0;
+    const response = await context.handle({ url: 'app://data/' + resource });
+    assert.strictEqual(response.status, 200);
+    assert.strictEqual(await response.text(), body);
+    assert.deepStrictEqual(calls, expectedFiles);
+  };
+  await request('tiles/example.webp', 'bundled', [path.join(ROOT, 'data/tiles/example.webp')]);
+  await request('price-index.json', 'refreshed', [path.join(fixtureRefresh, 'price-index.json')]);
+  await request('boss-portraits/example.webp', 'bundled', [path.join(fixtureRefresh, 'boss-portraits/example.webp'),
+    path.join(ROOT, 'data/boss-portraits/example.webp')]);
 });
 
 test('瓦片/图标要给缓存，代码和页面每次校验', () => {

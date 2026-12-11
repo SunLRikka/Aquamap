@@ -613,7 +613,9 @@ export function svgFloors(baseLayer, layers, groups) {
 
 /** 上层只绘制局部建筑时，以淡化地面保留地理上下文。 */
 export function upperFloorContext(mapKey, floor) {
-  return ['customs', 'shoreline'].includes(mapKey) && ['Second_Floor', 'Third_Floor'].includes(floor) ? 0.28 : 0;
+  if (floor !== 'Second_Floor' && floor !== 'Third_Floor') return 0;
+  if (mapKey === 'ground-zero') return 1; // 中心区的轮廓已按暗灰配色，不再叠加透明度。
+  return ['customs', 'shoreline'].includes(mapKey) ? 0.28 : 0;
 }
 
 /**
@@ -650,7 +652,7 @@ export const OVERLAY_LAYER_ORDER = [
  *   · 否则按 `layers` 的**顺序**找第一个同时满足「高度落在 ext.height 区间」和
  *     「平面落在 ext.bounds 某个矩形里」的层；
  *   · 都不匹配 -> 回退 `baseLayer`（地面层）。
- * 顺序敏感是有意的：楼梯/夹层这类重叠高度靠 extents 的矩形边界分开，谁先声明谁优先。
+ * 高度区间含两个端点；多个层都命中时按数据的声明顺序取首个。
  */
 export function pickFloorLayer({ floor, baseLayer, layers, player }) {
   if (floor !== 'auto' && floor) return floor;
@@ -1374,6 +1376,17 @@ export class MapView {
       }
       // 复制原始 SVG 并隐藏非当前层
       const clone = root.cloneNode(true);
+      if (this.detail.key === 'ground-zero') {
+        // 原图上层只绘制少量房间。复用现有建筑外轮廓做参照，避免亮色地面和低层室内遮住当前层。
+        clone.setAttribute('data-ground-zero-base', '');
+        const style = clone.ownerDocument.createElementNS(NS, 'style');
+        style.textContent = `
+          [data-ground-zero-base] #Ground_Level[data-floor-context] > :not(#Buildings) { display: none; }
+          [data-ground-zero-base] #Ground_Level[data-floor-context] > #Buildings {
+            fill: #30363d; stroke: #636b74; stroke-width: .75; stroke-linejoin: round;
+          }`;
+        clone.prepend(style);
+      }
       // 底图里塞了几百个 <title>（灯塔 398 个，根上那个就是「灯塔更新版底图 — Unity 场景结构校核」），
       // 浏览器会把它们当 tooltip：鼠标在地图上随便一划就弹一串说明，挡视线还莫名其妙。
       // 全部删掉 —— 这些是制图时的校核备注，对玩家没有用处。

@@ -101,7 +101,7 @@ function fixture(t) {
   const context = vm.createContext({ URL, mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null, INVENTORY_MODES: ['pve', 'pvps', 'regular'], currentGameMode: () => context.mode,
     mode: 'pve', questShotBusy: false, questShot: null, dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['fixture.png'] }) }, ensureNeedsIndex() {}, ensureEconIndex: () => true, recipeMode,
     reqDump: { modes: { pve: table, regular: table } }, econByText: byText, econById: new Map([[a.id, a], [b.id, b], [c.id, c]]), hideoutNeedIndex: new Map(),
-    fs: { ...fs, statSync: file => ['fixture.png', 'other.png'].includes(file) ? { mtimeMs: file === 'fixture.png' ? 1 : 2 } : fs.statSync(file) }, path, DATA_DIR: path.join(repo, 'data'), nativeImage: { createFromPath: () => ({ isEmpty: () => false, getSize: () => ({ width: image.width, height: image.height }), toBitmap: () => image.pixels }) },
+    fs: { ...fs, statSync: file => ['fixture.png', 'other.png'].includes(file) ? { mtimeMs: file === 'fixture.png' ? 1 : 2 } : fs.statSync(file) }, path, DATA_DIR: path.join(repo, 'data'), readNativeImage: () => ({ isEmpty: () => false, getSize: () => ({ width: image.width, height: image.height }), toBitmap: () => image.pixels }),
     runOcrFile: async (file, box) => { calls.push({ file, box }); return mockOCR(image, box, file === 'other.png' ? { '0,0': '气体分析仪', '2,0': '电源线×4' } : sampleLabels); }, recognizeStashImage, mergeStashResults,
     questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
     inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),

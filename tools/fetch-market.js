@@ -28,9 +28,11 @@
 const fs = require('fs');
 const path = require('path');
 
+const { readRefreshInput } = require('../src/refresh-data');
 const REPO = path.join(__dirname, '..');
+const REFRESH_DIR = process.env.TARKOV_REFRESH_DIR;
 const BASE = 'https://json.tarkov.dev';
-const OUT = path.join(REPO, 'data', 'market-dump.json');
+const OUT = path.join(REFRESH_DIR || path.join(REPO, 'data'), 'market-dump.json');
 const ECON = path.join(REPO, 'data', 'economy-dump.json');
 const UA = 'AquaMap/2.5 (+https://github.com/Watermiao1/Aquamap)';
 
@@ -96,12 +98,12 @@ async function get(mode, name) {
 const maxOf = (list) => (list.length ? Math.max(...list) : null);
 
 // id -> { regular: { flea, sell }, pve: { flea, sell } }
-function loadPrices() {
+async function loadPrices() {
   const map = new Map();
   const put = (id, mode, rec) => { const e = map.get(id) || {}; e[mode] = rec; map.set(id, e); };
 
-  if (fs.existsSync(ECON)) {
-    const j = JSON.parse(fs.readFileSync(ECON, 'utf8'));
+  if (REFRESH_DIR || fs.existsSync(ECON)) {
+    const j = REFRESH_DIR ? await readRefreshInput() : JSON.parse(fs.readFileSync(ECON, 'utf8'));
     for (const it of j.items || []) {
       const per = (k) => {
         const p = (it.p && it.p[k]) || {};
@@ -142,7 +144,7 @@ function sumPrice(prices, mode, items, field) {
 }
 
 (async () => {
-  const { map: prices, from: priceFrom } = loadPrices();
+  const { map: prices, from: priceFrom } = await loadPrices();
   if (!prices.size) console.warn('[warn] 没有任何价格源，sourcePrice/targetPrice/targetSellerPrice 为 null');
 
   // 商人 id -> normalizedName

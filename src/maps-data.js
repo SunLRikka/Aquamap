@@ -314,7 +314,7 @@ function load(dumpPath, opts = {}) {
   // 和 manual-extracts 一样属于 overlay —— maps-dump 被 fetch:data 覆盖后这里会重新标注。
   const conditions = applyExtractConditions(maps, dataRoot);
   // Boss 每日刷新点覆盖层（data/bosses-live.json）：没有文件就是空操作
-  const bosses = applyBossOverlay(maps, dataRoot);
+  const bosses = applyBossOverlay(maps, dataRoot, opts.bossOverlayPath || BOSS_LIVE_FILE);
   // Boss 归属纠正层（data/boss-fixes.json）：必须在每日覆盖层之后，
   // 否则 update-bosses 一跑就把上游的错误数据重新灌回来
   const bossFixes = applyBossFixes(maps, dataRoot);

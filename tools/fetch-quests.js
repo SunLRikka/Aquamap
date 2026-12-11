@@ -17,9 +17,11 @@
 const fs = require('fs');
 const path = require('path');
 
+const { readRefreshInput } = require('../src/refresh-data');
 const REPO = path.join(__dirname, '..');
+const REFRESH_DIR = process.env.TARKOV_REFRESH_DIR;
 const BASE = 'https://json.tarkov.dev/regular';
-const OUT = path.join(REPO, 'data', 'quests-dump.json');
+const OUT = path.join(REFRESH_DIR || path.join(REPO, 'data'), 'quests-dump.json');
 
 /**
  * tarkov.dev 上没翻译的商人昵称，用官方简中常用译名补齐。
@@ -143,7 +145,8 @@ function computeStages(tasks) {
 }
 
 (async () => {
-  const mapsDump = JSON.parse(fs.readFileSync(path.join(REPO, 'data', 'maps-dump.json'), 'utf8'));
+  const mapsDump = REFRESH_DIR ? await readRefreshInput()
+    : JSON.parse(fs.readFileSync(path.join(REPO, 'data', 'maps-dump.json'), 'utf8'));
   const ourMaps = new Map();
   for (const m of mapsDump.maps) {
     const d = m.detail;
@@ -285,7 +288,8 @@ function computeStages(tasks) {
     items,
     tasks: out,
   };
-  fs.writeFileSync(OUT, JSON.stringify(dump));
+  fs.writeFileSync(OUT + '.tmp', JSON.stringify(dump));
+  fs.renameSync(OUT + '.tmp', OUT);
   const size = fs.statSync(OUT).size;
   const withZones = out.filter((t) => t.objectives.some((o) => o.zones.length)).length;
   const withSpots = out.filter((t) => t.objectives.some((o) => o.spots.length)).length;

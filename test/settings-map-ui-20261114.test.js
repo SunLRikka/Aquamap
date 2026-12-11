@@ -143,7 +143,7 @@ test('E2 主进程：行块优先识别，「搜」用完整识别文字', () =>
 });
 
 test('E3 两段说明文字只留用户指定的那几句', () => {
-  assert.match(html, /<div class="hint">把鼠标停在物品名上按这个键：截取光标上方一小块区域做 OCR，查跳蚤价 \/ 24h 均价 \/ 收购价 \/ 最低买价。<\/div>/);
+  assert.match(html, /<div class="hint">把鼠标停在物品名上按这个键：截取光标上方一小块区域做 OCR，查跳蚤价 \/ 24h 均价 \/ 收购价 \/ 商人售价。<\/div>/);
   assert.ok(!/想绑什么键都行/.test(html), 'OCR 说明又长回来了');
   assert.ok(!/仅向系统发一次按键/.test(html), '自动截图说明又长回来了');
   assert.match(html, /在游戏里手动截图后，地图会读取截图文件名中的坐标。<\/div>/);

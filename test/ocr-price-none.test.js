@@ -148,10 +148,10 @@ test('文案：最高卖价 → 收购价', () => {
   assert.ok(!/最高卖价/.test(main), 'main.js 里还有「最高卖价」残留');
   const html = read('renderer/map.html');
   assert.ok(!/最高卖价/.test(html), '设置页的快捷键说明里还有「最高卖价」');
-  assert.match(html, /查跳蚤价 \/ 24h 均价 \/ 收购价 \/ 最低买价/, '设置页说明没同步成「收购价」');
+  assert.match(html, /查跳蚤价 \/ 24h 均价 \/ 收购价 \/ 商人售价/, '设置页说明没同步成「收购价」');
 });
 
-test('行序：跳蚤价 → 24h均价 → 收购价 → 最低买价', () => {
+test('行序：跳蚤价 → 24h均价 → 收购价 → 商人售价', () => {
   const popup = loadPopup();
   popup.emit({
     text: '显卡', name: '显卡',
@@ -167,8 +167,9 @@ test('行序：跳蚤价 → 24h均价 → 收购价 → 最低买价', () => {
   const flea = at('跳蚤价');
   const avg = at('24h均价');
   const sell = at('收购价');
-  const buy = at('最低买价');
+  const buy = at('商人售价');
+  assert.match(html, /商人售价 · Mechanic<\/span><span class="v">₽ 8,000/);
   assert.ok(flea < avg, '跳蚤价应该在 24h均价 前面');
   assert.ok(avg < sell, '24h均价 应该排在 收购价 前面（两个口径挨着放，商人价靠后）');
-  assert.ok(sell < buy, '收购价应该在 最低买价 前面');
+  assert.ok(sell < buy, '收购价应该在 商人售价 前面');
 });

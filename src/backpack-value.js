@@ -6,7 +6,6 @@ const { detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 const { itemsForLabel, slotBackground, beefCan, needsStackQuantity } = require('./stash-shot');
 const { buildEconIndex } = require('./econ-index');
 
-const goodPrice = value => Number.isFinite(value) && value > 0;
 const goodCount = value => Number.isSafeInteger(value) && value > 0;
 const isTaskItem = item => item?.questItem === true || item?.isQuestItem === true || item?.taskItem === true
   || item?.types?.some(type => /^(?:quest|task)(?:[-_ ]?item)?$/i.test(type));
@@ -15,14 +14,17 @@ const isMoney = item => ['Roubles', 'Dollars', 'Euros'].includes(item.nameEn);
 function bestBackpackPrice(item, mode) {
   const record = item.p?.[mode];
   const fleaUnavailable = item.types?.includes('noFlea') || item.fleaAllowed === false;
-  const flea = fleaUnavailable ? null : [record?.last, record?.avg].find(goodPrice) ?? null;
+  // 缺少报价数的旧快照仍可用；明确没有报价时，不能用残留最低价或历史均价估算。
+  const hasFleaQuote = !fleaUnavailable && (record?.offers == null || goodCount(record.offers));
+  const flea = hasFleaQuote ? [record?.last, record?.avg].find(goodCount) ?? null : null;
+  // sell 由 sellFor 归一化而来，是商人付给玩家的卢布价。buy 是相反方向。
   const sell = (Array.isArray(record?.sell) ? record.sell : []).reduce((best, offer) =>
-    goodPrice(offer?.p) && (!best || offer.p > best.p) ? offer : best, null);
-  if (item.nameEn === 'Roubles') return { unitPrice: 1, priceSource: 'currency', traderId: null, priceComplete: true };
+    goodCount(offer?.p) && (!best || offer.p > best.p) ? offer : best, null);
+  const useFlea = flea !== null && (!sell || flea >= sell.p);
   return {
-    unitPrice: flea !== null && (!sell || flea >= sell.p) ? flea : sell?.p ?? null,
-    priceSource: flea !== null && (!sell || flea >= sell.p) ? 'flea' : sell ? 'trader' : null,
-    traderId: sell && (flea === null || flea < sell.p) ? sell.t ?? null : null,
+    unitPrice: useFlea ? flea : sell?.p ?? null,
+    priceSource: useFlea ? 'flea' : sell ? 'trader' : null,
+    traderId: useFlea ? null : sell?.t ?? null,
     priceComplete: flea !== null || Boolean(fleaUnavailable && sell),
   };
 }

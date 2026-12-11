@@ -15,7 +15,7 @@
  * 更麻烦的是主进程退出瞬间可能还要写配置/日志，自己替换自己容易把进程搞崩。
  *
  * 所以这里只做**纯计算**：比对目录、算出要写哪些文件、要保护哪些用户数据，
- * 产出一个替换计划（JSON）。真正动手的是 `launcher/Program.cs` 的 `--apply-update` 模式 ——
+ * 产出一个替换计划（JSON）。真正动手的是 `updater/Program.cs` 的 `--plan` 模式 ——
  * 它在主进程退出后接管，按计划铺文件、清旧文件、启动新版。
  *
  * ## 用户数据必须活着
@@ -23,16 +23,19 @@
  * 用户的配置、标注、任务进度都在**程序目录下的 `Aquamap_data`**（见 main.js 的
  * `USER_DATA_DIR_NAME`）。如果更新时把新包整目录覆盖上去，这些会被清空 ——
  * 那是比不更新严重得多的事故。所以替换计划里显式列出"保护清单"，
- * 而且更新器执行时**只删除、不覆盖**保护清单里的内容。
+ * 保护清单里的内容既不覆盖，也不删除。
  *
  * ## 边界
  *
  * - 只碰程序目录内部；不写注册表、不到 Program Files 以外的地方动文件。
  * - 不解压到程序目录再移动（先解到 `<用户数据>/updates/staging`，验证完整后再逐文件铺）。
- * - 任何一步失败都返回 `{ok:false}`，调用方保持当前版本继续可用。
+ * - 解包和计划失败都返回 `{ok:false}`。切换后的故障处理取决于运行计划的更新器版本。
  */
 
 const fs = require('fs');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const runFile = promisify(execFile);
 const path = require('path');
 const zlib = require('zlib');
 
@@ -41,6 +44,10 @@ const PROTECTED = [
   'Aquamap_data',          // 用户配置 / 标注 / 任务进度 / 日志
   'tarkov-offline-map-temp', // 2026-11-15 之前的旧数据目录名，老用户还在用
 ];
+const protectedKeys = new Set(PROTECTED.map((name) => name.toLowerCase()));
+const ROLLBACK_PREFIX = '.aquamap-update-rollback-';
+const OCR_ROOTS = ['resources/paddle_ocr', 'resources/paddle_ocr_models'];
+const isOcrPath = (key) => OCR_ROOTS.some((root) => key === root || key.startsWith(root + '/'));
 
 /**
  * 判断某个相对路径是否受保护（等于保护项，或在其内部）。
@@ -52,18 +59,12 @@ const PROTECTED = [
  * @returns {boolean}
  */
 function isProtected(rel) {
-  const raw = String(rel || '');
-  // 前导斜杠必须**先判**再剥：`/etc/passwd` 剥完变成 `etc/passwd`，
-  // 看着像个正常相对路径，实际是绝对路径（POSIX 根）。剥之前不拦就漏了。
-  if (/^[/\\]/.test(raw)) return true;                   // 绝对路径（POSIX）
-  const p = raw.replace(/\\/g, '/');
-  if (!p) return true;
-  if (/^[a-zA-Z]:/.test(p)) return true;                 // 盘符绝对路径
-  const norm = path.posix.normalize(p);
-  if (norm.startsWith('..') || norm === '.' || norm.includes('/../')) return true;
-  if (norm.startsWith('/')) return true;                 // 归一化后又跑回根目录（如 `a//../../`）
-  const top = norm.split('/')[0];
-  return PROTECTED.includes(top);
+  const parts = String(rel || '').replace(/\\/g, '/').split('/');
+  // Win32 会折叠尾部点/空格，且 ADS 与设备名不指向普通文件。
+  const invalid = parts.some((part) => !part || /[. ]$/.test(part) ||
+    /[<>:"|?*\u0000-\u001f]/.test(part) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)|~[0-9]+(?:\.|$)/i.test(part));
+  const top = parts[0].toLowerCase();
+  return invalid || protectedKeys.has(top) || top.startsWith(ROLLBACK_PREFIX);
 }
 
 /**
@@ -149,17 +150,20 @@ function extractTo(zipPath, stagingDir) {
     const buf = fs.readFileSync(zipPath);
     const entries = readZipEntries(zipPath);
     const files = [];
+    const seen = new Set();
     for (const ent of entries) {
       const rel = ent.name.replace(/\\/g, '/');
       if (rel.endsWith('/')) continue;                        // 目录条目，跳过（按文件自动建）
       if (path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel)) throw new Error('zip-absolute-path');
-      const norm = path.posix.normalize(rel);
-      if (norm.startsWith('..') || norm.includes('/../')) throw new Error('zip-path-traversal');
-      if (isProtected(norm)) continue;                        // 包里不该有用户数据，有也不覆盖
-      const dest = path.join(stagingDir, norm);
+      if (rel.split('/').some((part) => part === '..')) throw new Error('zip-path-traversal');
+      if (isProtected(rel)) continue;
+      const key = rel.toLowerCase();
+      if (seen.has(key)) throw new Error('duplicate-incoming-path');
+      seen.add(key);
+      const dest = path.join(stagingDir, rel);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, extractEntry(buf, ent));
-      files.push({ rel: norm, size: ent.size });
+      files.push({ rel, size: ent.size });
     }
     return { ok: true, files };
   } catch (e) {
@@ -179,10 +183,21 @@ function extractTo(zipPath, stagingDir) {
  *
  * @param {string} stagingDir 已解压的新版本
  * @param {string} targetDir  程序目录（exe 所在目录）
+ * @param {{retireLegacyOcr?: boolean}} options 完整候选明确停运旧 OCR 时才允许清理旧组件
  * @returns {{ok:boolean, error?:string, plan?:object}}
  */
-function buildPlan(stagingDir, targetDir) {
+function buildPlan(stagingDir, targetDir, { retireLegacyOcr = false } = {}) {
   try {
+    const targetRoot = fs.realpathSync(targetDir);
+    const stagingRoot = fs.realpathSync(stagingDir);
+    const stageRel = path.relative(targetRoot, stagingRoot).split(path.sep).join('/');
+    // 正常暂存区在 Aquamap_data/updates 下。避免误把目标目录或未保护的暂存文件写进计划。
+    const isChild = (rel) => rel && rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel);
+    const targetRel = path.relative(stagingRoot, targetRoot).split(path.sep).join('/');
+    if (!stageRel || isChild(targetRel) ||
+        (isChild(stageRel) && !protectedKeys.has(stageRel.split('/')[0].toLowerCase()))) {
+      return { ok: false, error: 'staging-overlaps-target' };
+    }
     const incoming = [];
     const walk = (dir, base) => {
       for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -193,23 +208,48 @@ function buildPlan(stagingDir, targetDir) {
         else if (ent.isFile()) incoming.push(rel);
       }
     };
-    walk(stagingDir, stagingDir);
+    walk(stagingRoot, stagingRoot);
     if (!incoming.length) return { ok: false, error: 'staging-empty' };
 
-    // 现有文件里，新包里不存在的（排除受保护目录）→ 更新后删除
-    const incomingSet = new Set(incoming);
+    const incomingSet = new Set();
+    const incomingDirs = new Set();
+    for (const rel of incoming) {
+      const key = rel.toLowerCase();
+      if (incomingSet.has(key)) return { ok: false, error: 'duplicate-incoming-path' };
+      if (retireLegacyOcr === true && isOcrPath(key)) return { ok: false, error: 'retired-ocr-still-shipped' };
+      incomingSet.add(key);
+      for (let dir = path.posix.dirname(key); dir !== '.'; dir = path.posix.dirname(dir)) incomingDirs.add(dir);
+    }
+
     const stale = [];
-    const scan = (dir, base) => {
-      if (!fs.existsSync(dir)) return;
+    const removeDirs = [];
+    const scan = (dir) => {
+      let empties = true;
       for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
         const abs = path.join(dir, ent.name);
-        const rel = path.relative(base, abs).split(path.sep).join('/');
-        if (isProtected(rel)) continue;
-        if (ent.isDirectory()) scan(abs, base);
-        else if (ent.isFile() && !incomingSet.has(rel)) stale.push(rel);
+        const rel = path.relative(targetRoot, abs).split(path.sep).join('/');
+        const key = rel.toLowerCase();
+        if (isProtected(rel)) {
+          empties = false;
+        } else if (ent.isSymbolicLink() && (incomingSet.has(key) || incomingDirs.has(key))) {
+          throw new Error('target-contains-link: ' + rel);
+        } else if (retireLegacyOcr !== true && isOcrPath(key) && !incomingDirs.has(key)) {
+          empties = false;
+        } else if (ent.isDirectory()) {
+          const childEmpties = scan(abs) && !incomingDirs.has(key);
+          // 只清理发布资源子目录。按子目录先行排列，执行器仍须重新检查为空。
+          if (childEmpties && key.startsWith('resources/')) removeDirs.push(rel);
+          else empties = false;
+        } else if (ent.isFile() && !incomingSet.has(key)) {
+          stale.push(rel);
+        } else {
+          // 保留现有文件及链接，不能把它们所在的树视为空目录。
+          empties = false;
+        }
       }
+      return empties;
     };
-    scan(targetDir, targetDir);
+    scan(targetRoot);
 
     return {
       ok: true,
@@ -217,9 +257,10 @@ function buildPlan(stagingDir, targetDir) {
         version: null,          // 由调用方填
         stagingDir,
         targetDir,
-        // 执行顺序：先铺新文件，再删旧文件，最后清暂存目录
+        // 执行器在事务内替换文件，成功后才能清理 removeDirs 和暂存目录。
         write: incoming,
         remove: stale,
+        removeDirs,
         keep: PROTECTED.slice(),
         createdAt: new Date().toISOString(),
       },
@@ -229,7 +270,33 @@ function buildPlan(stagingDir, targetDir) {
   }
 }
 
+/**
+ * 2.6.8 执行器只删文件。新版启动时只清理明确退役的资源空目录，允许重复运行。
+ * 保留含文件或链接的分支；如果 resources 自身或检测路径发生重定向则跳过。
+ */
+async function pruneLegacyEmptyDirs(resourcesDir, { retireLegacyOcr = false } = {}) {
+  const root = path.resolve(resourcesDir);
+  const roots = ['app.asar.unpacked/data'];
+  if (retireLegacyOcr === true) roots.push(...OCR_ROOTS.map((rel) => path.posix.basename(rel)));
+  try {
+    const locations = await Promise.all(roots.map((rel) => fs.promises.lstat(path.join(root, rel))
+      .catch((err) => { if (err.code !== 'ENOENT') throw err; })));
+    if (locations.every((location) => !location)) return { removed: [], errors: [] };
+    // Node 只把常见的 symlink/junction 暴露为链接，其他 Windows 重解析点由 .NET 检查。
+    const runner = path.join(root, 'updater', 'aquamap-updater.exe');
+    const current = await fs.promises.realpath(runner);
+    const key = (name) => process.platform === 'win32' ? name.toLowerCase() : name;
+    if (key(current) !== key(runner)) throw new Error('旧资源清理跳过重定向的更新器路径');
+    const args = ['--prune-legacy-empty-dirs', root];
+    if (retireLegacyOcr === true) args.push('--retire-ocr');
+    const { stdout } = await runFile(runner, args, { encoding: 'utf8', windowsHide: true, timeout: 15_000 });
+    return JSON.parse(stdout);
+  } catch (error) {
+    return { removed: [], errors: [error.message] };
+  }
+}
+
 module.exports = {
   PROTECTED, isProtected, readZipEntries, extractEntry,
-  extractTo, buildPlan,
+  extractTo, buildPlan, pruneLegacyEmptyDirs,
 };

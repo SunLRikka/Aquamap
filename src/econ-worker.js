@@ -21,7 +21,8 @@ const { buildEconIndex } = require('./econ-index');
 try {
   const file = workerData && workerData.file;
   const t0 = Date.now();
-  const buf = fs.readFileSync(file);
+  const bytes = workerData && workerData.buffer;
+  const buf = bytes ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : fs.readFileSync(file);
   const hash = crypto.createHash('sha256').update(buf).digest('hex');
   const dump = JSON.parse(buf.toString('utf8'));
   const built = buildEconIndex(dump);

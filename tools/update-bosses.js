@@ -32,10 +32,12 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { io } = require('socket.io-client');
 
+const { readRefreshInput } = require('../src/refresh-data');
 const REPO = path.join(__dirname, '..');
+const REFRESH_DIR = process.env.TARKOV_REFRESH_DIR;
 const BOSSES = path.join(REPO, 'data', 'bosses-dump.json');
 const MAPS = path.join(REPO, 'data', 'maps-dump.json');
-const LOG = path.join(REPO, 'build', 'boss-update.log');
+const LOG = REFRESH_DIR ? path.join(REFRESH_DIR, 'boss-update.log') : path.join(REPO, 'build', 'boss-update.log');
 const BASE = 'https://member.kaedeori.com';
 const CHANNEL = 'tarkov';
 
@@ -43,9 +45,9 @@ const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));
   return a && a.includes('=') ? a.split('=')[1] : dflt;
 };
-const ONLY = arg('only', 'all');
+const ONLY = REFRESH_DIR ? 'maps' : arg('only', 'all');
 const GAME_MODE = arg('gameMode', 'pve');
-const OUT = arg('out', null);   // 给了就写覆盖层（不动 maps-dump.json），运行时每日更新走这条
+const OUT = REFRESH_DIR ? path.join(REFRESH_DIR, 'bosses-live.json') : arg('out', null);   // 给了就写覆盖层（不动 maps-dump.json），运行时每日更新走这条
 const DRY = process.argv.includes('--dry-run');
 const LANG = 'zh';
 
@@ -135,12 +137,11 @@ function refreshBossesDump() {
 // ------------------------------------------------------------------- maps-dump
 
 async function refreshMapsDump() {
-  if (!fs.existsSync(MAPS)) {
+  if (!REFRESH_DIR && !fs.existsSync(MAPS)) {
     log('[maps] 缺少 data/maps-dump.json，跳过');
     return { changed: false, skipped: true };
   }
-  const raw = fs.readFileSync(MAPS, 'utf8');
-  const dump = JSON.parse(raw);
+  const dump = REFRESH_DIR ? await readRefreshInput() : JSON.parse(fs.readFileSync(MAPS, 'utf8'));
 
   let version = await detectVersion();
   if (!version) {

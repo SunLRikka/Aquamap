@@ -11,6 +11,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
+const { createHash } = require('node:crypto');
 
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
@@ -18,13 +19,15 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 test('worker 能建出索引并回一份内容哈希', async () => {
   const file = path.join(ROOT, 'data', 'economy-dump.json');
   if (!fs.existsSync(file)) return;   // 精简环境没有 dump 就跳过
+  const buffer = await fs.promises.readFile(file);
+  const expectedHash = createHash('sha256').update(buffer).digest('hex');
   const msg = await new Promise((resolve, reject) => {
-    const w = new Worker(path.join(ROOT, 'src', 'econ-worker.js'), { workerData: { file } });
+    const w = new Worker(path.join(ROOT, 'src', 'econ-worker.js'), { workerData: { buffer }, transferList: [buffer.buffer] });
     w.once('message', (m) => { w.terminate(); resolve(m); });
     w.once('error', reject);
   });
   assert.strictEqual(msg.ok, true, msg.error);
-  assert.match(msg.hash, /^[0-9a-f]{64}$/, '哈希不对');
+  assert.strictEqual(msg.hash, expectedHash, '哈希不对');
   assert.ok(msg.items > 1000, '物品数不对');
   assert.ok(msg.built.byText instanceof Map, 'byText 不是 Map（结构化克隆丢了类型？）');
   assert.ok(msg.built.byId instanceof Map, 'byId 不是 Map');

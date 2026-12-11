@@ -104,10 +104,10 @@ test('main.js 用 RES_DIR 定位外部 exe（打包后才会落到 resources/）
   assert.ok(!/OCR_HELPER/.test(src), 'main.js 还引用 ocr-helper.exe（Windows OCR 已经删了）');
 });
 
-test('asar 里必须留下能用纯 node 读到的 tools/ 与 data/', () => {
+test('后台刷新工具物理解包，随包数据留在 ASAR', () => {
   const unpacked = build.asarUnpack || [];
   assert.ok(unpacked.includes('tools/**'), 'tools/ 不在 asarUnpack：后台刷新价格会读不到脚本');
-  assert.ok(unpacked.includes('data/**'), 'data/ 不在 asarUnpack：价格/任务数据读不到');
+  assert.ok(!unpacked.some(pattern => pattern.startsWith('data/')), '随包快照不应被解包');
 });
 
 test('files 必须包含主进程与前端入口（缺了会打出一个空白包）', () => {

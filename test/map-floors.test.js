@@ -237,3 +237,25 @@ test('海关混合 id / data-layer 的底图允许 2F/3F，淡化地面而不新
   assert.match(body, /Array\.from\(this\.baseSvg\.children\)/);
   assert.match(body, /data-floor-context/);
 });
+
+test('中心区共用边界由数据楼层顺序判定，二层和三层均保留暗灰建筑参照', async () => {
+  const { pickFloorLayer, upperFloorContext, svgLayerGroups } = await load();
+  const { svgLayer: baseLayer, layers } = detailOf('ground-zero');
+  const second = layers.find(layer => layer.svgLayer === 'Second_Floor');
+  const third = layers.find(layer => layer.svgLayer === 'Third_Floor');
+  const boundary = third.extents[0].height[0];
+  assert.equal(second.extents[0].height[1], boundary);
+  assert.equal(boundary, 32.3);
+  const pick = (y, floor = 'auto') => pickFloorLayer({ floor, baseLayer, layers, player: { x: 110, z: 276, y } });
+  assert.deepEqual([pick(boundary - .001), pick(boundary), pick(boundary + .001), pick(boundary, 'Third_Floor')],
+    ['Second_Floor', 'Second_Floor', 'Third_Floor', 'Third_Floor']);
+  assert.equal(upperFloorContext('ground-zero', 'Second_Floor'), 1);
+  assert.equal(upperFloorContext('ground-zero', 'Third_Floor'), 1);
+  assert.equal(upperFloorContext('ground-zero', baseLayer), 0);
+  assert.equal(upperFloorContext('ground-zero', 'Underground_Level'), 0);
+  const svg = read('data/maps/GroundZero.svg');
+  assert.ok(svgLayerGroups(svg).some(group => group.name === 'Third_Floor'));
+  assert.match(svg, /<g id="Buildings" class="building">/);
+  const renderer = read('renderer/common/map-view.js');
+  assert.match(renderer, /\[data-ground-zero-base\] #Ground_Level\[data-floor-context\] > #Buildings\s*\{\s*fill: #30363d; stroke: #636b74;/);
+});

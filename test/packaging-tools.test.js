@@ -1,54 +1,151 @@
 'use strict';
 
-/**
- * 打包后 tools/ 里的抓取脚本要被**主进程 spawn 的纯 node 子进程**执行。
- *
- * 2026-11-22 的坑：`tools/**` 解包了，但 `src/**` 留在 app.asar 里，
- * 于是 `fetch-economy.js` 的 `require('../src/game-mode')` 在子进程里加载不到 ——
- * 表现是 economy-dump 每 3 分钟"刷新失败"，89ms 就退出；而只用 fs/path 的
- * fetch-market.js 一切正常，看起来像"网络问题"，其实根本不是。
- */
 const test = require('node:test');
-const assert = require('node:assert');
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { FileMatcher } = require('app-builder-lib/out/fileMatcher');
+const { isPng, resolveRefreshFile } = require('../src/refresh-data');
 
 const ROOT = path.join(__dirname, '..');
-const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-const build = pkg.build || {};
-const unpacked = build.asarUnpack || [];
+const { build } = require('../package.json');
+const lock = require('../package-lock.json');
+const selectsUnpack = new FileMatcher(ROOT, ROOT, p => p, build.asarUnpack).createFilter();
+const selectsAppFile = new FileMatcher(ROOT, ROOT, p => p, build.files).createFilter();
+const scripts = ['fetch-economy', 'fetch-market', 'fetch-quests', 'fetch-bosses', 'update-bosses'];
 
-test('主进程会 spawn 的抓取脚本，它们的 ../src 依赖必须在解包目录里', () => {
-  const scripts = ['fetch-economy.js', 'fetch-market.js', 'fetch-quests.js', 'fetch-bosses.js']
-    .filter((n) => fs.existsSync(path.join(ROOT, 'tools', n)));
-  assert.ok(scripts.length >= 2, '没找到抓取脚本？');
+function matches(filter, relativePath) {
+  const absolute = path.join(ROOT, relativePath);
+  return filter(absolute, fs.statSync(absolute));
+}
 
-  const needSrc = [];
-  for (const n of scripts) {
-    const code = fs.readFileSync(path.join(ROOT, 'tools', n), 'utf8');
-    if (/require\(['"]\.\.\/src\//.test(code)) needSrc.push(n);
+test('只解包五个更新工具、价格 worker 及纯 Node 需要的实际依赖', () => {
+  const seen = new Set();
+  function verify(entry) {
+    if (seen.has(entry)) return;
+    seen.add(entry);
+    assert.ok(matches(selectsAppFile, entry), `${entry} 缺少 build.files`);
+    assert.ok(matches(selectsUnpack, entry), `${entry} 未物理解包`);
+    const code = fs.readFileSync(path.join(ROOT, entry), 'utf8');
+    for (const [, request] of code.matchAll(/\brequire\(['"](\.[^'"]+)['"]\)/g)) {
+      const resolved = require.resolve(path.resolve(ROOT, path.dirname(entry), request));
+      verify(path.relative(ROOT, resolved));
+    }
   }
-  assert.ok(needSrc.includes('fetch-economy.js'), 'economy 居然不依赖 src 了？那这条测试可以删');
+  for (const script of scripts) verify(`tools/${script}.js`);
+  verify('src/econ-worker.js');
 
-  // src 必须解包：子进程读不到 asar 归档
-  assert.ok(unpacked.includes('src/**'), `tools 依赖 src，但 asarUnpack 里没有 src/**（${needSrc.join('、')} 会崩）`);
-  assert.ok(unpacked.includes('tools/**'), 'tools 本身没解包');
+  const deps = new Set(['socket.io-client']);
+  for (const name of deps) {
+    const prefix = `node_modules/${name}`;
+    const pkg = lock.packages[prefix];
+    assert.ok(pkg, `锁文件缺 ${name}`);
+    const entry = path.relative(ROOT, require.resolve(path.join(ROOT, prefix)));
+    assert.ok(matches(selectsUnpack, `${prefix}/package.json`), `${name} 缺物理包入口`);
+    assert.ok(matches(selectsUnpack, entry), `${entry} 未物理解包`);
+    for (const dependency of Object.keys(pkg.dependencies || {})) deps.add(dependency);
+  }
+  for (const entry of ['data/maps-dump.json', 'data/price-index.json', 'src/constants.js', 'renderer/map.html']) {
+    assert.ok(matches(selectsAppFile, entry), `${entry} 缺少 build.files`);
+    assert.ok(!matches(selectsUnpack, entry), `${entry} 应留在 ASAR`);
+  }
 });
 
-test('这些脚本还在打包清单里（否则解包也没东西可解）', () => {
-  const files = build.files || [];
-  const joined = files.join('|');
-  assert.ok(/src\/\*\*/.test(joined), 'files 里没有 src/**');
-  // files 是逐个列的（不是 tools/** 通配），所以按名字查
-  for (const n of ['tools/fetch-economy.js', 'tools/fetch-market.js']) {
-    assert.ok(files.includes(n), );
+test('刷新目录只覆盖约定快照及 Boss 头像，缺省时回退至包内 data', t => {
+  const refresh = fs.mkdtempSync(path.join(ROOT, 'build', 'refresh-data-test-'));
+  const created = [];
+  t.after(() => {
+    for (const file of created) fs.unlinkSync(file);
+    fs.rmdirSync(refresh);
+  });
+  const bundled = path.join(ROOT, 'data');
+  const price = 'economy-dump.json';
+  assert.equal(resolveRefreshFile(bundled, refresh, price), path.join(bundled, price));
+  for (const entry of [price, 'maps-dump.json']) {
+    const output = path.join(refresh, entry);
+    fs.writeFileSync(output, '{}');
+    created.push(output);
   }
+  assert.equal(resolveRefreshFile(bundled, refresh, price), path.join(refresh, price));
+  assert.equal(resolveRefreshFile(bundled, null, price), path.join(bundled, price));
+  assert.equal(resolveRefreshFile(bundled, refresh, 'maps-dump.json'), path.join(bundled, 'maps-dump.json'));
+  assert.equal(resolveRefreshFile(bundled, refresh, 'boss-portraits/../economy-dump.json'), path.join(bundled, price));
 });
 
-test('unpackedPath 会把脚本指到 .unpacked 下的真实路径', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-  assert.match(main, /unpackedPath\(path\.join\(REPO_ROOT, 'tools', script\), app\.isPackaged\)/,
-    '没走 unpackedPath，打包后子进程读不到脚本');
-  // 抓取失败时至少留一句"缺少脚本"的日志，别再静默
-  assert.match(main, /缺少抓取脚本/, '脚本缺失时没有日志');
+test('纯 Node 子进程从管道读快照，支持中文及多块输入', () => {
+  const input = { label: '价格快照'.repeat(16384) };
+  const program = "require('./src/refresh-data').readRefreshInput().then(x => console.log(x.label.length))";
+  const result = spawnSync(process.execPath, ['-e', program], {
+    cwd: ROOT, encoding: 'utf8', input: JSON.stringify(input), windowsHide: true,
+  });
+  assert.equal(result.status, 0, result.stderr || String(result.error));
+  assert.equal(Number(result.stdout.trim()), input.label.length);
+});
+
+test('同为 .webp URL 的 Boss 头像按 PNG 标识区分响应类型', () => {
+  const portraits = fs.readdirSync(path.join(ROOT, 'data/boss-portraits')).map(file =>
+    fs.readFileSync(path.join(ROOT, 'data/boss-portraits', file)));
+  assert.ok(portraits.some(isPng));
+  assert.ok(portraits.some(body => !isPng(body) && body.toString('ascii', 8, 12) === 'WEBP'));
+  assert.equal(isPng(Buffer.from([0x89, 0x50])), false);
+});
+
+test('五个更新脚本以纯 Node 运行，接收 stdin 并只写临时刷新目录', t => {
+  const refresh = fs.mkdtempSync(path.join(ROOT, 'build', 'refresh-tools-test-'));
+  const removeFixture = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const dest = path.join(dir, entry.name);
+      if (entry.isDirectory()) removeFixture(dest);
+      else fs.unlinkSync(dest);
+    }
+    fs.rmdirSync(dir);
+  };
+  t.after(() => removeFixture(refresh));
+  const fakeUpstream = String.raw`
+    const { EventEmitter } = require('node:events');
+    const socket = new EventEmitter();
+    socket.disconnect = () => {};
+    socket.close = () => {};
+    socket.timeout = () => socket;
+    socket.emitWithAck = (event) => Promise.resolve({ data: event.endsWith('iMGetMapList')
+      ? [{ id: 'fixture-map' }] : { bosses: [{ id: 'fixture-boss' }], spawns: [] } });
+    require('socket.io-client').io = () => { queueMicrotask(() => socket.emit('connect')); return socket; };
+    globalThis.fetch = async (address) => {
+      const url = new URL(address);
+      if (url.host === 'portrait.invalid') throw new Error('随包头像应该跳过');
+      if (url.pathname === '/') return new Response('static/1.2.3/');
+      if (url.pathname === '/api/tarkov/boss/list') {
+        return Response.json({ data: { data: [{ id: 'fixture-boss', imagePortraitLink: 'https://portrait.invalid/', portrait: 'fixture-boss.webp' }] } });
+      }
+      if (url.host !== 'json.tarkov.dev') throw new Error('unexpected URL: ' + url);
+      const name = url.pathname.split('/').pop();
+      if (name === 'barters') return Response.json({ data: [{ id: 'fixture-barter', requiredItems: [{ item: 'fixture', count: 2 }] }] });
+      if (name === 'crafts') return Response.json({ data: [] });
+      return Response.json({ data: {} });
+    };
+    require(process.argv[1]);
+  `;
+  const map = { id: 'fixture-map', name: '测试图', detail: { id: 'fixture-map', bosses: [], spawns: [] } };
+  const inputs = {
+    'fetch-market': { items: [{ id: 'fixture', p: { regular: { avg: 123 } } }] },
+    'fetch-bosses': ['fixture-boss.webp'],
+    'fetch-quests': { maps: [map] },
+    'update-bosses': { maps: [map] },
+  };
+  for (const script of scripts) {
+    const result = spawnSync(process.execPath, ['-e', fakeUpstream, path.join(ROOT, 'tools', `${script}.js`), '--', '--refresh'], {
+      env: { ...process.env, TARKOV_REFRESH_DIR: refresh, TARKOV_NO_CACHE: '1' },
+      cwd: ROOT, input: JSON.stringify(inputs[script] || null), encoding: 'utf8', timeout: 15000, windowsHide: true,
+    });
+    assert.equal(result.status, 0, `${script}: ${result.stdout}\n${result.stderr}\n${result.error || ''}`);
+    assert.doesNotMatch(result.stderr, /随包头像应该跳过/);
+  }
+  const read = name => JSON.parse(fs.readFileSync(path.join(refresh, name), 'utf8'));
+  for (const name of ['economy-dump.json', 'price-index.json', 'market-dump.json',
+    'quests-dump.json', 'bosses-dump.json', 'bosses-live.json']) assert.ok(read(name).fetchedAt, name);
+  assert.equal(read('market-dump.json').barters.find(b => b.mode === 'regular').sourcePrice, 246);
+  assert.equal(read('bosses-live.json').maps[map.id].bosses[0].id, 'fixture-boss');
+  assert.deepEqual(fs.readdirSync(refresh).sort(), ['boss-update.log', 'bosses-dump.json', 'bosses-live.json',
+    'economy-dump.json', 'market-dump.json', 'price-index.json', 'quests-dump.json']);
 });

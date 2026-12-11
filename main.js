@@ -104,6 +104,7 @@ const { MAPKEY_TO_SVG } = require('./src/constants');
 const { clampToWorkArea, dragTarget, defaultPos, clampMiniSize, resizeAroundCenter } = require('./src/mini-geometry');
 const { placePopup } = require('./src/popup-position');
 const { unpackedPath } = require('./src/paths');
+const { isPng, refreshOverlayPath, readRefreshOverlay, resolveRefreshFile } = require('./src/refresh-data');
 const { foldText } = require('./src/search-fold');
 const { isKeyItem } = require('./src/econ-index');   // 建索引的活已经挪到 src/econ-worker.js
 const {
@@ -1020,6 +1021,8 @@ const REPO_ROOT = __dirname;
 // 运行时用 process.resourcesPath 定位；开发环境用 __dirname。app.isPackaged 判断是否已打包。
 const RES_DIR = app.isPackaged ? process.resourcesPath : __dirname;
 const DATA_DIR = path.join(REPO_ROOT, 'data');
+const REFRESH_DIR = app.isPackaged ? path.resolve(USER_DATA_DIR, 'refreshed-data') : null;
+const refreshFile = name => resolveRefreshFile(DATA_DIR, REFRESH_DIR, name);
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
 const customQuestProgress = createCustomQuestProgressStore(SETTINGS_FILE, DATA_DIR);
 const ANNOTATIONS_FILE = path.join(app.getPath('userData'), 'annotations.json');
@@ -1054,6 +1057,7 @@ let econById = null;           // id -> 物品（钥匙页查获取方式用）
 let econKeyIds = null;         // 钥匙 id 集合（权威判据，"这是不是钥匙"先看它）
 let econTraders = null;        // 商人 id -> {name, slug}
 let econLoaded = false;        // economy-dump 是否已加载
+let econReloadPending = false;  // 刷新落盘时若正在建旧索引，完成后补建一次
 let econLoading = false;       // 后台（worker）正在建索引
 let econRetryAt = 0;           // worker 连续失败时的退避时间（别每次查价都重开一个）
 let econHash = null;           // 当前索引对应的文件内容哈希（内容没变就不重建，见 warmEconIndex）
@@ -1520,21 +1524,34 @@ function hideOcrPriceWin() {
  *
  * @param {boolean} [force] 忽略"已经加载过"的判断，强制重建（价格刷新后用）
  */
-function warmEconIndex(force = false) {
-  if (econLoading) return;
+async function warmEconIndex(force = false) {
+  if (econLoading) {
+    if (force) econReloadPending = true;
+    return;
+  }
   if (!force && econLoaded) return;
   if (!force && Date.now() < econRetryAt) return;   // 刚失败过，等一会儿再试
-  const file = path.join(DATA_DIR, 'economy-dump.json');
+  const file = refreshFile('economy-dump.json');
   if (!fs.existsSync(file)) return;
   econLoading = true;
   try {
     const { Worker } = require('worker_threads');
-    // 打包后 src/** 在 app.asar.unpacked 里（asarUnpack 已包含），纯 node 线程读得到
+    // 入口和依赖走真实路径。Electron fs 异步读包内或用户目录，由 worker 负责哈希和解析。
     const workerPath = unpackedPath(path.join(__dirname, 'src', 'econ-worker.js'), app.isPackaged);
-    const worker = new Worker(workerPath, { workerData: { file } });
-    const done = (fn) => { try { fn(); } finally { try { worker.terminate(); } catch {} } };
-    worker.once('message', (msg) => {
+    const buffer = await fs.promises.readFile(file);
+    const worker = new Worker(workerPath, { workerData: { buffer }, transferList: [buffer.buffer] });
+    const done = (fn) => {
+      try { fn(); } finally { try { worker.terminate(); } catch {} }
+    };
+    const finishLoad = () => {
       econLoading = false;
+      if (econReloadPending) {
+        econReloadPending = false;
+        queueMicrotask(() => warmEconIndex(true));
+      }
+    };
+    worker.once('message', (msg) => {
+      finishLoad();
       if (!msg || !msg.ok) {
         econRetryAt = Date.now() + 60 * 1000;   // 失败退避 1 分钟，别把 CPU 烧在重试上
         appLog(`[econ] 后台建索引失败：${(msg && msg.error) || '未知'}`);
@@ -1559,13 +1576,18 @@ function warmEconIndex(force = false) {
       });
     });
     worker.once('error', (e) => {
-      econLoading = false;
+      finishLoad();
       econRetryAt = Date.now() + 60 * 1000;
       appLog(`[econ] worker 出错：${(e && e.message) || e}`);
     });
   } catch (e) {
     econLoading = false;
+    econRetryAt = Date.now() + 60 * 1000;
     appLog(`[econ] 起 worker 失败：${(e && e.message) || e}`);
+    if (econReloadPending) {
+      econReloadPending = false;
+      queueMicrotask(() => warmEconIndex(true));
+    }
   }
 }
 
@@ -1648,7 +1670,7 @@ function ensureNeedsIndex() {
     appLog(`[needs] requirements-dump.json 读取失败：${(e && e.message) || e}`);
   }
   try {
-    const mktFile = path.join(DATA_DIR, 'market-dump.json');
+    const mktFile = refreshFile('market-dump.json');
     if (fs.existsSync(mktFile)) {
       const mkt = readJsonRetry(mktFile);
       hideoutModules = (mkt && mkt.hideout && mkt.hideout.modules) || [];
@@ -1894,7 +1916,7 @@ async function previewStashShot(e, request) {
     }
     const results = [];
     for (const file of files) {
-      const img = nativeImage.createFromPath(file);
+      const img = readNativeImage(file);
       if (img.isEmpty()) throw new Error('无法读取截图，请确认文件格式');
       const { width, height } = img.getSize();
       // 旧版离线 OCR helper 使用 ASCII 文件路径。手选包含中文的路径时，
@@ -2278,6 +2300,16 @@ async function runOcr(x, y, w, h) {
  * 「截图添加任务」用它：游戏自己存的 PNG 不在屏幕上摆着，只能读文件。
  * 同样只有 PaddleOCR 一个引擎。
  */
+function readNativeImage(file) {
+  try {
+    const image = nativeImage.createFromBuffer(fs.readFileSync(file));
+    if (!image.isEmpty()) return image;
+    // 本机选图保留原生按路径解码的兼容性，包内图片只由 Electron fs 读取。
+    if (!/\.asar[\\/]/i.test(file)) return nativeImage.createFromPath(file);
+  } catch { /* 文件可能在截图完成前被移动或删掉 */ }
+  return nativeImage.createEmpty();
+}
+
 async function runOcrFile(file, box) {
   if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) {
     await initPaddleOcr();
@@ -2402,7 +2434,7 @@ function questShotTakeFile(fileName) {
   }
   let w = 0, h = 0, thumb = '';
   try {
-    const img = nativeImage.createFromPath(dst);
+    const img = readNativeImage(dst);
     if (!img.isEmpty()) {
       const size = img.getSize();
       w = size.width; h = size.height;
@@ -2426,7 +2458,7 @@ function questShotTakeFile(fileName) {
 function ensureQuestTasks() {
   if (questTasks) return questTasks;
   try {
-    const dump = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'quests-dump.json'), 'utf-8'));
+    const dump = JSON.parse(fs.readFileSync(refreshFile('quests-dump.json'), 'utf-8'));
     // 补录层（eftarkov 网站抓的新版本任务）在这里也合一次 —— 主进程和渲染层必须看到同一份任务库
     const ov = questsData.applyQuestsOverlay(dump, DATA_DIR);
     if (ov.applied || ov.patched) appLog(`任务表懒加载：合入补录 ${ov.applied} 条` + (ov.patched ? `，补丁 ${ov.patched} 处` : ''));
@@ -2450,7 +2482,7 @@ function ensureQuestTasks() {
  * 别把它认出名字再塞进"状态未定"列表 —— 那也是"理他"了，还白烧一次识别。
  */
 async function recognizeTraderImage(f, onRow) {
-  const img = nativeImage.createFromPath(f.path);
+  const img = readNativeImage(f.path);
   if (img.isEmpty()) return [];
   const size = img.getSize();
   const W = size.width, H = size.height;
@@ -2515,7 +2547,7 @@ async function questShotRecognize() {
       const f = files[i];
       broadcastQuestShotProgress({ done: i, total: files.length, row: 0, rows: 0, phase: 'image' });
       if (mode === 'hideout') {
-        const img = nativeImage.createFromPath(f.path);
+        const img = readNativeImage(f.path);
         if (img.isEmpty()) { failed++; continue; }
         const { width, height } = img.getSize();
         const cards = await recognizeHideoutBar(width, height, img.toBitmap(), box => runOcrFile(f.path, box));
@@ -2627,7 +2659,7 @@ function resolveNodeBin() {
 }
 
 /** 单次尝试：用指定解释器跑脚本，返回 {ok, code, err, timedOut} */
-function runFetchOnce(node, useElectron, scriptPath, script, extraArgs, timeoutMs) {
+function runFetchOnce(node, useElectron, scriptPath, extraArgs, timeoutMs, input) {
   return new Promise((resolve) => {
     try {
       const { spawn } = require('child_process');
@@ -2637,10 +2669,20 @@ function runFetchOnce(node, useElectron, scriptPath, script, extraArgs, timeoutM
       delete env.ELECTRON_RUN_AS_NODE_IF_NOT;
       if (!useElectron) delete env.ELECTRON_RUN_AS_NODE;
       // 打包后 resources 目录不一定可写：别往 build/upstream 落几十 MB 缓存
-      if (app.isPackaged) env.TARKOV_NO_CACHE = '1';
+      if (REFRESH_DIR) {
+        env.TARKOV_NO_CACHE = '1';
+        env.TARKOV_REFRESH_DIR = REFRESH_DIR;
+      } else {
+        delete env.TARKOV_REFRESH_DIR;
+      }
       const proc = spawn(node, [scriptPath, '--refresh', ...extraArgs], {
-        windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env,
+        windowsHide: true, stdio: [input ? 'pipe' : 'ignore', 'ignore', 'pipe'], env,
       });
+      if (input) {
+        // 子进程启动失败或提前退出时由 error/close 汇报，避免 stdin EPIPE 干掉主进程。
+        proc.stdin.on('error', () => {});
+        proc.stdin.end(input);
+      }
       let errBuf = '';
       try {
         proc.stderr.setEncoding('utf8');
@@ -2675,11 +2717,23 @@ async function runFetchScript(script, extraArgs = [], timeoutMs = 180000) {
       appLog(`自动更新：缺少抓取脚本 ${script}（打包配置里 tools/** 要进 files + asarUnpack）`);
       return false;
     }
+    let input;
+    if (REFRESH_DIR) {
+      await fs.promises.mkdir(REFRESH_DIR, { recursive: true });
+      if (script === 'fetch-market.js') input = await fs.promises.readFile(refreshFile('economy-dump.json'));
+      if (script === 'fetch-quests.js' || script === 'update-bosses.js') {
+        input = await fs.promises.readFile(path.join(DATA_DIR, 'maps-dump.json'));
+      }
+      if (script === 'fetch-bosses.js') {
+        const portraits = await fs.promises.readdir(path.join(DATA_DIR, 'boss-portraits'));
+        input = Buffer.from(JSON.stringify(portraits));
+      }
+    }
     const cands = resolveNodeBin();
     let lastReason = '';
     for (let i = 0; i < cands.length; i++) {
       const c = cands[i];
-      const r = await runFetchOnce(c.node, c.useElectron, scriptPath, script, extraArgs, timeoutMs);
+      const r = await runFetchOnce(c.node, c.useElectron, scriptPath, extraArgs, timeoutMs, input);
       if (r.ok) return true;
       if (r.timedOut) { appLog(`自动更新：${script} 用 ${c.label} 超时（${Math.round(timeoutMs / 1000)}s）`); return false; }
       const reason = fetchExitReason(r.code, r.err);
@@ -2743,7 +2797,7 @@ async function maybeAutoUpdate(opts = {}) {
     const stale = [];
     for (const f of files) {
       try {
-        const p = path.join(DATA_DIR, f.name);
+        const p = refreshFile(f.name);
         if (!fs.existsSync(p)) { stale.push(f); continue; }
         // 只读文件头找 fetchedAt：原来为了一个时间戳把 maps/economy/quests 等
         // 6 个文件（合计约 30MB）整份 JSON.parse 一遍，启动后 5 秒和每 10 分钟
@@ -2783,7 +2837,7 @@ async function maybeAutoUpdate(opts = {}) {
       try {
         mergedDumpBuffer = null; // 重新合并人工补录 + Boss 覆盖层
         if (mapsUpdated) {
-          const reloaded = mapsData.load(path.join(DATA_DIR, 'maps-dump.json'), { dataRoot: DATA_DIR });
+          const reloaded = mapsData.load(path.join(DATA_DIR, 'maps-dump.json'), { dataRoot: DATA_DIR, bossOverlayPath: refreshFile('bosses-live.json') });
           state.mapsVersion = (reloaded && reloaded.fetchedAt) || null;
         }
         appLog(`自动更新：地图数据已重载${bossLiveUpdated ? '（含 Boss 刷新点）' : ''}，正在刷新窗口…`);
@@ -3966,7 +4020,7 @@ function mergedDump() {
     mapsData.applyOverlay(raw.maps, DATA_DIR, 'custom_markers.json');
     mapsData.applyExtractFixes(raw.maps, DATA_DIR);
     mapsData.applyExtractConditions(raw.maps, DATA_DIR);
-    mapsData.applyBossOverlay(raw.maps, DATA_DIR);
+    mapsData.applyBossOverlay(raw.maps, DATA_DIR, refreshFile('bosses-live.json'));
     mapsData.applyBossFixes(raw.maps, DATA_DIR);
     mapsData.applyBossPoints(raw.maps, DATA_DIR);
   }
@@ -3985,7 +4039,7 @@ function mergedDump() {
 let mergedQuestsBuffer = null;
 function mergedQuests() {
   if (mergedQuestsBuffer) return mergedQuestsBuffer;
-  const raw = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'quests-dump.json'), 'utf-8'));
+  const raw = JSON.parse(fs.readFileSync(refreshFile('quests-dump.json'), 'utf-8'));
   const ov = questsData.applyQuestsOverlay(raw, DATA_DIR);
   mergedQuestsBuffer = Buffer.from(JSON.stringify(raw), 'utf-8');
   if (ov.applied || ov.patched) appLog(`quests-dump 合并补录: +${ov.applied}（跳过同名 ${ov.skipped}）` + (ov.patched ? `，补丁 ${ov.patched} 处` : ''));
@@ -4013,7 +4067,7 @@ function registerAppProtocol() {
     // 我们把 host+pathname 拼成仓库相对路径: renderer/map.html
     const rel = decodeURIComponent(url.hostname + url.pathname).replace(/^\/+/, '');
     const full = path.normalize(path.join(REPO_ROOT, rel));
-    if (!full.startsWith(REPO_ROOT)) return new Response('forbidden', { status: 403 });
+    if (!full.startsWith(REPO_ROOT + path.sep)) return new Response('forbidden', { status: 403 });
     try {
       if (rel === 'data/maps-dump.json') {
         return new Response(mergedDump(), {
@@ -4048,9 +4102,14 @@ function registerAppProtocol() {
       // 事件循环被占满。实测：滚 20 次滚轮 → `[lag] 主进程事件循环卡了 3007ms`，
       // 表现就是"滚一下，整个窗口的鼠标键盘失灵几秒"。
       // 另外原来一律 `cache-control: no-store`，每次缩放都重新读盘，雪上加霜。
-      const body = await fs.promises.readFile(full);
+      const overlay = rel.startsWith('data/') ? refreshOverlayPath(REFRESH_DIR, rel.slice(5)) : null;
+      const refreshedBody = overlay ? await readRefreshOverlay(overlay) : null;
+      const body = refreshedBody ?? await fs.promises.readFile(full);
+      // 上游部分 Boss 头像实际是 PNG，保留既有 .webp URL。
+      const contentType = type === 'image/webp' && rel.startsWith('data/boss-portraits/') && isPng(body)
+        ? 'image/png' : type;
       return new Response(body, {
-        headers: { 'content-type': type, 'cache-control': assetCacheControl(rel) },
+        headers: { 'content-type': contentType, 'cache-control': assetCacheControl(rel) },
         status: 200,
       });
     } catch (e) {
@@ -6822,7 +6881,7 @@ function ocrPriceHtml() {
         if(m.flea!=null) rows.push('<div class="row flea"><span class="k">跳蚤价'+atHtml(p)+'</span><span class="v">₽ '+fmt(m.flea)+'</span></div>');
         else rows.push('<div class="row flea"><span class="k">跳蚤价</span><span class="v none-v" title="没有 24h 成交记录，通常是跳蚤市场无法上架（不显示基准价，那个价卖不出去）">无</span></div>');
       }
-      // 顺序：跳蚤价 → 24h均价 → 收购价 → 最低买价。
+      // 顺序：跳蚤价 → 24h均价 → 收购价 → 商人售价。
       // 24h均价紧跟跳蚤价（两者是同一件事的两个口径，涨跌幅也挂在这一行），
       // 商人收购/买入排在后面。
       if(m.avg24!=null){
@@ -6836,7 +6895,7 @@ function ocrPriceHtml() {
       }
       if(m.buy&&m.buy.length){
         var bb=m.buy[0];
-        rows.push('<div class="row buy"><span class="k">最低买价 · '+bb.name+'</span><span class="v">₽ '+fmt(bb.p)+'</span></div>');
+        rows.push('<div class="row buy"><span class="k">商人售价 · '+bb.name+'</span><span class="v">₽ '+fmt(bb.p)+'</span></div>');
       }
       if(!matched) rows.push('<div class="none">' + (p.text ? '未匹配到物品：「'+p.text+'」' : '未识别到文字') + '</div>');
       // 任务 / 藏身处需求：卖掉就废了的那种（FIR）用红字标出来
@@ -9311,7 +9370,7 @@ app.whenReady().then(async () => {
   // 卡顿探针：从这一刻起，主进程被同步调用拖住超过 300ms 就会在 app.log 留一行
   startLagWatchdog();
   // 记下 load() 的返回值：下面要用它的 fetchedAt（以前是再读一遍 6.2MB 的文件取这一个字段）
-  const mapsLoaded = mapsData.load(path.join(DATA_DIR, 'maps-dump.json'), { dataRoot: DATA_DIR });
+  const mapsLoaded = mapsData.load(path.join(DATA_DIR, 'maps-dump.json'), { dataRoot: DATA_DIR, bossOverlayPath: refreshFile('bosses-live.json') });
   __lap('mapsData.load');
   // 人工补录点位（上游缺漏，见 data/manual-extracts.json）
   const manual = mapsData.manualStats();
@@ -9381,6 +9440,16 @@ app.whenReady().then(async () => {
 
   // 后台自动更新资料库/任务数据（延迟 5 秒，超 24h 才联网刷新，不阻塞启动）
   startAutoUpdate();
+
+  // 2.6.8 更新器删除旧文件后会留下空目录，首屏加载后由新版更新器收尾。
+  if (app.isPackaged && process.platform === 'win32') {
+    const cleanupTimer = setTimeout(async () => {
+      const { removed, errors } = await updateApply.pruneLegacyEmptyDirs(RES_DIR);
+      if (removed.length) appLog(`[update] 已清理 ${removed.length} 个旧资源空目录`);
+      for (const error of errors) appLog(`[update] 旧资源空目录清理：${error}`);
+    }, 1500);
+    cleanupTimer.unref();
+  }
 
   // OCR 引擎：**延后到首屏之后再启动**（用户 2026-11-25 连报两个「打开就黑」）。
   // 原来一打开就拉：onefile 解包 880MB + 清理 9000 个残留文件，慢盘上直接把磁盘 IO

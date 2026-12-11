@@ -53,6 +53,10 @@ if (files.length) {
   }
   ok(!files.some(privateEntry), 'ASAR 无本机日志、配置、库存、截图样本或迁移备份路径');
   ok(countPrivateUnpacked(unpackedDir) === 0, 'ASAR 解包目录无私人路径或符号链接');
+  const dataEntries = files.filter((name) => name.startsWith('/data/'));
+  ok(dataEntries.length > 0, 'ASAR 含离线数据与静态资源');
+  ok(!dataEntries.some((name) => asar.statFile(p, name.slice(1).split('/').join(path.sep)).unpacked)
+    && !fs.existsSync(path.join(unpackedDir, 'data')), 'ASAR 内的 data/ 全部归档，无散装 data/');
   for (const entry of ['renderer/library.js', 'renderer/backpack-value-overlay.html', 'renderer/common/route-planner.js',
     'src/backpack-value.js', 'src/backpack-value-roi.js', 'src/raid-screenshot-job.js']) {
     ok(hasFile(entry), `清单含 ${entry}`);

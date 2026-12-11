@@ -93,9 +93,9 @@
       "tools/update-bosses.js"
     ],
     "asarUnpack": [
-      "data/**",
       "tools/**",
-      "src/**"
+      "src/{econ-worker,econ-index,search-fold,game-mode,refresh-data}.js",
+      "node_modules/{socket.io-client,engine.io-client,engine.io-parser,socket.io-parser,@socket.io/component-emitter,debug,ms,ws,xmlhttprequest-ssl}/**"
     ],
     "extraResources": [
       {

@@ -136,13 +136,13 @@ test('真实数据：灯塔没有 Glukhar，储备站有 Glukhar，且三个点�
 
 test('接线：load() 与 main.js 的 mergedDump() 都在覆盖层之后应用纠正层', () => {
   const src = fs.readFileSync(path.join(REPO, 'src', 'maps-data.js'), 'utf8');
-  const iOverlay = src.indexOf('const bosses = applyBossOverlay(maps, dataRoot)');
+  const iOverlay = src.indexOf('const bosses = applyBossOverlay(maps, dataRoot, opts.bossOverlayPath');
   const iFixes = src.indexOf('const bossFixes = applyBossFixes(maps, dataRoot)');
   assert.ok(iOverlay > 0, 'load() 里没调 applyBossOverlay');
   assert.ok(iFixes > iOverlay, 'load() 里 applyBossFixes 没排在 applyBossOverlay 之后（每天自动更新会把错误数据灌回来）');
 
   const main = fs.readFileSync(path.join(REPO, 'main.js'), 'utf8');
-  const jOverlay = main.indexOf('applyBossOverlay(raw.maps, DATA_DIR)');
+  const jOverlay = main.indexOf('applyBossOverlay(raw.maps, DATA_DIR, refreshFile(');
   const jFixes = main.indexOf('applyBossFixes(raw.maps, DATA_DIR)');
   assert.ok(jOverlay > 0, 'mergedDump() 里没调 applyBossOverlay');
   assert.ok(jFixes > jOverlay, 'mergedDump() 里没调 applyBossFixes（或顺序反了）—— 界面和主进程数据会打架');
