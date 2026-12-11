@@ -139,14 +139,40 @@ test('文件被清空/轮转后能重新从头读', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ql-watch-'));
   try {
     const { file } = makeSession(root);
+    // Keep the initial event valid but make the file strictly larger than its
+    // replacement. Equal-sized writes within one filesystem timestamp tick
+    // cannot exercise the truncation branch deterministically on Windows CI.
+    fs.appendFileSync(file, '\n'.repeat(128));
+    const originalSize = fs.statSync(file).size;
     const events = [];
     const w = new QuestLogWatcher(root, (evs) => events.push(...evs));
     w.scan();
     assert.strictEqual(events.length, 1);
 
-    fs.writeFileSync(file, note(9));   // 变小 = 轮转/清空
+    fs.writeFileSync(file, note(9));
+    assert.ok(fs.statSync(file).size < originalSize, '轮转后的文件必须严格变小');
     w.scan();
     assert.strictEqual(events.length, 2, '清空后新写的那条要读到');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('文件等长重写且修改时间变化后能重新从头读', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ql-watch-'));
+  try {
+    const { file } = makeSession(root);
+    const oldStat = fs.statSync(file);
+    const events = [];
+    const watcher = new QuestLogWatcher(root, batch => events.push(...batch));
+    watcher.scan();
+    fs.writeFileSync(file, note(9));
+    fs.utimesSync(file, oldStat.atime, new Date(oldStat.mtimeMs + 10_000));
+    const newStat = fs.statSync(file);
+    assert.strictEqual(newStat.size, oldStat.size);
+    assert.notStrictEqual(newStat.mtimeMs, oldStat.mtimeMs);
+    watcher.scan();
+    assert.strictEqual(events.length, 2);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
