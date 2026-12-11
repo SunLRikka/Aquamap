@@ -68,7 +68,7 @@ test('关于弹窗：版本号 / 本项目地址 / 原项目地址 / 功能简�
   // 「本项目地址」= 用户自己的发布仓库（自动更新的来源，也是下载页）。
   assert.match(
     html,
-    /id="about-myrepo" href="https:\/\/github\.com\/Watermiao1\/Aquamap"/,
+    /id="about-myrepo" href="https:\/\/github\.com\/SunLRikka\/Aquamap"/,
     '关于页要给出本项目（自己的发布仓库）地址',
   );
   // 「原项目地址」= 上游 NepPure/tarkov-offline-map，属于署名，不能跟着改。

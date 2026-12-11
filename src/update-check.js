@@ -37,14 +37,13 @@ const { URL } = require('url');
 // 更新源。全项目只有这一处写死仓库地址（main.js 的 UPDATE_PAGE 从这里的
 // RELEASES_PAGE 取，不另写一份，避免两处不一致）。
 //
-// 2026-12-01：已从原项目 `NepPure/tarkov-offline-map` 切到用户自己的
-// `Watermiao1/Aquamap`。原项目是二次开发的上游，用户没有写权限、发不了 Release，
-// 所以更新只能指向自己的仓库。
+// 2026-12-11: 个人/小队自用 Fork 的默认更新源已切换至 `SunLRikka/Aquamap`。
+// 保留环境变量覆盖，供其他 Fork 或测试通道使用。
 //
 // 允许用环境变量覆盖：打包时 `AQUAMAP_UPDATE_REPO=user/repo npm run dist` 就能改，
 // 免得每次换仓库都要动源码（也方便以后做灰度/测试通道）。
 const REPO_OVERRIDE = String(process.env.AQUAMAP_UPDATE_REPO || '').trim();
-const DEFAULT_REPO = 'Watermiao1/Aquamap';
+const DEFAULT_REPO = 'SunLRikka/Aquamap';
 const [OWNER, REPO] = (() => {
   const m = /^([\w.-]+)\/([\w.-]+)$/.exec(REPO_OVERRIDE);
   return m ? [m[1], m[2]] : DEFAULT_REPO.split('/');

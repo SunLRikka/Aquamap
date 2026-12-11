@@ -1,6 +1,8 @@
 《逃离塔科夫》的离线地图助手：**局内小地图 + 一键识物 + 日志识别任务**。
 
-[![Build & Release (Windows)](https://github.com/Watermiao1/Aquamap/actions/workflows/build.yml/badge.svg)](https://github.com/Watermiao1/Aquamap/actions/workflows/build.yml)
+> **个人/小队自用魔改版**：基于 [Watermiao1/Aquamap](https://github.com/Watermiao1/Aquamap) 修改，感谢上游作者与贡献者。
+
+[![Build & Release (Windows)](https://github.com/SunLRikka/Aquamap/actions/workflows/build.yml/badge.svg)](https://github.com/SunLRikka/Aquamap/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![爱发电](https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-Water_miao-ff69b4?logo=ifdian&logoColor=white)](https://ifdian.net/a/Water_miao)
 
@@ -101,7 +103,7 @@
 
 ## 下载
 
-到 [发行版](https://github.com/Watermiao1/Aquamap/releases/latest) 下载
+到 [发行版](https://github.com/SunLRikka/Aquamap/releases/latest) 下载
 
 - **解压到任意目录再运行**，双击里面的 `淼图-Aqua Map.exe`
 - 你的配置、标注、任务进度都在 `Aquamap_data` 子目录里，更新不会动它

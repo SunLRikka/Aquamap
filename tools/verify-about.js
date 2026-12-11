@@ -132,7 +132,7 @@ function check(name, ok, detail) {
   })()`);
   check('顶栏「关于」能打开关于弹窗', about.open === true);
   check('弹窗里显示版本号', about.ver === `v${version}`, `${about.ver}（package.json ${version}）`);
-  check('弹窗里有本项目地址', about.myRepoHref === 'https://github.com/Watermiao1/Aquamap', about.myRepoHref);
+  check('弹窗里有本项目地址', about.myRepoHref === 'https://github.com/SunLRikka/Aquamap', about.myRepoHref);
   check('弹窗里有原项目地址', about.repoHref === 'https://github.com/NepPure/tarkov-offline-map', about.repoHref);
   check('弹窗里写了 QQ 群号', about.qq.trim() === '1048014387', about.qq.trim() || '没有');
   check('功能简介条目齐全（≥7 条且含房间联机）', about.feats.length >= 7 && about.feats.some((t) => t.includes('房间联机')), `${about.feats.length} 条`);

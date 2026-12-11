@@ -9,11 +9,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Watermiao1/Aquamap.git"
+    "url": "git+https://github.com/SunLRikka/Aquamap.git"
   },
-  "homepage": "https://github.com/Watermiao1/Aquamap",
+  "homepage": "https://github.com/SunLRikka/Aquamap",
   "bugs": {
-    "url": "https://github.com/Watermiao1/Aquamap/issues"
+    "url": "https://github.com/SunLRikka/Aquamap/issues"
   },
   "scripts": {
     "start": "electron .",

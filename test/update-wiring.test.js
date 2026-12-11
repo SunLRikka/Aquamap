@@ -145,32 +145,32 @@ test('渲染层：不可联网时不撒谎——关掉开关的提示要说明"�
 // 别人的仓库有没有新版本，用户发了 Release 也不会有人收到更新，而且不报错，
 // 静默失效。所以单独钉死这一处，顺便校验 README / package.json 这些"用户会点"的
 // 链接没有漏改。
-test('更新源指向用户自己的仓库（Watermiao1/Aquamap），不是上游', () => {
+test('更新源指向用户自己的仓库（SunLRikka/Aquamap），不是上游', () => {
   const SRC = read('src/update-check.js');
   const m = /const DEFAULT_REPO = '([^']+)';/.exec(SRC);
   assert.ok(m, '找不到 DEFAULT_REPO 常量');
-  assert.strictEqual(m[1], 'Watermiao1/Aquamap',
+  assert.strictEqual(m[1], 'SunLRikka/Aquamap',
     '更新源必须指向用户自己的仓库；指到上游等于永远收不到自己发的更新');
 
-  // 上游仓库只能作为「原项目地址/署名」出现，不能出现在任何功能性链接里
-  assert.ok(!/DEFAULT_REPO = 'NepPure/.test(SRC), 'DEFAULT_REPO 又被改回上游了');
+  // 原项目及上游仓库保留署名，默认更新源必须指向本 Fork
+  assert.ok(!/DEFAULT_REPO = '(?:NepPure|Watermiao1)\//.test(SRC), 'DEFAULT_REPO 又被改回上游了');
 });
 
 test('功能性链接指向用户自己的仓库（README / package.json / 关于页）', () => {
   const README = read('README.md');
-  assert.ok(README.includes('github.com/Watermiao1/Aquamap/actions/workflows/build.yml'),
+  assert.ok(README.includes('github.com/SunLRikka/Aquamap/actions/workflows/build.yml'),
     'README 的 CI 徽章应指向自己的仓库（否则显示的是别人的构建状态）');
-  assert.ok(README.includes('github.com/Watermiao1/Aquamap/releases/latest'),
+  assert.ok(README.includes('github.com/SunLRikka/Aquamap/releases/latest'),
     'README 的下载链接应指向自己的 Releases');
   assert.ok(!/NepPure\/tarkov-offline-map\/releases\/latest/.test(README),
     'README 不该再让用户去上游下载（那边没有你的版本）');
 
-  assert.strictEqual(PKG.repository.url, 'git+https://github.com/Watermiao1/Aquamap.git');
-  assert.strictEqual(PKG.homepage, 'https://github.com/Watermiao1/Aquamap');
-  assert.strictEqual(PKG.bugs.url, 'https://github.com/Watermiao1/Aquamap/issues');
+  assert.strictEqual(PKG.repository.url, 'git+https://github.com/SunLRikka/Aquamap.git');
+  assert.strictEqual(PKG.homepage, 'https://github.com/SunLRikka/Aquamap');
+  assert.strictEqual(PKG.bugs.url, 'https://github.com/SunLRikka/Aquamap/issues');
 
   // 关于页两行都要有：本项目（自己的）+ 原项目（署名，不能删）
-  assert.ok(HTML.includes('id="about-myrepo" href="https://github.com/Watermiao1/Aquamap"'),
+  assert.ok(HTML.includes('id="about-myrepo" href="https://github.com/SunLRikka/Aquamap"'),
     '关于页缺少「本项目地址」');
   assert.ok(HTML.includes('id="about-repo" href="https://github.com/NepPure/tarkov-offline-map"'),
     '关于页的「原项目地址」被删了（二次开发要保留署名）');
