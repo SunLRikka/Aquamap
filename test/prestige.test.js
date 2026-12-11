@@ -91,7 +91,7 @@ test('切点仍优先取六个新手任务最近一批的第一条', () => {
 
 test('主进程：dt 统一成毫秒、切点按模式生效、默认不删文件', () => {
   const main = read('main.js');
-  assert.match(main, /if \(Number\.isFinite\(dt\) && dt > 0 && dt < 1e12\) ev\.dt = dt \* 1000;/, '没把秒换算成毫秒');
+  assert.match(main, /dt: Number\.isFinite\(dt\) && dt > 0 && dt < 1e12 \? dt \* 1000 : ev\.dt/, '没把秒换算成毫秒');
   assert.match(main, /const cutoffs = \(settings && settings\.quests && settings\.quests\.logCutoff\) \|\| \{\};/, '没读切点');
   assert.match(main, /evs\.filter\(\(ev\) => !\(Number\(ev\.dt\) > 0 && Number\(ev\.dt\) < cut\)\)/, '没按切点过滤');
   assert.match(main, /logCutoff: \{\}/, '默认配置没有 logCutoff');

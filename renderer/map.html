@@ -2,9 +2,10 @@
 <html lang="zh">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data:; connect-src 'self' app:" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: https:; connect-src 'self' app:" />
   <title>淼图-Aqua Map</title>
   <link rel="stylesheet" href="map.css" />
+  <link rel="stylesheet" href="common/stash-shot-ui.css" />
 </head>
 <body>
   <!-- 启动兜底（用户 2026-11-25 报「打开就黑」）：主进程首次扫日志目录可能同步卡几十秒，
@@ -127,14 +128,14 @@
         <p class="sub">启动游戏后会自动识别你所在的图；局内按 <b id="hint-shot-key">你绑定的键</b> 即可在图上定位</p>
       </div>
       <div id="info-card" class="info-card hidden"></div>
-      <div id="shot-viewer" class="shot-viewer hidden">
+      <dialog id="shot-viewer" class="shot-viewer hidden" aria-label="参考配图查看器">
         <img id="shot-viewer-img" alt="位置参考截图" />
         <div class="shot-viewer-bar">
           <span id="shot-viewer-caption"></span>
-          <span class="shot-viewer-hint">滚轮缩放 · 拖动平移 · 点击空白/Esc 关闭</span>
-          <button id="shot-viewer-close">×</button>
+          <span class="shot-viewer-hint">滚轮/+/- 缩放 · 拖动/方向键平移 · 点击空白/Esc 关闭</span>
+          <button id="shot-viewer-close" type="button" aria-label="关闭参考配图">×</button>
         </div>
-      </div>
+      </dialog>
       <div id="measure-tip" class="measure-tip hidden">尺子：点击地图选择两点（Esc 取消）</div>
     </main>
 
@@ -145,7 +146,7 @@
         <div class="quest-head-actions">
           <button id="questline-open" title="任务线：把任务按系列（惩罚者 1→6、枪匠大师 1→13…）和前置关系串成一条条线。用「截图添任务」批量勾上任务栏里的任务后，会自动把每条线上已经做完的前几环勾成「已完成」，做完的自动收起来；每环都能手动「完成 / 取消」，整条线也能一键全部完成。">任务线</button>
           <button id="story-open" title="剧情流程：10 条主线的全部步骤，勾选进度记在本机">剧情</button>
-          <button id="quest-shot-add" title="用游戏截图批量更新任务进度：角色→任务页只认任务名；商人→任务页按行底色判状态（进行中/已完成/不想做/失败）并同步任务线">截图添任务</button>
+          <button id="quest-shot-add" title="识别任务、藏身处等级和仓库物品截图">截图识别</button>
           <button id="quest-reset" title="清空所有勾选">清空</button>
           <button id="quest-close" title="收起任务栏">×</button>
         </div>
@@ -332,7 +333,7 @@
             <button type="button" id="set-log-refresh" title="立刻重新扫一遍日志（换过目录、改过文件后点这个）">重新读取</button>
             <button type="button" id="set-log-prestige" title="你转生过：让软件不再读转生之前的任务通知">我转生了</button>
           </div>
-          <div class="hint" id="set-log-state">正在读取…</div>
+          <div class="hint" id="set-log-state" role="status" aria-live="polite">等待任务日志…</div>
           <div class="hint">识别是<b>增量</b>的：日志没新内容就一个字节都不读，接了/交了任务才读新增的那一小段。</div>
         </section>
 
@@ -345,18 +346,17 @@
           <div class="hint" id="set-ocr-hint"></div>
           <div class="hint">把鼠标停在物品名上按这个键：截取光标上方一小块区域做 OCR，查跳蚤价 / 24h 均价 / 收购价 / 最低买价。</div>
           <hr class="sec-split" />
-          <label class="row"><input type="checkbox" id="set-autoshot" /> 启用定时自动截图（<b>默认开</b>）</label>
-          <label class="row">开关快捷键 <input id="set-autoshot-hotkey" type="text" placeholder="F4" style="width:150px" />
-            <button type="button" id="set-autoshot-hotkey-capture" title="点这里，然后按下你想用的键（F4 / Alt+S …）">按下按键捕获</button>
+          <label class="row"><input type="checkbox" id="set-autoshot" disabled /> 定时自动截图（已禁用）</label>
+          <label class="row">开关快捷键 <input id="set-autoshot-hotkey" disabled type="text" placeholder="F4" style="width:150px" />
+            <button type="button" id="set-autoshot-hotkey-capture" disabled title="点这里，然后按下你想用的键（F4 / Alt+S …）">按下按键捕获</button>
           </label>
           <div class="hint" id="set-autoshot-hotkey-hint"></div>
-          <label class="row">间隔(秒) <input type="number" id="set-autoshot-interval" min="1" max="600" step="1" style="width:90px" /></label>
-          <label class="row">截图键 <input type="text" id="set-autoshot-key" placeholder="PrintScreen 或 Ctrl+Shift+P" style="width:150px" />
-            <button type="button" id="set-autoshot-capture" title="点这里，然后按下你在游戏里用的截图键（支持组合键与鼠标侧键）">按下按键/组合键捕获</button>
+          <label class="row">间隔(秒) <input type="number" id="set-autoshot-interval" disabled min="1" max="600" step="1" style="width:90px" /></label>
+          <label class="row">截图键 <input type="text" id="set-autoshot-key" disabled placeholder="PrintScreen 或 Ctrl+Shift+P" style="width:150px" />
+            <button type="button" id="set-autoshot-capture" disabled title="点这里，然后按下你在游戏里用的截图键（支持组合键与鼠标侧键）">按下按键/组合键捕获</button>
           </label>
           <div class="hint" id="set-autoshot-hint"></div>
-          <div class="hint">定位只能来自游戏写出的带坐标截图，所以这个功能是<b>替你有节奏地按一次游戏截图键</b>：
-            只在你<b>局内</b>且<b>游戏窗口在最前面</b>时按；连续 3 次没拿到新坐标会冷却 60 秒再试（一直没效果就检查截图键）。</div>
+          <div class="hint">在游戏里手动截图后，地图会读取截图文件名中的坐标。</div>
           <hr class="sec-split" />
           <label class="row">大地图快捷键 <input id="set-bigmap-hotkey" type="text" placeholder="F7" style="width:150px" />
             <button type="button" id="set-bigmap-hotkey-capture" title="点这里，然后按下你想用的键（默认 F7）">按下按键捕获</button>
@@ -366,15 +366,13 @@
           <div class="hint">不勾：每次按快捷键都新建窗口重新加载地图，按下到地图真正能用约 <b>0.4 秒</b>，关掉就释放内存。<br />勾上：窗口建一次一直留着，再按只是显示/隐藏，约 <b>0.01 秒</b>就出来，代价是常驻约 200MB 内存（隐藏时不占 CPU）。</div>
           <hr class="sec-split" />
           <div class="fitness-head">
-            <label class="row" style="margin:0"><input type="checkbox" id="set-fitness-enabled" /> 启用自动健身宏（<b>默认关</b>）</label>
-            <button type="button" id="set-fitness-delays" class="fitness-delay-btn" title="编辑 15 次左键的延迟">更改延迟</button>
+            <label class="row" style="margin:0"><input type="checkbox" id="set-fitness-enabled" disabled /> 自动健身宏（已禁用）</label>
+            <button type="button" id="set-fitness-delays" disabled class="fitness-delay-btn" title="编辑 15 次左键的延迟">更改延迟</button>
           </div>
-          <label class="row">按住快捷键 <input id="set-fitness-hotkey" type="text" placeholder="F9" style="width:150px" />
-            <button type="button" id="set-fitness-hotkey-capture" title="点这里，然后按下你想用的键（默认 F9，只支持单键）">按下按键捕获</button>
+          <label class="row">按住快捷键 <input id="set-fitness-hotkey" disabled type="text" placeholder="F9" style="width:150px" />
+            <button type="button" id="set-fitness-hotkey-capture" disabled title="点这里，然后按下你想用的键（默认 F9，只支持单键）">按下按键捕获</button>
           </label>
           <div class="hint" id="set-fitness-hotkey-hint"></div>
-          <div class="hint">面对健身器材，按住 <b id="fit-desc-key">F9</b>。
-            软件默认的延迟<b class="fit-warn">不准确</b>，请自行调整（点上面的「更改延迟」）。</div>
         </section>
         <section class="settings-card">
           <h3>定位与显示</h3>
@@ -574,8 +572,15 @@
   <!-- 截图添加任务：角色页只认名字（状态恒为进行中），商人页按行底色判状态 -->
   <dialog id="quest-shot-dialog">
     <div class="qs-wrap">
-      <h2>截图添加任务</h2>
-      <div class="qs-modes" role="group" aria-label="截图来源">
+      <h2>截图识别</h2>
+      <div class="qs-tabs" role="tablist" aria-label="识别类型">
+        <button type="button" id="qs-tab-task" class="qs-tab active" role="tab" aria-selected="true" aria-controls="qs-capture-panel" data-qs-tab="task">任务</button>
+        <button type="button" id="qs-tab-hideout" class="qs-tab" role="tab" aria-selected="false" aria-controls="qs-capture-panel" data-qs-tab="hideout">藏身处等级</button>
+        <button type="button" id="qs-tab-stash" class="qs-tab" role="tab" aria-selected="false" aria-controls="stash-shot-panel" data-qs-tab="stash">仓库物品</button>
+      </div>
+      <div id="qs-tab-status" class="qs-status" role="status" hidden></div>
+      <div id="qs-capture-panel" role="tabpanel" aria-labelledby="qs-tab-task">
+      <div id="qs-task-modes" class="qs-modes" role="group" aria-label="截图来源">
         <button type="button" class="qs-mode active" data-qs-mode="character">角色 → 任务</button>
         <button type="button" class="qs-mode" data-qs-mode="trader">商人 → 任务</button>
       </div>
@@ -589,12 +594,22 @@
         <i class="qs-dot qs-dot-locked"></i>暗红带锁 = 未解锁（跳过，不识别也不改进度）
         <i class="qs-dot qs-dot-selected"></i>白 = 选中的那条（看最右上角的文字判断）。
         切换模式会清空下面已收的截图。</p>
-      <p class="qs-lead">识别结果会同步到任务栏和任务线；认不准的行不会动，宁可不加也不加错。点「撤销」可全部退回。</p>
+      <p class="qs-lead" id="qs-lead-hideout" hidden>打开藏身处，滚动底部设施栏并按 <b id="qs-hideout-shot-key">M</b> 截图。识别后核对各设施等级，确认后同步材料需求，可撤销。</p>
+      <p class="qs-lead" id="qs-lead-task-summary">识别结果会同步到任务栏和任务线；认不准的行不会动，宁可不加也不加错。点「撤销」可全部退回。</p>
       <div id="qs-grid" class="qs-grid"></div>
       <div id="qs-status" class="qs-status"></div>
       <div class="qs-actions">
         <button type="button" id="qs-cancel">取消</button>
         <button type="button" id="qs-ok">确定</button>
+      </div>
+      </div>
+      <div id="stash-shot-panel" role="tabpanel" aria-labelledby="qs-tab-stash" hidden>
+      <p>选一张清晰的仓库截图。只识别任务物品的唯一名称/短名；请核对物品及堆叠数量。确认的数字将替换该模式的持有量。未选中的物品不变。</p>
+      <div class="qs-actions"><button type="button" id="stash-shot-pick">选择截图</button></div>
+      <div id="stash-shot-rows"></div>
+      <details id="stash-shot-unresolved" hidden><summary>未识别文字</summary><pre></pre></details>
+      <div id="stash-shot-status" class="qs-status" role="status"></div>
+      <div class="qs-actions"><button type="button" id="stash-shot-close">关闭</button><button type="button" id="stash-shot-confirm" disabled>确认库存</button></div>
       </div>
     </div>
   </dialog>
@@ -616,7 +631,7 @@
           <button type="button" id="ql-hidedone" class="ql-chip" title="把已完成的环节从列表里收起来、从连线图里摘掉（整条线做完就整条收起）；关掉就能看到全部">隐藏已完成</button>
           <button type="button" id="ql-single" class="ql-chip" title="列表：把只有一步的孤立任务也列出来；连线图：把没有前置/后继的任务也画出来（默认不画，它们连不出线）">单步任务</button>
           <button type="button" id="ql-reset" class="ql-chip" title="清空所有「已完成」勾选和「不想做/失败」标记">重置</button>
-          <button type="button" id="ql-shot" class="ql-chip" title="用游戏截图更新任务进度：角色→任务页只认名字，商人→任务页按行底色判状态（进行中/已完成/不想做/失败），结果同步到任务栏和任务线">截图添任务</button>
+          <button type="button" id="ql-shot" class="ql-chip" title="识别任务、藏身处等级和仓库物品截图">截图识别</button>
         </div>
         <button type="button" id="ql-close" title="关闭">×</button>
       </div>
@@ -686,6 +701,7 @@
     </div>
   </dialog>
 
+  <script src="common/stash-shot-ui.js"></script>
   <script type="module" src="map.js"></script>
 </body>
 </html>

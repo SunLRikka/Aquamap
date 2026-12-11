@@ -1,0 +1,465 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname, '../renderer/map.js'), 'utf8');
+
+function deferred() {
+  let resolve;
+  const promise = new Promise(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+function captureHarness() {
+  const calls = [], nodes = new Map(), storage = new Map();
+  const $ = (selector) => {
+    if (!nodes.has(selector)) nodes.set(selector, { open: true, close() { this.open = false; } });
+    return nodes.get(selector);
+  };
+  const questShot = {
+    mode: 'character', taskMode: 'character', tab: 'task', capturing: true,
+    switching: false, busy: false, captureGeneration: 0, stage: 'collect',
+    stash: {
+      async activate() { calls.push('stash:start'); },
+      async deactivate() { calls.push('stash:stop'); return true; },
+    },
+  };
+  const context = vm.createContext({
+    questShot, $, localStorage: { setItem: (key, value) => storage.set(key, value) },
+    api: {
+      async questShotStart(mode) { calls.push('quest:start:' + mode); return { files: [] }; },
+      async questShotStop() { calls.push('quest:stop'); },
+    },
+    hideoutMode: () => 'regular', qsEmptyChanges: () => ({}), qsRenderMode() {},
+    qsRenderGrid() {}, qsCollectHint() {}, renderShotKeyHints() {},
+  });
+  const start = source.indexOf('function qsRememberTaskMode(');
+  const end = source.indexOf('/** 撤销：', start);
+  assert.ok(start >= 0 && end > start);
+  vm.runInContext(source.slice(start, end), context);
+  return { context, questShot, calls, storage, $ };
+}
+
+test('截图一级 Tab：等待旧捕获停止，记忆任务模式，关闭仓库也释放会话', async () => {
+  const { context, questShot, calls, storage, $ } = captureHarness();
+  await context.qsSwitchMode('trader');
+  assert.equal(storage.get('aquamap.questShot.taskMode'), 'trader');
+  await context.qsSwitchTab('hideout');
+  await context.qsSwitchTab('stash');
+  assert.equal(questShot.capturing, false);
+  const stop = deferred();
+  questShot.stash.deactivate = async () => { calls.push('stash:stop'); return stop.promise; };
+  const switching = context.qsSwitchTab('task');
+  await Promise.resolve();
+  assert.equal(questShot.tab, 'stash');
+  assert.equal(questShot.switching, true);
+  await context.qsSwitchTab('hideout'); // 重入必须被挡住
+  assert.equal(calls.at(-1), 'stash:stop');
+  stop.resolve(true);
+  await switching;
+  assert.equal(questShot.mode, 'trader');
+  assert.deepEqual(calls, ['quest:stop', 'quest:start:trader', 'quest:stop', 'quest:start:hideout', 'quest:stop', 'stash:start', 'stash:stop', 'quest:start:trader']);
+  await context.qsSwitchTab('stash');
+  questShot.stash.deactivate = async () => false;
+  await context.qsClose();
+  assert.equal($('#quest-shot-dialog').open, true);
+  assert.equal(questShot.tab, 'stash');
+  questShot.stash.deactivate = async () => true;
+  await context.qsClose();
+  assert.equal($('#quest-shot-dialog').open, false);
+});
+
+test('仓库忙态拒绝 deactivate 时保持当前 Tab，任务 OCR 忙态或结果页阻止切换', async () => {
+  const { context, questShot, calls } = captureHarness();
+  await context.qsSwitchTab('stash');
+  questShot.stash.deactivate = async () => false;
+  await context.qsSwitchTab('task');
+  assert.equal(questShot.tab, 'stash');
+  assert.deepEqual(calls, ['quest:stop', 'stash:start']);
+  questShot.stash.deactivate = async () => true;
+  await context.qsSwitchTab('task');
+  const before = calls.slice();
+  questShot.busy = true;
+  await context.qsSwitchTab('hideout');
+  await context.qsSwitchMode('trader');
+  questShot.busy = false;
+  questShot.stage = 'done';
+  await context.qsSwitchTab('stash');
+  assert.deepEqual(calls, before);
+  assert.equal(questShot.tab, 'task');
+});
+
+test('Wiki 卡片 URL 准入和安全 DOM，旧数据仍可打开', async () => {
+  const { safeWikiLink, safeWikiImage, appendWikiDetails } = await import('../renderer/common/phase6-map-ui.js');
+  assert.equal(safeWikiLink('https://example.test/item?q=1'), 'https://example.test/item?q=1');
+  for (const value of ['javascript:alert(1)', 'http://example.test', 'data:text/html,x', 'https://u:p@example.test/', 'app://data/photo.png', null]) {
+    assert.equal(safeWikiLink(value), null);
+  }
+  assert.equal(safeWikiImage('app://data/wiki/photo.webp'), 'app://data/wiki/photo.webp');
+  for (const value of ['app://data/private.json', 'app://other/photo.png', 'file:///c:/photo.png', 'javascript:alert(1)']) {
+    assert.equal(safeWikiImage(value), null);
+  }
+  const doc = { createElement(tagName) { return { tagName, childNodes: [], append(...children) { this.childNodes.push(...children); }, addEventListener(type, handler) { this[type] = handler; } }; } };
+  const card = doc.createElement('div'); card.ownerDocument = doc;
+  const opened = [];
+  appendWikiDetails(card, undefined, url => opened.push(url));
+  assert.equal(card.childNodes.length, 0);
+  appendWikiDetails(card, { description: '<img onerror=alert(1)>', imageUrl: 'javascript:alert(1)', wikiZh: 'https://example.test/item', wikiEn: 'http://example.test' }, url => opened.push(url));
+  const [section] = card.childNodes;
+  assert.equal(section.childNodes.length, 2);
+  assert.equal(section.childNodes[0].textContent, '<img onerror=alert(1)>');
+  assert.equal(section.childNodes[0].innerHTML, undefined);
+  section.childNodes[1].click();
+  assert.deepEqual(opened, ['https://example.test/item']);
+});
+
+test('房间标注仅对应当前楼层，旧数据及异常坐标兼容', async () => {
+  const { roomLabelMarkers, roomLabelOnFloor, pickFloorLayer } = await import('../renderer/common/map-view.js');
+  assert.deepEqual(roomLabelMarkers(undefined), []);
+  const pos = { x: 1, y: 2, z: 3 };
+  const rooms = roomLabelMarkers([
+    { id: 'a', name: '大厅', position: pos, wikiFloorLayer: '__base__' },
+    { id: 'b', name: '二层房间', position: pos, wikiFloorLayer: 'upper' },
+    { name: '坏坐标', position: { ...pos, y: NaN }, wikiFloorLayer: 'upper' },
+    { name: '无层', position: pos }, null,
+  ]);
+  assert.equal(rooms.length, 2);
+  const floor = pickFloorLayer({ floor: 'auto', baseLayer: 'base', layers: [], player: null });
+  assert.equal(floor, 'base');
+  assert.deepEqual(rooms.filter(room => roomLabelOnFloor(room, floor, 'base')).map(room => room.label), ['大厅']);
+  assert.deepEqual(rooms.filter(room => roomLabelOnFloor(room, 'upper', 'base')).map(room => room.label), ['二层房间']);
+});
+
+test('地图任务分组当前组优先，多图任务只出现一次，未指定地图保留', async () => {
+  const { groupTasksByMap } = await import('../renderer/common/phase6-map-ui.js');
+  const tasks = [
+    { id: 'current', maps: ['mapA'] },
+    { id: 'multi', maps: ['mapB', 'mapA'] },
+    { id: 'other', maps: ['mapB', 'mapC'] },
+    { id: 'inferred', objectives: [{ type: 'visit', spots: [{ map: 'mapC' }] }] },
+    { id: 'general' },
+  ];
+  let grouped = groupTasksByMap(tasks, 'mapA');
+  assert.deepEqual(grouped.current.map(task => task.id), ['current', 'multi']);
+  assert.deepEqual(grouped.others.get('mapB').map(task => task.id), ['other']);
+  assert.deepEqual(grouped.others.get('mapC').map(task => task.id), ['inferred']);
+  assert.deepEqual(grouped.general.map(task => task.id), ['general']);
+  grouped = groupTasksByMap(tasks, 'mapC');
+  assert.deepEqual(grouped.current.map(task => task.id), ['other', 'inferred']);
+  assert.equal(grouped.current.length + grouped.general.length + [...grouped.others.values()].flat().length, tasks.length);
+});
+
+test('统一入口装载仓库模块、样式和面板；房间名在全楼层模式也严格筛选', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../renderer/map.html'), 'utf8');
+  assert.match(html, /href="common\/stash-shot-ui.css"/);
+  assert.match(html, /src="common\/stash-shot-ui.js"/);
+  assert.match(source, /window\.AquaStashShotUI\?\.wire\(\{/);
+  assert.match(source, /api\.selectMap\(\{ id \}\)/);
+  const view = fs.readFileSync(path.join(__dirname, '../renderer/common/map-view.js'), 'utf8');
+  assert.match(view, /if \(m\.roomLabel && !roomLabelOnFloor\(m, currentFloor, this\.baseLayer\)\) continue;/);
+  assert.match(view, /wikiDetails: lc\.wikiDetails/);
+});
+
+// Execute the production renderer entry points against a small in-memory DOM.
+// This exercises button handlers and map selection instead of checking only source patterns.
+function objectiveDom() {
+  class Element {
+    constructor(tag) { this.tagName = tag; this.children = []; this.dataset = {}; this.attributes = {}; this.className = ''; this.text = ''; this.handlers = {}; }
+    get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
+    set textContent(value) { this.text = String(value); this.children = []; }
+    get classList() {
+      return {
+        contains: name => this.className.split(' ').includes(name),
+        add: name => { if (!this.classList.contains(name)) this.className += ' ' + name; },
+        remove: name => { this.className = this.className.split(' ').filter(part => part !== name).join(' '); },
+        toggle: (name, on) => on ? this.classList.add(name) : this.classList.remove(name),
+      };
+    }
+    append(...items) { for (const item of items) this.appendChild(item); }
+    appendChild(item) { this.children.push(item); item.parent = this; return item; }
+    replaceChildren(...items) { this.children = []; this.append(...items); }
+    before(item) { const at = this.parent.children.indexOf(this); this.parent.children.splice(at, 0, item); item.parent = this.parent; }
+    after(item) { const at = this.parent.children.indexOf(this); this.parent.children.splice(at + 1, 0, item); item.parent = this.parent; }
+    setAttribute(key, val) { this.attributes[key] = val; }
+    addEventListener(type, fn) { this.handlers[type] = fn; }
+    click() { if (!this.disabled) this.handlers.click?.({ stopPropagation() {}, preventDefault() {} }); }
+    scrollIntoView() { this.scrolled = true; }
+    matches(selector) { return selector.startsWith('.') ? this.classList.contains(selector.slice(1)) : this.id === selector.slice(1); }
+    querySelectorAll(selector) { return this.children.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]); }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    closest(selector) { return this.matches(selector) ? this : this.parent?.closest(selector); }
+    set innerHTML(value) {
+      this.html = value;
+      this.children = [];
+      // Card HTML anchors the objective panel and old buttons. Other markup is irrelevant to the shared DOM renderer.
+      for (const id of ['info-close', 'qc-wiki', 'qc-check', 'qc-src']) {
+        const child = new Element('button'); child.id = id; this.appendChild(child);
+      }
+      const actions = new Element('div'); actions.className = 'info-actions'; this.appendChild(actions);
+    }
+  }
+  const root = new Element('root'), card = new Element('div'); card.id = 'info-card'; root.appendChild(card);
+  return { root, card, createElement: tag => new Element(tag), querySelectorAll: sel => root.querySelectorAll(sel) };
+}
+
+async function objectiveHarness() {
+  const { questObjectiveModel, objectiveMapGroups } = await import('../renderer/common/phase6-map-ui.js');
+  const doc = objectiveDom();
+  const point = (map, x, z) => ({ map, x, z, y: 0 });
+  const task = { id: 'quest', name: '任务', maps: ['mapA', 'mapB', 'mapC', 'mapD', 'mapE'], objectives: [
+    { id: 'a', type: 'visit', text: '本图与两张外图的混合目标', maps: ['mapA', 'mapB', 'mapC'], zones: [point('mapB', 4, 5), point('mapA', 1, 2)], spots: [point('mapA', 2, 3), point('mapC', 7, 8)] },
+    { id: 'b', type: 'giveItem', text: '外图目标', spots: [point('mapD', 40, 50)] },
+    { id: 'c', type: 'extract', text: '本图文字目标', maps: ['mapA'] },
+    { id: 'd', type: 'giveItem', text: '通用目标' },
+    { id: 'e', type: 'visit', text: '第五张地图目标', maps: ['mapE'] },
+  ] };
+  const state = { map: 'mapA' }, calls = [];
+  const ctx = vm.createContext({
+    document: doc, $: () => doc.card,
+    quest: { dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), guides: {}, priceIndex: {} },
+    questLine: { ignored: new Set(), done: new Set() },
+    api: { gotoMap: sel => calls.push(['goto', sel.id, sel.x, sel.z]), selectMap: sel => calls.push(['select', sel.id]) },
+    view: { clearKeyLink() {}, clearSwitchLink() {}, player: null },
+    questObjectiveModel, objectiveMapGroups, currentMapId: () => state.map, focusWorld: (x, z) => calls.push(['focus', x, z]),
+    typeLabel: t => t, mapNameOf: id => id, questItemName: id => id, questOwnersOf: () => new Set(),
+    questBringList: () => ({ empty: true }), questInventory: { create: () => doc.createElement('div') },
+    guideOf: () => null, zhWikiUrl: () => 'https://example.test/', escapeHtml: String,
+    questBringHtml: () => '', questGuideHtml: () => '', questValueHtml: () => '', wireGuideContent() {},
+    syncQuestLayer() {}, renderQuestCarry() {}, saveQuestCfg() {},
+  });
+  const start = source.indexOf('function navigateQuestObjective(');
+  const end = source.indexOf('/** 状态栏临时说一句话', start);
+  vm.runInContext(source.slice(start, end), ctx);
+  const cardStart = source.indexOf('function showQuestCard(');
+  const nextStart = source.indexOf('\nfunction ', cardStart + 1);
+  vm.runInContext(source.slice(cardStart, nextStart), ctx);
+  return { doc, ctx, task, state, calls };
+}
+
+function objectiveLabels(container) {
+  return container.querySelector('.quest-obj-list').querySelectorAll('.quest-obj-text')
+    .filter(node => { const group = node.closest('.quest-objective-map-group'); return !group || group.open; })
+    .map(node => node.textContent);
+}
+
+test('列表详情和地图任务卡的实际入口均默认仅展示本图目标和本图点位，按钮可展开全部', async () => {
+  const { doc, ctx, task, state, calls } = await objectiveHarness();
+  const detail = ctx.questDetail(task, 'mapA'); doc.root.appendChild(detail);
+  ctx.showQuestCard({ id: task.id }, null);
+  for (const view of [detail, doc.card]) {
+    const panel = view.querySelector('.quest-objectives');
+    assert.ok(panel);
+    assert.deepEqual(objectiveLabels(panel), ['本图与两张外图的混合目标', '本图文字目标']);
+    const toggle = panel.querySelector('.quest-objectives-toggle');
+    assert.equal(toggle.textContent, '展开全部目标');
+    assert.equal(toggle.attributes['aria-expanded'], 'false');
+    const next = panel.querySelector('.quest-obj-next');
+    assert.equal(next.textContent, '▶ 1/2');
+    next.click();
+    assert.deepEqual(calls.at(-1), ['focus', 2, 3]);
+    toggle.click();
+    assert.equal(toggle.attributes['aria-expanded'], 'true');
+    assert.equal(objectiveLabels(panel).length, 7);
+    assert.ok(objectiveLabels(panel).some(text => text.includes('通用目标')));
+    assert.equal(panel.querySelector('.quest-obj-next').textContent, '▶ 2/2');
+    const maps = panel.querySelectorAll('.quest-objective-map-group');
+    assert.deepEqual(maps.map(group => group.dataset.mapId), ['mapB', 'mapC', 'mapD', 'mapE', '']);
+    assert.ok(maps.every(group => group.open));
+    toggle.click();
+    assert.equal(objectiveLabels(panel).length, 2);
+  }
+  state.map = 'mapD';
+  ctx.refreshQuestCardForMap();
+  assert.deepEqual(objectiveLabels(doc.card), ['外图目标']);
+  assert.equal(doc.card.querySelector('.quest-objectives-toggle').textContent, '展开全部目标');
+});
+
+test('完整地图/目标菜单覆盖地图超过三张、每个点位、纯文字及通用目标，执行实际跳转处理', async () => {
+  const { ctx, task, calls } = await objectiveHarness();
+  const panel = ctx.questObjectives(task, 'mapA');
+  const menu = panel.querySelector('.quest-objective-navigation');
+  assert.equal(menu.open, undefined); // details 不设置 open，浏览器默认折叠
+  const mapButtons = menu.querySelectorAll('.quest-objective-map-go');
+  assert.equal(mapButtons.length, 5);
+  mapButtons.find(button => button.textContent.includes('mapE')).click();
+  assert.deepEqual(calls.at(-1), ['select', 'mapE']);
+  const points = menu.querySelectorAll('.quest-objective-point-go');
+  assert.equal(points.length, 5);
+  points.find(button => button.textContent.includes('7.0, 8.0')).click();
+  assert.deepEqual(calls.at(-1), ['goto', 'mapC', 7, 8]);
+  points.find(button => button.textContent.includes('2.0, 3.0')).click();
+  assert.deepEqual(calls.at(-1), ['focus', 2, 3]);
+  const general = menu.querySelectorAll('.quest-objective-text-go').find(button => button.textContent.includes('通用目标'));
+  general.click();
+  assert.equal(panel.querySelector('.quest-objectives-toggle').attributes['aria-expanded'], 'false');
+  const revealed = panel.querySelectorAll('.quest-objective-map-group').find(group => group.dataset.mapId === '');
+  assert.equal(revealed.open, true);
+  assert.ok(revealed.children.some(row => row.scrolled && row.textContent.includes('通用目标')));
+});
+
+test('无本图目标、无地图的旧数据与坏坐标可查阅全部文字目标', async () => {
+  const { ctx } = await objectiveHarness();
+  for (const task of [{ objectives: [{ text: '交物品' }] }, { objectives: [{ text: '未知坐标', spots: [{ map: 'mapZ', x: NaN, z: 2 }] }] }]) {
+    const panel = ctx.questObjectives(task, 'mapA');
+    assert.deepEqual(objectiveLabels(panel), []);
+    panel.querySelector('.quest-objectives-toggle').click();
+    assert.equal(objectiveLabels(panel).length, 1);
+    assert.equal(panel.querySelectorAll('.quest-objective-point-go').length, 0);
+  }
+});
+
+
+test('当前地图已完成目标独立折叠，其他图可单独打开并定位', async () => {
+  const { ctx, task, calls } = await objectiveHarness();
+  ctx.quest.hiddenObjectives.add('a');
+  const panel = ctx.questObjectives(task, 'mapA');
+  assert.deepEqual(objectiveLabels(panel), ['本图文字目标']);
+  const groups = panel.querySelectorAll('.quest-objective-map-group');
+  const done = groups.find(group => group.dataset.mapId === 'mapA');
+  assert.match(done.textContent, /mapA · 已完成/);
+  assert.ok(!done.open);
+  done.open = true;
+  assert.deepEqual(objectiveLabels(panel), ['本图文字目标', '本图与两张外图的混合目标']);
+  const other = groups.find(group => group.dataset.mapId === 'mapC');
+  other.open = true;
+  other.querySelector('.quest-obj-go').click();
+  assert.deepEqual(calls.at(-1), ['goto', 'mapC', 7, 8]);
+  ctx.questLine.done.add(task.id);
+  panel.refreshGroups();
+  assert.ok(panel.querySelectorAll('.quest-objective-map-group').find(group => group.dataset.mapId === 'mapA').open);
+  assert.deepEqual(objectiveLabels(ctx.questObjectives(task, 'mapA')), []);
+});
+
+
+// Small DOM double for the actual lightbox and guide-grouping event handlers.
+function referenceDom() {
+  const doc = { activeElement: null };
+  class Element {
+    constructor(tag) {
+      this.tagName = tag; this.ownerDocument = doc; this.children = []; this.parent = null;
+      this.handlers = {}; this.attributes = {}; this.dataset = {}; this.style = {}; this.text = '';
+      this.classes = new Set(); this.isConnected = true;
+      this.classList = { add: x => this.classes.add(x), remove: x => this.classes.delete(x), contains: x => this.classes.has(x) };
+    }
+    get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
+    set textContent(value) { this.text = value; }
+    append(...nodes) { for (const node of nodes) this.insertBefore(node, null); }
+    insertBefore(node, before) {
+      if (node.parent) node.parent.children.splice(node.parent.children.indexOf(node), 1);
+      const index = before ? this.children.indexOf(before) : this.children.length;
+      this.children.splice(index, 0, node); node.parent = this;
+    }
+    get childNodes() { return this.children; }
+    matches(selector) {
+      return selector === 'a[data-map]' ? this.tagName === 'a' && !!this.attributes['data-map'] : this.tagName === selector;
+    }
+    querySelectorAll(selector) { return this.children.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]); }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    getAttribute(name) { return this.attributes[name]; }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    removeAttribute(name) { delete this.attributes[name]; delete this[name]; }
+    addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); }
+    dispatch(type, props = {}) {
+      const event = { target: this, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; }, ...props };
+      for (const fn of this.handlers[type] || []) fn(event);
+      return event;
+    }
+    focus() { doc.activeElement = this; }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    setPointerCapture(id) { this.pointerId = id; }
+    hasPointerCapture(id) { return this.pointerId === id; }
+    releasePointerCapture(id) { if (this.pointerId === id) this.pointerId = null; }
+  }
+  doc.createElement = tag => new Element(tag);
+  return doc;
+}
+
+test('玩偶和钥匙 Wiki 图片、任务配图支持点击和键盘 Lightbox，拦截外层点击', async () => {
+  const { appendWikiDetails, wireLightboxImage } = await import('../renderer/common/phase6-map-ui.js');
+  const doc = referenceDom();
+  const calls = [];
+  const open = (...args) => calls.push(args);
+  for (const url of ['https://example.test/doll.png', 'app://data/wiki/key.webp']) {
+    const card = doc.createElement('div');
+    appendWikiDetails(card, { imageUrl: url }, () => {}, open);
+    const img = card.querySelector('img');
+    assert.equal(img.tabIndex, 0);
+    assert.equal(img.getAttribute('role'), 'button');
+    const click = img.dispatch('click');
+    assert.ok(click.prevented && click.stopped);
+    assert.deepEqual(calls.at(-1), [url, '刷点参考图片', img]);
+    img.dispatch('keydown', { key: 'Enter' });
+    assert.deepEqual(calls.at(-1), [url, '刷点参考图片', img]);
+  }
+  const guideImg = doc.createElement('img');
+  guideImg.src = 'app://data/task-shots/example.webp';
+  wireLightboxImage(guideImg, open, '攻略截图');
+  assert.ok(guideImg.dispatch('keydown', { key: ' ' }).stopped);
+  assert.deepEqual(calls.at(-1), [guideImg.src, '攻略截图', guideImg]);
+});
+
+test('顶层 Lightbox：放大缩小、拖动、键盘复位、空白和 ESC 关闭、焦点恢复', async () => {
+  const { createReferenceLightbox } = await import('../renderer/common/phase6-map-ui.js');
+  const doc = referenceDom(), win = doc.createElement('window');
+  const dialog = doc.createElement('dialog'), image = doc.createElement('img');
+  const caption = doc.createElement('span'), close = doc.createElement('button'), trigger = doc.createElement('img');
+  dialog.classList.add('hidden');
+  const viewer = createReferenceLightbox(dialog, image, caption, close, win);
+  viewer.open('app://data/task-shots/demo.webp', '攻略截图', trigger);
+  assert.equal(dialog.open, true);
+  assert.equal(doc.activeElement, close);
+  assert.equal(image.src, 'app://data/task-shots/demo.webp');
+  assert.equal(caption.textContent, '攻略截图');
+  const wheel = dialog.dispatch('wheel', { deltaY: -100 });
+  assert.ok(wheel.prevented && wheel.stopped);
+  assert.match(image.style.transform, /scale\(1.15\)/);
+  dialog.dispatch('wheel', { deltaY: 100 });
+  assert.match(image.style.transform, /scale\(1\)/);
+  image.dispatch('pointerdown', { button: 0, pointerId: 1, clientX: 10, clientY: 15 });
+  image.dispatch('pointermove', { pointerId: 1, clientX: 25, clientY: 35 });
+  assert.match(image.style.transform, /translate\(15px, 20px\)/);
+  image.dispatch('pointerup', { pointerId: 1 });
+  win.dispatch('keydown', { key: '0' });
+  assert.equal(image.style.transform, 'translate(0px, 0px) scale(1)');
+  assert.ok(dialog.dispatch('click', { target: image }).stopped);
+  assert.equal(dialog.open, true);
+  const esc = win.dispatch('keydown', { key: 'Escape' });
+  assert.ok(esc.prevented && esc.stopped);
+  assert.equal(dialog.open, false);
+  assert.equal(doc.activeElement, trigger);
+  assert.equal(image.src, undefined);
+  viewer.open('https://example.test/reference.png', '刷点', trigger);
+  assert.equal(image.referrerPolicy, 'no-referrer');
+  dialog.dispatch('click');
+  assert.equal(dialog.open, false);
+  viewer.open('file:///secret.png', '', trigger);
+  assert.equal(dialog.open, false);
+});
+
+test('攻略图按已有地图深链折叠，当前未完成图直显，已完成及无归属图可展开', async () => {
+  const { questObjectiveModel, groupGuideImages } = await import('../renderer/common/phase6-map-ui.js');
+  const doc = referenceDom();
+  const rich = doc.createElement('section');
+  const mapLink = map => { const p = doc.createElement('p'); const a = doc.createElement('a'); a.setAttribute('data-map', map); p.append(a); return p; };
+  const photo = id => { const p = doc.createElement('p'); const image = doc.createElement('img'); image.src = id; p.append(image); return p; };
+  const unknown = photo('unknown'), aDone = photo('done'), aTodo = photo('todo'), b = photo('other');
+  const doneTitle = doc.createElement('h3'); doneTitle.textContent = '已完成的目标';
+  const todoTitle = doc.createElement('h3'); todoTitle.textContent = '未完成的目标';
+  rich.append(unknown, mapLink('mapA'), doneTitle, aDone, todoTitle, aTodo, mapLink('mapB'), b);
+  const model = questObjectiveModel({ maps: ['mapA', 'mapB'], objectives: [
+    { id: 'done', maps: ['mapA'], text: '已完成的目标' }, { id: 'todo', maps: ['mapA'], text: '未完成的目标' },
+    { id: 'other', maps: ['mapB'], text: '其他图' },
+  ] }, 'mapA');
+  groupGuideImages(rich, model, 'mapA', id => id, entry => entry.objective.id === 'done', 'mapA、mapB');
+  assert.equal(aTodo.parent, rich);
+  for (const [block, id, label] of [[unknown, '', '通用'], [aDone, 'mapA', '已完成'], [b, 'mapB', 'mapB']]) {
+    assert.equal(block.parent.tagName, 'details');
+    assert.equal(block.parent.dataset.mapId, id);
+    assert.ok(!block.parent.open);
+    assert.ok(block.parent.children[0].textContent.includes(label));
+  }
+  assert.equal(rich.querySelectorAll('img').length, 4);
+});

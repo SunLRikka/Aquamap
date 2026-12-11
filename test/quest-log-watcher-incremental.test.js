@@ -66,7 +66,7 @@ test('没有新内容时一个字节都不读', () => {
     assert.strictEqual(events.length, 1, '第一次要读到那条通知');
 
     const size = fs.statSync(file).size;
-    assert.strictEqual(w.offset, size, '偏移要推到文件末尾');
+    assert.strictEqual(w.files.get(file).offset, size, '偏移要推到文件末尾');
 
     spy.reset();
     for (let i = 0; i < 5; i++) w.scan();
@@ -151,3 +151,136 @@ test('文件被清空/轮转后能重新从头读', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+function fixtureSession(root, hour, suffix = '00-00') {
+  const ses = path.join(root, `log_2026.02.01_${hour}-${suffix}_1.0.0.0.1`);
+  fs.mkdirSync(ses);
+  return ses;
+}
+
+function usingRoot(fn) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ql-phase2-'));
+  try { fn(root); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+test('四个同日会话切换，上一会话迟到事件与新会话轮转均能增量读取', () => usingRoot(root => {
+  const sessions = ['17-38-36', '19-58-09', '20-06-20', '20-40-07'];
+  const events = [];
+  const watcher = new QuestLogWatcher(root, batch => events.push(...batch));
+  let previous;
+  for (const [i, stamp] of sessions.entries()) {
+    const ses = fixtureSession(root, stamp.slice(0, 2), stamp.slice(3));
+    const file = path.join(ses, 'push-notifications_000.log');
+    fs.writeFileSync(file, note(i + 1));
+    if (previous) fs.appendFileSync(previous, note(i + 10));
+    watcher.scan();
+    assert.equal(watcher.getDiagnosticSnapshot().session, path.basename(ses));
+    assert.equal(watcher.getDiagnosticSnapshot().filePath, file);
+    previous = file;
+  }
+  const rotated = path.join(path.dirname(previous), 'push-notifications_001.log');
+  fs.writeFileSync(rotated, note(20));
+  watcher.scan();
+  fs.appendFileSync(previous, note(21));
+  watcher.scan();
+  assert.equal(events.length, 9);
+  assert.equal(new Set(events.map(e => e.eventId)).size, 9);
+  assert.equal(watcher.files.get(rotated).offset, fs.statSync(rotated).size);
+  assert.equal(watcher.getDiagnosticSnapshot().lastEvent.questId, qid(21));
+  assert.equal(require('../src/quest-events').scanLogRoot(root).events.length, 9);
+}));
+
+test('UTF-8 split, short read, busy file recovery and diagnosis', () => usingRoot(root => {
+  const ses = fixtureSession(root, '8');
+  const file = path.join(ses, 'push-notifications_000.log');
+  const data = Buffer.from(note(1).replace('"text": ""', '"text": "测试🧪"'));
+  fs.writeFileSync(file, data);
+  const events = [];
+  const watcher = new QuestLogWatcher(root, batch => events.push(...batch));
+  const originalOpen = fs.openSync;
+  const originalRead = fs.readSync;
+  let busy = true;
+  let zero = false;
+  const changes = [];
+  watcher.on('diagnostic', snapshot => changes.push(snapshot));
+  fs.openSync = function(p, ...args) {
+    if (p === file && busy) throw Object.assign(new Error('synthetic lock'), { code: 'EBUSY' });
+    return originalOpen.call(fs, p, ...args);
+  };
+  fs.readSync = function(fd, buffer, offset, length, position) {
+    if (zero) { zero = false; return 0; }
+    zero = true;
+    return originalRead.call(fs, fd, buffer, offset, Math.min(length, 3), position);
+  };
+  try {
+    watcher.scan();
+    assert.equal(watcher.getDiagnosticSnapshot().state, 'blocked');
+    assert.equal(watcher.getDiagnosticSnapshot().lastError.code, 'EBUSY');
+    assert.equal(watcher.getDiagnosticSnapshot().filePath, file);
+    busy = false;
+    watcher.scan();
+    assert.equal(watcher.getDiagnosticSnapshot().state, 'recovered');
+    assert.equal(watcher.files.get(file).offset, 3);
+    for (let i = 0; i < data.length; i++) watcher.scan();
+    assert.equal(watcher.files.get(file).offset, data.length);
+    assert.equal(events.length, 1);
+    assert.equal(watcher.getDiagnosticSnapshot().lastEvent.questId, qid(1));
+    assert.ok(watcher.getDiagnosticSnapshot().lastReadAt > 0);
+    assert.ok(changes.some(d => d.state === 'recovered'));
+    assert.equal(watcher.getDiagnosticSnapshot().lastError, null);
+  } finally { fs.openSync = originalOpen; fs.readSync = originalRead; }
+}));
+
+test('mode logs arriving after notification upgrade the event and cache tracks prefixed files', () => usingRoot(root => {
+  const ses = fixtureSession(root, '9');
+  const file = path.join(ses, 'push-notifications_000.log');
+  const application = path.join(ses, '2026.02.01_9-00-00_1.0.0.0.1 application_000.log');
+  const events = [];
+  const watcher = new QuestLogWatcher(root, batch => events.push(...batch));
+  fs.writeFileSync(file, note(1));
+  watcher.scan();
+  assert.equal(events[0].mode, 'unknown');
+  fs.writeFileSync(application, '2026-02-01 09:00:00.000|1.0.0.0.1|Info|application|Session mode: Pve\n');
+  watcher.scan();
+  assert.equal(events[1].mode, 'pve');
+  assert.equal(events[1].eventId, events[0].eventId);
+  fs.appendFileSync(application, '2026-02-01 10:00:00.000|1.0.0.0.1|Info|application|Session mode: Regular\n');
+  fs.appendFileSync(file, note(2));
+  watcher.scan();
+  assert.equal(events[2].mode, 'regular');
+  assert.equal(require('../src/quest-events').scanLogRoot(root).events.length, 2);
+}));
+
+test('historical and live session enumeration share chronological order and mtime fallback', () => usingRoot(root => {
+  const early = fixtureSession(root, '2');
+  const late = fixtureSession(root, '20');
+  const fallback = path.join(root, 'modded-session');
+  fs.mkdirSync(fallback);
+  for (const [n, ses] of [early, late, fallback].entries()) {
+    fs.writeFileSync(path.join(ses, 'push-notifications_000.log'), note(n + 1));
+  }
+  const fallbackFile = path.join(fallback, 'push-notifications_000.log');
+  const time = new Date(2026, 1, 1, 21, 0, 0);
+  fs.utimesSync(fallbackFile, time, time);
+  const watcher = new QuestLogWatcher(root);
+  assert.equal(watcher.latestSession().full, fallback);
+  const { scanLogRoot } = require('../src/quest-events');
+  assert.equal(scanLogRoot(root, { maxSessions: 1 }).events[0].questId, qid(3));
+  assert.deepEqual(require('../src/log-watcher').listSessionDirs(root).map(d => d.full), [fallback, late, early]);
+}));
+
+test('file open for writing concurrently remains readable', () => usingRoot(root => {
+  const ses = fixtureSession(root, '2');
+  const file = path.join(ses, 'push-notifications_000.log');
+  const events = [];
+  const watcher = new QuestLogWatcher(root, batch => events.push(...batch));
+  const writer = fs.openSync(file, 'a');
+  try {
+    fs.writeSync(writer, note(1));
+    watcher.scan();
+    fs.writeSync(writer, note(2));
+    watcher.scan();
+    assert.deepEqual(events.map(e => e.questId), [qid(1), qid(2)]);
+    assert.equal(watcher.getDiagnosticSnapshot().state, 'watching');
+  } finally { fs.closeSync(writer); }
+}));

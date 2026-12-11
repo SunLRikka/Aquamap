@@ -41,8 +41,9 @@ test('雷达大小快捷键有开关：默认关，只有明确 true 才注册�
   assert.ok(main.includes('miniSizeHotkeys: false'), '默认值不是关（用户 2026-11-25 要求默认关）');
   const fn = main.slice(main.indexOf('function applyMiniSizeHotkeys()'), main.indexOf('function resizeMiniBy'));
   assert.match(fn, /settings\.miniSizeHotkeys !== true/, '没判断开关（默认关后必须用 !== true）');
-  assert.ok(fn.includes('globalShortcut.unregister(acc)'), '关闭时没注销');
-  assert.ok(fn.includes('sl.now = null;'), '注销后没清槽位');
+  assert.match(fn, /clearGameHotkey\('miniSizeUpHotkey'\)/);
+  assert.match(fn, /clearGameHotkey\('miniSizeDownHotkey'\)/);
+  assert.match(main, /function clearGameHotkey[\s\S]*?foregroundHotkeyGate\?\.release\(name\)[\s\S]*?clearLetterHotkey\(name\)/);
   assert.match(main, /miniSizeHotkeysChanged/, 'config:set 没监听开关变化');
   const html = read('renderer/map.html');
   assert.match(html, /id="set-mini-size-keys"/, '设置页没这个勾');

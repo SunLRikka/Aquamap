@@ -91,8 +91,8 @@ test('③ 同坐标短时复用：坐标 / 模式 / 价格快照 / 4 秒 缺一�
   // 2026-11-25：浮窗显示的时间改成上游 updated 后，复用判定改用 econFetchedAt
   // （它才代表"本地价格快照整体重载过没有"，变了就必须作废缓存）
   assert.match(reuse, /lastOcrHit\.econFetchedAt === econFetchedAt/, '价格刷新后还复用旧价');
-  assert.match(reuse, /showOcrPopup\(pt, disp, lastOcrHit\.payload\);[\s\S]*?return;/, '命中缓存没有直接返回（还是会跑 OCR）');
-  assert.match(price, /if \(payload\.name\) \{\s*\n\s*lastOcrHit = /, '没有把"未识别"排除在缓存外');
+  assert.match(reuse, /showOcrPopup\(pt, disp, payload\);[\s\S]*?return;/, '命中缓存没有直接返回（还是会跑 OCR）');
+  assert.match(price, /if \(payload\.name\) \{[\s\S]{0,300}?lastOcrHit = /, '没有把"未识别"排除在缓存外');
 });
 
 test('④ paddle 请求串行排队，失败也不能把队列卡死', () => {

@@ -55,7 +55,22 @@ test('估算公式宁可给多不给少（差几像素就切圆角）', () => {
   assert.ok(base, '找不到基础高度');
   // 卡片盒模型：margin 6 + padding 10 + 标题行 26 + 标题下间距 8 + padding 10 + margin 6 = 66
   assert.ok(Number(base[1]) >= 66, `基础高度 ${base[1]} 比盒模型（66）小，底部会被裁`);
-  assert.match(fn, /\(rows \+ more\) \* 20/, '需求行按 20px（line-height 18 + 上下 padding）算，别算成 18');
+  const height = require('node:vm').runInNewContext(`(${fn.trim()})`);
+  const payload = { name: 'item', match: { sell: [{}], buy: [{}], avg24: 1 } };
+  const baseline = height(payload);
+  const withNeeds = (needs) => height({ ...payload, needs });
+  const rows = [{}, {}, {}];
+  const more = { tasks: 2, hideout: 3 };
+  assert.strictEqual(withNeeds({ rows, more }), baseline + 12 + 5 * 20);
+  for (const inventory of [{ held: 0, remaining: 2 }, { held: 2, remaining: 0 }]) {
+    assert.strictEqual(withNeeds({ inventory }), baseline + 12 + 20);
+    assert.strictEqual(withNeeds({ rows, more, inventory }), baseline + 12 + 6 * 20);
+  }
+  assert.strictEqual(withNeeds({ inventoryUnavailable: true }), baseline + 12 + 20);
+  assert.strictEqual(withNeeds({ rows, more, inventoryUnavailable: true }), baseline + 12 + 6 * 20);
+  assert.strictEqual(height({}), 120);
+  assert.strictEqual(height({ ...payload, notice: 'notice', needs: { rows } }), 120);
+  assert.strictEqual(withNeeds({ rows: Array(100).fill({}), inventoryUnavailable: true }), 560);
   // 认到物品就一定有「跳蚤价」那一行（没成交价时写「无」），所以按"有没有名字"算，
   // 不能按 m.flea != null 算 —— 否则"无"那一行没算高度，第一帧卡片底部会被裁。
   assert.match(fn, /const matched = !!\(payload && payload\.name\)/, '没按"是否认到物品"判断跳蚤价行');

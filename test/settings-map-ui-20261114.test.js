@@ -107,11 +107,13 @@ test('C2 OCR 快捷键 + 自动截图合并，且紧跟在「目录」模块后�
 
 // ── D 任务多目标点 ──────────────────────────────────────────────────
 test('D1 同一目标多个地点：定位下方箭头循环切换', () => {
-  assert.match(mapJs, /const targets = \[\.\.\.\(o\.zones \|\| \[\]\), \.\.\.\(o\.spots \|\| \[\]\)\]\.filter/,
-    '没有把 zones + spots 全收起来');
+  const objectiveUi = read('renderer/common/phase6-map-ui.js');
+  assert.match(objectiveUi, /objective\.zones[\s\S]*?objective\.spots/, '没有把 zones + spots 全收起来');
+  assert.match(mapJs, /entry\.points\.filter\(\(\{ point \}\) => point\.map === groupMap\)/, '默认点位没有按本图过滤');
+  assert.match(mapJs, /for \(const entry of groups\.current\) renderEntry\(entry, mapId, list\);/);
   assert.match(mapJs, /if \(targets\.length > 1\)/, '单地点目标不该显示箭头');
   assert.match(mapJs, /next\.textContent = '▶ ' \+ \(idx \+ 1\) \+ '\/' \+ targets\.length;/, '没显示第几个/共几个');
-  assert.match(mapJs, /focusWorld\(targets\[idx\]\.x, targets\[idx\]\.z\);/, '切换时没有重新定位');
+  assert.match(mapJs, /navigateQuestObjective\(targets\[idx\]\.map, targets\[idx\]\);/, '切换时没有重新定位');
   assert.match(css, /\.quest-obj-next/, '箭头没有样式');
 });
 
@@ -144,5 +146,5 @@ test('E3 两段说明文字只留用户指定的那几句', () => {
   assert.match(html, /<div class="hint">把鼠标停在物品名上按这个键：截取光标上方一小块区域做 OCR，查跳蚤价 \/ 24h 均价 \/ 收购价 \/ 最低买价。<\/div>/);
   assert.ok(!/想绑什么键都行/.test(html), 'OCR 说明又长回来了');
   assert.ok(!/仅向系统发一次按键/.test(html), '自动截图说明又长回来了');
-  assert.match(html, /连续 3 次没拿到新坐标会冷却 60 秒再试（一直没效果就检查截图键）。<\/div>/);
+  assert.match(html, /在游戏里手动截图后，地图会读取截图文件名中的坐标。<\/div>/);
 });

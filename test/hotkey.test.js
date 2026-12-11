@@ -79,19 +79,9 @@ test('默认快捷键本身必须合法（默认值写错了整个功能就没�
   assert.strictEqual(OCR_HOTKEY_DEFAULT, 'F3');
 });
 
-test('按住 Shift 也要能触发（跑步时 Shift+F2 / Shift+F6）', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const at = main.indexOf('function applyHotkey(');
-  const fn = main.slice(at, main.indexOf('/** OCR 查价快捷键', at));
-  // 主键之外补一个 Shift 变体：RegisterHotKey 是"修饰键完全匹配"，只注册裸 F2 的话
-  // 跑步时压着 Shift 按 F2 会直接漏掉（用户 2026-11-23 反馈）
-  assert.match(fn, /const combos = \[want\];/, '没构造组合列表');
-  assert.match(fn, /if \(!\/shift\\\+\/i\.test\(want\)\) combos\.push\('Shift\+' \+ want\);/, '没补 Shift 变体');
-  // 重新注册前要把旧的（含 Shift 变体）全放开，否则会残留
-  assert.match(fn, /for \(const acc of \[slot\.now, \.\.\.\(slot\.extra \|\| \[\]\)\]\)/, '换键时没清掉旧变体');
-  assert.match(fn, /slot\.extra\.push\(acc\)/, '变体没登记，后面就清不掉');
-  // 槽位要有 extra 字段
-  assert.match(main, /autoShotHotkey: \{ label: '自动截图开关', now: null, extra: \[\], prevWant: null, err: null \}/, '槽位缺 extra');
+test('游戏前台的系统功能键保留 Shift 变体', () => {
+  const { systemVariants } = require('../src/game-hotkey-gate');
+  assert.deepEqual(systemVariants('F7'), ['F7', 'Shift+F7']);
+  assert.deepEqual(systemVariants('Control+F8'), ['Control+F8', 'Shift+Control+F8']);
+  assert.deepEqual(systemVariants('Shift+F7'), ['Shift+F7']);
 });

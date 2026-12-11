@@ -3,6 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  localHotkey: (key) => ipcRenderer.send('hotkey:local', key),
   getState: () => ipcRenderer.invoke('state:get'),
   onState: (cb) => {
     const h = (_e, state) => cb(state);
@@ -142,8 +143,36 @@ contextBridge.exposeInMainWorld('api', {
   questShotState: () => ipcRenderer.invoke('quest-shot:state'),
   questShotRemove: (name) => ipcRenderer.invoke('quest-shot:remove', name),
   questShotOcr: () => ipcRenderer.invoke('quest-shot:ocr'),
+  getHideoutLevels: () => ipcRenderer.invoke('hideout-levels:get'),
+  updateHideoutLevels: (mode, levels) => ipcRenderer.invoke('hideout-levels:update', { mode, levels }),
   // 日志识别任务：按钮点击时立刻重扫；自动监听结果走 state.questLogProgress
   questLogSync: () => ipcRenderer.invoke('quest:log-sync'),
+  getQuestLogDiagnostic: () => ipcRenderer.invoke('quest:log-diagnostic:get'),
+  onQuestLogDiagnostic: (cb) => {
+    const h = (_e, snapshot) => cb(snapshot);
+    ipcRenderer.on('quest:log-diagnostic', h);
+    return () => ipcRenderer.removeListener('quest:log-diagnostic', h);
+  },
+  // 沙盒 preload 只加载 electron。通道字面量与共享契约由无界面测试校对。
+  questInventoryQuest: ({ mode, questId }) => ipcRenderer.invoke('quest-inventory:quest', { mode, questId }),
+  ocrInventoryAdjust: ({ mode, itemId, action }) => ipcRenderer.invoke('ocr:inventory-adjust', { mode, itemId, action }),
+  questInventoryStashPreview: ({ mode, roiMode, screenshotIds }) => ipcRenderer.invoke('quest-inventory:stash-preview', { mode, roiMode, screenshotIds }),
+  stashShotStart: () => ipcRenderer.invoke('stash-shot:start'),
+  stashShotStop: () => ipcRenderer.invoke('stash-shot:stop'),
+  stashShotState: () => ipcRenderer.invoke('stash-shot:state'),
+  stashShotRemove: name => ipcRenderer.invoke('stash-shot:remove', name),
+  onStashShotFile: cb => {
+    const h = (_e, f) => cb(f);
+    ipcRenderer.on('stash-shot:file', h);
+    return () => ipcRenderer.removeListener('stash-shot:file', h);
+  },
+  questInventoryStashConfirm: ({ mode, rows }) => ipcRenderer.invoke('quest-inventory:stash-confirm', { mode, rows }),
+  questInventoryAdjust: ({ mode, itemId, delta }) => ipcRenderer.invoke('quest-inventory:adjust', { mode, itemId, delta }),
+  onQuestInventoryChanged: (cb) => {
+    const h = (_event, data) => cb(data);
+    ipcRenderer.on('quest-inventory:changed', h);
+    return () => ipcRenderer.removeListener('quest-inventory:changed', h);
+  },
   // 转生切点：{mode, at}（at=null 撤销）。只让软件不再读那段时间的通知，不动游戏日志文件。
   questLogCutoff: (msg) => ipcRenderer.invoke('quest:log-cutoff', msg),
   // 清空全部任务状态（勾选 + 完成 + 失败 + 日志事件源），用户 2026-11-28

@@ -117,17 +117,23 @@ test('preload 暴露了截图添加任务要用的接口', () => {
   }
 });
 
-test('界面：按钮在「清空」左边、文案对、弹窗有提示/空白区/取消确定', () => {
+test('界面：统一截图识别入口、三个一级 Tab、任务子模式与取消确定', () => {
   const html = read('renderer/map.html');
   const addAt = html.indexOf('id="quest-shot-add"');
   const resetAt = html.indexOf('id="quest-reset"');
-  assert.ok(addAt > 0, '任务栏没有「截图添任务」按钮');
+  assert.ok(addAt > 0, '任务栏没有「截图识别」按钮');
   assert.ok(resetAt > 0, '找不到「清空」按钮');
-  assert.ok(addAt < resetAt, '「截图添任务」必须在「清空」左边');
-  // 文案：用户要求去掉"加"字（不是去掉"添加"）—— 「截图添加任务」→「截图添任务」
-  assert.match(html, /id="quest-shot-add"[^>]*>截图添任务</, '按钮文案必须是「截图添任务」');
+  assert.ok(addAt < resetAt, '「截图识别」必须在「清空」左边');
+  // Phase 6：所有截图识别类型使用统一入口。
+  assert.match(html, /id="quest-shot-add"[^>]*>截图识别</, '按钮文案必须是「截图识别」');
 
   assert.match(html, /id="quest-shot-dialog"/, '缺少弹窗');
+  assert.match(html, /data-qs-tab="task">任务</);
+  assert.match(html, /data-qs-tab="hideout">藏身处等级</);
+  assert.match(html, /data-qs-tab="stash">仓库物品</);
+  assert.match(html, /id="stash-shot-panel"/);
+  assert.doesNotMatch(html, /id="stash-shot-dialog"|id="stash-shot-open"/);
+
   // 两种模式（用户 2026-11-13）：角色页状态恒为进行中，商人页按行底色判状态
   assert.match(html, /data-qs-mode="character"/, '缺少「角色 → 任务」模式按钮');
   assert.match(html, /data-qs-mode="trader"/, '缺少「商人 → 任务」模式按钮');

@@ -1,16 +1,6 @@
 'use strict';
 
-/**
- * 自动截图开关的全局快捷键（默认 F4，可在设置页改）。
- *
- * 用户要求："加一个自动截图开关的快捷键，默认是 f4，可以修改"。
- *
- * 这里锁死的是"接线"，不是某个字符串：
- *   1. 默认 F4，且 F4 归一化后就是 F4（不能变成 'F4' -> 'Control+F4' 之类）；
- *   2. 启动要按配置注册、改配置要重新注册（改错了得回滚到旧键）；
- *   3. 按下去真的翻转 autoShot.enabled 并启停 runner —— 只改配置不启停等于没反应；
- *   4. 设置页要有输入框 + 捕获按钮，且都进了 settings-live 的映射表（漏了就是"点了没反应"）。
- */
+/** 兼容旧配置及设置映射，系统的 F4 不再绑定自动截图。 */
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -28,7 +18,7 @@ test('默认键是 F4', () => {
   assert.strictEqual(acceleratorAdvice('F4'), '', 'F 键不该唠叨"没有修饰键"');
 });
 
-test('主进程：默认配置 + 启动注册 + 改配置重新注册', () => {
+test('启动和修改旧热键配置时都向设置页回报状态', () => {
   const main = read('main.js');
   assert.match(main, /AUTO_SHOT_HOTKEY_DEFAULT/, 'main.js 没引入默认键常量');
   assert.match(main, /autoShotHotkey:\s*AUTO_SHOT_HOTKEY_DEFAULT/, '默认配置里没有 autoShotHotkey');
@@ -39,25 +29,31 @@ test('主进程：默认配置 + 启动注册 + 改配置重新注册', () => {
   assert.match(main, /broadcast\(\{ autoShotHotkey: info \}\)/, '注册结果没广播给界面');
 });
 
-test('按下快捷键真的翻转开关并启停 runner', () => {
+test('即使旧配置指定其他快捷键，也只回报禁用状态', () => {
   const main = read('main.js');
-  const fn = main.slice(main.indexOf('function toggleAutoShot'), main.indexOf('function applyAutoShotHotkey'));
-  assert.ok(fn.length > 100, '找不到 toggleAutoShot');
-  assert.match(fn, /enabled: on/, '没有翻转 autoShot.enabled');
-  assert.match(fn, /saveSettings\(\)/, '没有落盘（重启就忘）');
-  assert.match(fn, /syncAutoShot\(\)/, '没有启停 runner（只改配置等于没反应）');
-  assert.match(fn, /broadcast\(\{\}\)/, '没广播（设置页的勾和状态栏不会跟着变）');
-  // 注册的 action 必须是它
-  assert.match(main, /applyHotkey\('autoShotHotkey',[^)]*\(\) => toggleAutoShot\(\)\)/s,
-    '快捷键没接到 toggleAutoShot');
+  const fn = /function applyAutoShotHotkey\(input\) \{[\s\S]*?\n\}/.exec(main)[0];
+  const messages = [];
+  const apply = require('node:vm').runInNewContext(`(${fn})`, {
+    AUTO_SHOT_HOTKEY_DEFAULT, broadcast: (msg) => messages.push(msg),
+  });
+  for (const input of [undefined, 'F8']) {
+    const state = apply(input);
+    assert.strictEqual(state.accel, input || 'F4');
+    assert.strictEqual(state.active, null);
+    assert.strictEqual(state.disabled, true);
+    assert.strictEqual(messages.at(-1).autoShotHotkey, state);
+  }
+  assert.ok(!main.includes('function toggleAutoShot('));
 });
 
-test('注册失败要回滚到旧键（两个快捷键共用一套逻辑）', () => {
+test('重新绑定先清旧槽位，禁用的自动截图不占用系统键', () => {
   const main = read('main.js');
   assert.match(main, /const HOTKEY_SLOTS = \{/, '没有统一的快捷键注册槽');
   assert.match(main, /HOTKEY_SLOTS[\s\S]{0,400}autoShotHotkey/, 'HOTKEY_SLOTS 里没有 autoShotHotkey');
   const fn = main.slice(main.indexOf('function applyHotkey'), main.indexOf('function applyOcrHotkey'));
-  assert.match(fn, /globalShortcut\.register\(prev, action\)/, '注册失败后没有把旧键接回去');
+  assert.match(fn, /clearGameHotkey\(name\)/);
+  assert.doesNotMatch(fn, /globalShortcut\.register/);
+  assert.match(main, /function applyAutoShotHotkey[\s\S]{0,300}disabled: true/);
   // OCR 那条老路径不能因为重构而丢
   assert.match(main, /function applyOcrHotkey/, 'applyOcrHotkey 被重构掉了');
 });
@@ -90,14 +86,11 @@ test('渲染层：回填 + 提示行 + 开关状态对齐', () => {
   assert.match(js, /s\.config\.autoShot[\s\S]{0,200}box\.checked = on/, '设置页的勾不会跟着快捷键变');
 });
 
-test('按下去有一声确认音（游戏在前台看不到界面）', () => {
+test('只有按键截图定位，不为进图安排补拍', () => {
   const main = read('main.js');
-  assert.match(main, /kind: on \? 'autoshot-on' : 'autoshot-off'/, '切换时没有确认音');
-  const js = read('renderer/map.js');
-  assert.match(js, /'autoshot-on':/, 'BEEP_TONES 里没有 autoshot-on');
-  assert.match(js, /'autoshot-off':/, 'BEEP_TONES 里没有 autoshot-off');
-  // 提示音是事件不是状态：广播完必须清掉，否则后面每条状态推送都会再响一遍
-  assert.match(main, /state\.raidAlert = null;/, '没清 raidAlert（会重复响）');
+  assert.ok(!/\.forceShoot\s*\(/.test(main));
+  assert.match(main, /new ScreenshotWatcher\(settings\.screenshotsPath, \(pos\) => applyPosition\(pos\)/);
+  assert.match(main, /shotWatcher\.start\(\)/);
 });
 
 test('老存档/手改坏的值都兜得住', () => {

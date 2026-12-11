@@ -70,8 +70,8 @@ function summary() {
  * 任务补录（data/quests-overlay.json，由 tools/fetch-quests-overlay.js 生成）。
  *
  * tarkov.dev 快照缺新版本任务（BTR 司机线/万圣节/逐光而行/破镜重圆…），eftarkov
- * 网站页面收录得快，补录层专门装这些。按 **任务名 + 任务 id** 去重：上游哪天自己也收录了
- * （每日重抓 quests-dump.json），同名/同 id 的任务以 dump 为准，补录条目自动让位。
+ * 网站页面收录得快，补录层专门装这些。按 **稳定任务 id** 去重（无合法 id 的旧记录回退名称比较）：上游哪天自己也收录了
+ * （每日重抓 quests-dump.json），同 id 的任务以 dump 为准，补录条目自动让位。
  *
  * **为什么还要按 id 去重**（2026-11-12 查出来的）：只按名字去重会漏。补录里有几条是
  * "同一个任务换了个写法"，名字对不上就进来了，于是同一个 id 在任务列表里出现两行：
@@ -110,7 +110,7 @@ function applyQuestsOverlay(dump, dataDir) {
     }
     for (const t of tasks) {
       if (!t || !t.name) { skipped++; continue; }
-      if ((t.id && ids.has(t.id)) || names.has(nameKey(t.name))) { skipped++; continue; }
+      if ((t.id && ids.has(t.id)) || (!/^[a-f0-9]{24}$/i.test(t.id || '') && names.has(nameKey(t.name)))) { skipped++; continue; }
       if (t.id) ids.add(t.id);
       names.add(nameKey(t.name));
       dump.tasks.push(t);

@@ -1,3 +1,4 @@
+import { isEditableKeyEvent } from './keyboard-input.js';
 'use strict';
 
 /**
@@ -96,6 +97,8 @@ export const MARKER_GROUPS = {
   hazard: { label: '危险', color: '#f472b6' },
   weapon: { label: '固定武器', color: '#94a3b8' },
   loose: { label: '散落物资', color: '#facc15' },
+  wikiDoll: { label: '玩偶刷点', color: '#f0abfc' },
+  wikiKey: { label: '钥匙刷点', color: '#67e8f9' },
   btrStop: { label: 'BTR站点', color: '#60a5fa' },
   label: { label: '地名', color: 'rgba(255,255,255,0.75)' },
   // 室内地名：立交桥商场里的店名（IDEA / Goshan / OLI …）、工厂·实验室楼上的办公室/红卡。
@@ -191,6 +194,8 @@ export function legendGroupIdOf(groupKey) {
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
   if (k.startsWith('season:')) return 'g-season';
   if (k.startsWith('loot:') || k === 'loose') return 'g-loot';
+  if (k === 'wikiDoll') return 'g-wiki-doll';
+  if (k === 'wikiKey') return 'g-wiki-key';
   if (isLabelGroup(k)) return 'g-label';
   return null;
 }
@@ -233,6 +238,7 @@ export const LEGEND_TEXT_GROUPS = new Set([
   'g-access',     // 钥匙锁 / 开关（放大到参考缩放的 0.6 倍后写名字）
   'g-hazard',     // 危险 / 固定武器（同上）
   'g-season',     // 赛季文件刷点（始终写名字：找东西靠它）
+  'g-wiki-doll', 'g-wiki-key',
   'g-loot',       // 物资箱（放大后写名字；散落物资不写）
   'g-quest',      // 任务标记：图标正下方的任务名（用户 2026-11-26，跟着这个 Aa 开关走）
 ]);
@@ -654,6 +660,23 @@ export function pickFloorLayer({ floor, baseLayer, layers, player }) {
   return baseLayer;
 }
 
+/** 自定义室内地名沿用既有 labelUpper 样式，且必须有明确的层与世界坐标。 */
+export function roomLabelMarkers(rooms) {
+  const result = [];
+  for (const room of Array.isArray(rooms) ? rooms : []) {
+    const pos = room?.position;
+    if (!pos || ![pos.x, pos.y, pos.z].every(Number.isFinite) ||
+        typeof room.name !== 'string' || !room.name.trim() ||
+        typeof room.wikiFloorLayer !== 'string' || !room.wikiFloorLayer) continue;
+    result.push({ x: pos.x, z: pos.z, y: pos.y, label: room.name, wikiFloorLayer: room.wikiFloorLayer });
+  }
+  return result;
+}
+
+export function roomLabelOnFloor(marker, currentFloor, baseLayer) {
+  return (marker.wikiFloorLayer === '__base__' ? baseLayer : marker.wikiFloorLayer) === currentFloor;
+}
+
 /** 平面范围判定：ext.bounds 是一串 [[x1,z1],[x2,z2]] 矩形对角点 */
 export function inFloorExtent(ext, x, z) {
   if (!ext) return false;
@@ -932,6 +955,7 @@ export class MapView {
       this.#zoomAt(e.clientX - rect.left, e.clientY - rect.top, factor);
     }, { passive: false });
     window.addEventListener('keydown', (e) => {
+      if (isEditableKeyEvent(e)) return;
       if (e.key === 'Escape') {
         this.measurePoints = [];
         this.measurePending = false;
@@ -2204,6 +2228,8 @@ export class MapView {
       if (has('spawn_bot_pmc')) return 'spawn_bot_pmc.png';
       return null;
     }
+    if (m.group === 'wikiKey') return has('wiki_key') ? 'wiki_key.png' : null;
+    if (m.group === 'wikiDoll') return has('wiki_doll') ? 'wiki_doll.webp' : null;
     if (m.group === 'loose') {
       if (m.highValue && has('loose_loot_high')) return 'loose_loot_high.png';
       return has('loose_loot_favorite') ? 'loose_loot_favorite.png' : null;
@@ -2244,6 +2270,8 @@ export class MapView {
       case 'hazard': return has('hazard') ? 'hazard.png' : null;
       case 'weapon': return has('stationarygun') ? 'stationarygun.png' : null;
       case 'btrStop': return has('btr_stop') ? 'btr_stop.png' : (has('switch') ? 'switch.png' : null);
+      case 'wikiKey': return has('wiki_key') ? 'wiki_key.png' : null;
+      case 'wikiDoll': return has('wiki_doll') ? 'wiki_doll.webp' : null;
       case 'loose': return has('loose_loot_favorite') ? 'loose_loot_favorite.png' : null;
       default:
         // 单个 BOSS 的分组没有静态表项，统一用通用 BOSS 图标兜底
@@ -3304,7 +3332,8 @@ export class MapView {
       ccx = this.view.cx; ccy = this.view.cy;
     }
     let picks = [];
-    const floorTarget = this.offFloorStyle === 'all' ? null : this.#resolveFloorLayer();
+    const currentFloor = this.#resolveFloorLayer();
+    const floorTarget = this.offFloorStyle === 'all' ? null : currentFloor;
     for (const m of this.markerCache) {
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
       if (this.#off(m.group)) continue;
@@ -3312,6 +3341,8 @@ export class MapView {
       // 只有撤离点/转移点/BTR 豁免（见 FLOOR_ALWAYS_GROUPS 的注释）；
       // **Boss 跟着楼层走**：不在当前层就淡显（offFloorStyle='ghost'）或隐藏（'hide'）。
       m.offFloor = false;
+      // 自定义房间名严格按楼层显示，即使普通标记设置为全楼层或淡显。
+      if (m.roomLabel && !roomLabelOnFloor(m, currentFloor, this.baseLayer)) continue;
       if (floorTarget && !FLOOR_ALWAYS_GROUPS.has(m.group) && this.#markerFloorLayer(m) !== floorTarget) {
         if (this.offFloorStyle !== 'ghost') continue;
         m.offFloor = true;
@@ -3363,6 +3394,7 @@ export class MapView {
    * 和 tooltip 里写的楼层是同一套判定，否则会出现"写着二层、却被当成不在本层"。
    */
   #markerFloorLayer(m) {
+    if (m.wikiFloorLayer) return m.wikiFloorLayer === '__base__' ? this.baseLayer : m.wikiFloorLayer;
     const hit = floorAtPoint(this.layers, m.x, m.z, m.y);
     return hit ? (hit.svgLayer || hit.name) : this.baseLayer;
   }
@@ -3517,7 +3549,8 @@ export class MapView {
     for (const lc of detail.lootLoose || []) {
       const q = p(lc.position);
       if (!q) continue;
-      push('loose', q.x, q.z, q.y, `散落物资${lc.highValue ? ' ★高价值' : ''}`, { color: lc.highValue ? '#fde047' : '#facc15', highValue: !!lc.highValue });
+      const group = lc.source === 'eftarkov.com' && String(lc.id).startsWith('wiki:') ? (lc.name === '玩偶刷新点' ? 'wikiDoll' : 'wikiKey') : 'loose';
+      push(group, q.x, q.z, q.y, lc.name || `散落物资${lc.highValue ? ' ★高价值' : ''}`, { color: group === 'loose' ? (lc.highValue ? '#fde047' : '#facc15') : MARKER_GROUPS[group].color, highValue: !!lc.highValue, wikiFloorLayer: lc.wikiFloorLayer, wikiDetails: lc.wikiDetails, shortLabel: lc.name });
     }
     for (const w of detail.stationaryWeapons || []) push('weapon', w.position.x, w.position.z, w.position.y, `固定武器: ${w.stationaryWeapon?.name}`, { shortLabel: w.stationaryWeapon?.name });
     // BTR 站点（1.1.5.0 灯塔/森林/街区新增；字段为扁平的 x/y/z）
@@ -3545,6 +3578,11 @@ export class MapView {
       // 高度用上游给的高度区间算（以前写死 0，整张图的地名全被当成地面层）
       // 室内/户外分成两组：顶栏"商场店名"开关只关室内那批（见 isUpperLabel）
       push(isUpperLabel(lb) ? 'labelUpper' : 'label', x, z, labelHeight(lb), lb.text, { color: 'rgba(255,255,255,0.75)', size: 'label' });
+    }
+    for (const room of roomLabelMarkers(detail.roomLabels)) {
+      push('labelUpper', room.x, room.z, room.y, room.label, {
+        size: 'label', roomLabel: true, wikiFloorLayer: room.wikiFloorLayer,
+      });
     }
     this.markerCounts = counts;
     // 每个组在地图上实际用到哪些图标（图例按这个显示，保证"地图上看到的图标图例里都有"：
@@ -3756,6 +3794,9 @@ export class MapView {
     const loose = entry('loose');
     if (loose) loot.push(loose);
     if (loot.length) groups.push({ id: 'g-loot', label: '物资箱 · 散落物资', items: loot });
+
+    groups.push({ id: 'g-wiki-doll', label: MARKER_GROUPS.wikiDoll.label, items: [entry('wikiDoll')].filter(Boolean) });
+    groups.push({ id: 'g-wiki-key', label: MARKER_GROUPS.wikiKey.label, items: [entry('wikiKey')].filter(Boolean) });
 
     // 7) 地名（户外 + 室内；室内那行只在真有室内地名时才出现 —— entry 计数为 0 会返回 null）
     groups.push({ id: 'g-label', label: '地名', items: ['label', 'labelUpper'].map(entry).filter(Boolean) });

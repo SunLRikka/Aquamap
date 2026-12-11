@@ -1,5 +1,5 @@
 {
- "fetchedAt": "2026-11-07T08:23:59.639Z",
+ "fetchedAt": "2026-12-10T19:52:45.174Z",
  "source": "https://www.eftarkov.com/task",
  "attribution": "任务说明与坐标来自「逃离塔科夫中文Wiki」（https://www.eftarkov.com），本软件为开源非商业项目，内容版权归原作者所有。",
  "tasks": [
@@ -4367,6 +4367,826 @@
      }
     ]
    }
+  },
+  {
+   "id": "67a0975992ad467b1906d468",
+   "name": "清空外围",
+   "nameEn": "Vacate the Premises",
+   "trader": "5ac3b934156ae10c4430e83c",
+   "level": null,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/67a0975992ad467b1906d468",
+   "requires": [
+    "67a0970744893b9f3f0d9b68"
+   ],
+   "maps": [
+    "6733700029c367a3d40b02af"
+   ],
+   "objectives": [
+    {
+     "id": "67a0975992ad467b1906d468-0",
+     "type": "shoot",
+     "text": "在迷宫中击杀 PMC 行动人员 24 名",
+     "count": 24,
+     "optional": false,
+     "maps": [
+      "6733700029c367a3d40b02af"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Ragman",
+    "mapText": "迷宫",
+    "items": []
+   }
+  },
+  {
+   "id": "68d3eabc22a258476b064851",
+   "name": "新起点",
+   "nameEn": "New Beginning",
+   "trader": "5ac3b934156ae10c4430e83c",
+   "level": null,
+   "prestigeStage": 5,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/68d3eabc22a258476b064851",
+   "requires": [],
+   "maps": [
+    "69af492a4819ea4ba10a69c5",
+    "5714dc692459777137212e12",
+    "56f40101d2720b2a4d8b45d6",
+    "5714dbc024597771384a510d",
+    "5704e4dad2720bb55b8b4567",
+    "5b0fc42d86f7744a585f9105"
+   ],
+   "objectives": [
+    {
+     "id": "68d3eabc22a258476b064851-0",
+     "type": "shoot",
+     "text": "任意地图击杀 PMC 45 名",
+     "count": 45,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-1",
+     "type": "shoot",
+     "text": "击杀游荡者 100 名",
+     "count": 100,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-2",
+     "type": "shoot",
+     "text": "消灭任意 Boss 1 名",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-3",
+     "type": "visit",
+     "text": "使用转移功能从实验室转移到塔科夫街区",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-4",
+     "type": "visit",
+     "text": "使用转移功能从塔科夫街区转移到立交桥",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12",
+      "5714dbc024597771384a510d"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-5",
+     "type": "visit",
+     "text": "使用转移功能从立交桥转移到海关",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-6",
+     "type": "extract",
+     "text": "以幸存状态撤离海关",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-7",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：BEAR 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c652d60d0ac437100fed7"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-8",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Mutkevich 政客玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c66e40b2de553b618d4b8"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-9",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Killa 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572c82ad599021091c6118"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-10",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Reshala 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572be36a723f7f005a066e"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-11",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Ryzhy 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c67782a1356436041c9c5"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-12",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Scav 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c673673a43e23e857aebd"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-13",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Tagilla 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572cbdad599021091c611a"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-14",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：USEC 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c663a6689c676ce57af85"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-15",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：邪教徒玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c669103999d3c810c025b"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eabc22a258476b064851-16",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Den 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572b8d80b1cd4b6a67847f"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Ragman",
+    "mapText": "海关、灯塔、立交桥、塔科夫街区、破冰船",
+    "items": [
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "BEAR 干员玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572be36a723f7f005a066e",
+      "name": "Reshala 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572cbdad599021091c611a",
+      "name": "Tagilla 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572b8d80b1cd4b6a67847f",
+      "name": "Den 玩偶",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "68d3eb2b2712147eab000f21",
+   "name": "新起点",
+   "nameEn": "New Beginning",
+   "trader": "5ac3b934156ae10c4430e83c",
+   "level": null,
+   "prestigeStage": 6,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/68d3eb2b2712147eab000f21",
+   "requires": [],
+   "maps": [
+    "69af492a4819ea4ba10a69c5",
+    "5714dc692459777137212e12",
+    "56f40101d2720b2a4d8b45d6",
+    "5714dbc024597771384a510d",
+    "5704e4dad2720bb55b8b4567",
+    "5704e5fad2720bc05b8b4567",
+    "5b0fc42d86f7744a585f9105"
+   ],
+   "objectives": [
+    {
+     "id": "68d3eb2b2712147eab000f21-0",
+     "type": "shoot",
+     "text": "任意地图击杀 PMC 50 名",
+     "count": 50,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5704e5fad2720bc05b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-1",
+     "type": "shoot",
+     "text": "击杀游荡者 100 名",
+     "count": 100,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5704e5fad2720bc05b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-2",
+     "type": "shoot",
+     "text": "爆头消灭任意 Boss 1 名",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5704e5fad2720bc05b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-3",
+     "type": "shoot",
+     "text": "消灭邪教徒 5 名",
+     "count": 5,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5704e5fad2720bc05b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-4",
+     "type": "extract",
+     "text": "以幸存状态撤离实验室",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-5",
+     "type": "visit",
+     "text": "使用转移功能从塔科夫街区转移到立交桥",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12",
+      "5714dbc024597771384a510d"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-6",
+     "type": "visit",
+     "text": "使用转移功能从立交桥转移到海关",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-7",
+     "type": "visit",
+     "text": "使用转移功能从海关转移到储备站",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6",
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-8",
+     "type": "extract",
+     "text": "以幸存状态撤离储备站",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-9",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：BEAR 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c652d60d0ac437100fed7"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-10",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Mutkevich 政客玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c66e40b2de553b618d4b8"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-11",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Killa 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572c82ad599021091c6118"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-12",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Reshala 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572be36a723f7f005a066e"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-13",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Ryzhy 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c67782a1356436041c9c5"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-14",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Scav 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c673673a43e23e857aebd"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-15",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Tagilla 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572cbdad599021091c611a"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-16",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：USEC 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c663a6689c676ce57af85"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-17",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：邪教徒玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c669103999d3c810c025b"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "68d3eb2b2712147eab000f21-18",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Den 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572b8d80b1cd4b6a67847f"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Ragman",
+    "mapText": "海关、灯塔、立交桥、储备站、塔科夫街区、破冰船",
+    "items": [
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "BEAR 干员玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572be36a723f7f005a066e",
+      "name": "Reshala 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572cbdad599021091c611a",
+      "name": "Tagilla 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572b8d80b1cd4b6a67847f",
+      "name": "Den 玩偶",
+      "count": 1
+     }
+    ]
+   }
   }
  ],
  "patches": {
@@ -4397,6 +5217,18 @@
      "itemTotal": 3
     }
    }
+  },
+  "6761f28a022f60bb320f3e95": {
+   "prestigeStage": 1
+  },
+  "6761ff17cdc36bd66102e9d0": {
+   "prestigeStage": 2
+  },
+  "6848100b00afffa81f09e365": {
+   "prestigeStage": 3
+  },
+  "68481881f43abfdda2058369": {
+   "prestigeStage": 4
   }
  }
 }

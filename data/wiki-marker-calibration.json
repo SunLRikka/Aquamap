@@ -1,0 +1,516 @@
+{
+  "date": "2026-12-11",
+  "evidence": "Manually paired visible wall corners and junctions in source and Aqua Map floor-1 SVG renderings, guided by the user-provided local comparison crops. Pixel readings are approximate, and geometric residuals do not validate in-game spawn coordinates.",
+  "regions": [
+    {
+      "id": "car-showroom",
+      "mapId": "653e6760052c01c1c805532f",
+      "floor": "1",
+      "sourceSize": [
+        800,
+        1100
+      ],
+      "sourceAsset": "https://www.eftarkov.com/assets/maps/653e6760052c01c1c805532f/1.svg",
+      "sourceSha256": "6736a54c8e982879cf5766bc6c11b1057e0c2445b22049177e12effe4a4b53c6",
+      "baseSvg": "GroundZero.svg",
+      "baseSha256": "ab04c896ddb798b54c2dda5409fcc40707484f55ca4e8aacd16dfd46c1a9d6eb",
+      "viewBox": [
+        348.92543,
+        488.44792
+      ],
+      "bounds": [
+        386,
+        730,
+        420,
+        760
+      ],
+      "controls": [
+        {
+          "source": [
+            386.5,
+            731.1
+          ],
+          "base": [
+            145.8,
+            340.6
+          ]
+        },
+        {
+          "source": [
+            419.8,
+            731.1
+          ],
+          "base": [
+            158,
+            340.6
+          ]
+        },
+        {
+          "source": [
+            419.8,
+            758.9
+          ],
+          "base": [
+            158,
+            352.9
+          ]
+        },
+        {
+          "source": [
+            386.5,
+            758.9
+          ],
+          "base": [
+            145.8,
+            352.9
+          ]
+        }
+      ]
+    },
+    {
+      "id": "old-interior",
+      "mapId": "653e6760052c01c1c805532f",
+      "floor": "1",
+      "sourceSize": [
+        800,
+        1100
+      ],
+      "sourceAsset": "https://www.eftarkov.com/assets/maps/653e6760052c01c1c805532f/1.svg",
+      "sourceSha256": "6736a54c8e982879cf5766bc6c11b1057e0c2445b22049177e12effe4a4b53c6",
+      "baseSvg": "GroundZero.svg",
+      "baseSha256": "ab04c896ddb798b54c2dda5409fcc40707484f55ca4e8aacd16dfd46c1a9d6eb",
+      "viewBox": [
+        348.92543,
+        488.44792
+      ],
+      "bounds": [
+        338,
+        653,
+        386,
+        701
+      ],
+      "controls": [
+        {
+          "source": [
+            339.3,
+            661.7
+          ],
+          "base": [
+            117.2,
+            306.5
+          ]
+        },
+        {
+          "source": [
+            351.2,
+            661.7
+          ],
+          "base": [
+            123.3,
+            306.5
+          ]
+        },
+        {
+          "source": [
+            351.2,
+            654.9
+          ],
+          "base": [
+            123.3,
+            303.5
+          ]
+        },
+        {
+          "source": [
+            385.7,
+            654.9
+          ],
+          "base": [
+            140.6,
+            303.5
+          ]
+        },
+        {
+          "source": [
+            339.3,
+            700.1
+          ],
+          "base": [
+            117.2,
+            326
+          ]
+        },
+        {
+          "source": [
+            339.3,
+            677.4
+          ],
+          "base": [
+            117.2,
+            314.5
+          ]
+        },
+        {
+          "source": [
+            357.1,
+            660.7
+          ],
+          "base": [
+            126.1,
+            306
+          ]
+        },
+        {
+          "source": [
+            369.1,
+            660.7
+          ],
+          "base": [
+            132.1,
+            306
+          ]
+        },
+        {
+          "source": [
+            369.1,
+            693.3
+          ],
+          "base": [
+            132.1,
+            322.5
+          ]
+        },
+        {
+          "source": [
+            357.1,
+            693.3
+          ],
+          "base": [
+            126.1,
+            322.5
+          ]
+        },
+        {
+          "source": [
+            374.6,
+            665.9
+          ],
+          "base": [
+            135,
+            308.9
+          ]
+        }
+      ]
+    },
+    {
+      "id": "insight-capital",
+      "mapId": "653e6760052c01c1c805532f",
+      "floor": "1",
+      "sourceSize": [
+        800,
+        1100
+      ],
+      "sourceAsset": "https://www.eftarkov.com/assets/maps/653e6760052c01c1c805532f/1.svg",
+      "sourceSha256": "6736a54c8e982879cf5766bc6c11b1057e0c2445b22049177e12effe4a4b53c6",
+      "baseSvg": "GroundZero.svg",
+      "baseSha256": "ab04c896ddb798b54c2dda5409fcc40707484f55ca4e8aacd16dfd46c1a9d6eb",
+      "viewBox": [
+        348.92543,
+        488.44792
+      ],
+      "bounds": [
+        318,
+        840,
+        375,
+        917
+      ],
+      "controls": [
+        {
+          "source": [
+            338.375,
+            866.75
+          ],
+          "base": [
+            118,
+            409.1
+          ]
+        },
+        {
+          "source": [
+            346.25,
+            861.875
+          ],
+          "base": [
+            121.9,
+            406.7
+          ]
+        },
+        {
+          "source": [
+            348.375,
+            865.25
+          ],
+          "base": [
+            123,
+            407.6
+          ]
+        },
+        {
+          "source": [
+            341.25,
+            872.125
+          ],
+          "base": [
+            119.4,
+            411.4
+          ]
+        },
+        {
+          "source": [
+            342.625,
+            874.25
+          ],
+          "base": [
+            120.1,
+            412.4
+          ]
+        },
+        {
+          "source": [
+            345.375,
+            878.375
+          ],
+          "base": [
+            121.6,
+            414.8
+          ]
+        },
+        {
+          "source": [
+            350,
+            875.625
+          ],
+          "base": [
+            124.1,
+            413.3
+          ]
+        },
+        {
+          "source": [
+            353.5,
+            873.25
+          ],
+          "base": [
+            125.5,
+            412.1
+          ]
+        },
+        {
+          "source": [
+            354.875,
+            892.75
+          ],
+          "base": [
+            126.2,
+            422
+          ]
+        },
+        {
+          "source": [
+            361,
+            884.625
+          ],
+          "base": [
+            129.1,
+            417.8
+          ]
+        },
+        {
+          "source": [
+            318.125,
+            849.75
+          ],
+          "base": [
+            107.8,
+            400.3
+          ]
+        },
+        {
+          "source": [
+            327.625,
+            849.75
+          ],
+          "base": [
+            112.6,
+            400.7
+          ]
+        },
+        {
+          "source": [
+            352.75,
+            842.875
+          ],
+          "base": [
+            125.3,
+            397
+          ]
+        },
+        {
+          "source": [
+            356.5,
+            848.25
+          ],
+          "base": [
+            127.1,
+            399.9
+          ]
+        },
+        {
+          "source": [
+            365.875,
+            910.375
+          ],
+          "base": [
+            131.6,
+            430.9
+          ]
+        },
+        {
+          "source": [
+            371.25,
+            914
+          ],
+          "base": [
+            135.2,
+            432.4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "customs-dorms",
+      "mapId": "56f40101d2720b2a4d8b45d6",
+      "floor": "1",
+      "sourceSize": [
+        2400,
+        1200
+      ],
+      "sourceAsset": "https://www.eftarkov.com/assets/maps/56f40101d2720b2a4d8b45d6/1.svg",
+      "sourceSha256": "2fb5145ead634208460dacd0723e05184e6357da96fbbd728fc101fff0ce6318",
+      "baseSvg": "Customs.svg",
+      "baseSha256": "74a19d0defc43697772714ac326cd4d447286f55d4e8ea2465ecfc9720b6b4a8",
+      "viewBox": [
+        1062.4827,
+        535.17401
+      ],
+      "bounds": [
+        1115,
+        850,
+        1270,
+        976
+      ],
+      "controls": [
+        {
+          "source": [
+            1128,
+            852.5
+          ],
+          "base": [
+            458.6,
+            428.2
+          ]
+        },
+        {
+          "source": [
+            1159.25,
+            856.5
+          ],
+          "base": [
+            474.3,
+            430.3
+          ]
+        },
+        {
+          "source": [
+            1117.25,
+            935
+          ],
+          "base": [
+            453.2,
+            468.7
+          ]
+        },
+        {
+          "source": [
+            1148.75,
+            938.75
+          ],
+          "base": [
+            468.9,
+            470.8
+          ]
+        },
+        {
+          "source": [
+            1237.5,
+            888
+          ],
+          "base": [
+            512.4,
+            445.7
+          ]
+        },
+        {
+          "source": [
+            1268.25,
+            892.5
+          ],
+          "base": [
+            528.2,
+            447.9
+          ]
+        },
+        {
+          "source": [
+            1256,
+            974
+          ],
+          "base": [
+            522.7,
+            488.2
+          ]
+        },
+        {
+          "source": [
+            1200,
+            966
+          ],
+          "base": [
+            494.5,
+            484.3
+          ]
+        },
+        {
+          "source": [
+            1204.75,
+            934.25
+          ],
+          "base": [
+            496.5,
+            468.6
+          ]
+        },
+        {
+          "source": [
+            1229.75,
+            938.25
+          ],
+          "base": [
+            509.1,
+            470.3
+          ]
+        }
+      ]
+    }
+  ]
+}

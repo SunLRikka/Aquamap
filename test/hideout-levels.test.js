@@ -149,13 +149,13 @@ test('主进程接线：设置字段有默认值、会被校验、IPC 提供设�
   assert.match(main, /hideoutLevelsByMode:\s*\{ regular: \{\}, pve: \{\}, pvps: \{\} \}/,
     '默认配置里没有 hideoutLevelsByMode（三个模式各一份）');
   assert.match(main, /merged\.hideoutLevelsByMode = out/, 'loadSettings 没有校验 hideoutLevelsByMode');
-  assert.match(main, /filterHideoutNeeds\(hideoutRaw, hideoutSlice\(settings, currentGameMode\(\)\)\)/,
+  assert.match(main, /filterHideoutNeeds\(hideoutRaw, effectiveHideoutLevels\(mode\)\)/,
     'needsOfItem 没有按当前模式的设施等级过滤（注意必须先过滤再翻中文名）');
-  assert.match(main, /filterTaskNeeds\(taskNeedsFor\(reqDump, mode, itemId\), doneTaskNames\(\)\)/,
+  assert.match(main, /filterTaskNeeds\(taskNeedsFor\(reqDump, mode, itemId\), doneTaskNames\(mode\)\)/,
     'needsOfItem 没有按已完成任务过滤');
   assert.match(main, /function doneTaskNames\(/, '缺 doneTaskNames');
   // 已完成任务也按模式取（PVP 做完的在 PVE 里可能还没做）
-  assert.match(main, /const ids = questSlice\(settings, currentGameMode\(\)\)\.done;/,
+  assert.match(main, /const ids = questSlice\(settings, mode\)\.done;/,
     'doneTaskNames 没按当前模式取已完成任务');
   assert.match(main, /ipcMain\.handle\('hideout:facilities'/, '没有给渲染层提供设施清单');
   // 清单要带中文名与最高等级（下拉框按它生成）
@@ -172,7 +172,7 @@ test('资料库的钥匙详情也按同一套规则过滤（不能只有浮窗�
   assert.match(body, /tasks:\s*reqDump \? filterTaskNeeds\(taskNeedsFor\(reqDump, recipeMode\(mode\), id\), doneTaskNames\(\)\)/,
     'keyInfo 的任务需求没按已完成过滤');
   // 藏身处需求：建到的不再提示，且必须是「先过滤（normalizedName）再翻中文名」
-  assert.match(body, /filterHideoutNeeds\(hideoutNeedsFor\(hideoutNeedIndex, id\), hideoutSlice\(settings, currentGameMode\(\)\)\)/,
+  assert.match(body, /filterHideoutNeeds\(hideoutNeedsFor\(hideoutNeedIndex, id\), effectiveHideoutLevels\(currentGameMode\(\)\)\)/,
     'keyInfo 的藏身处需求没按当前模式的设施等级过滤');
   assert.match(body, /\.map\(\(h\) => \(\{ \.\.\.h, module: hideoutName\(h\.module\) \}\)\)/,
     'keyInfo 必须在过滤之后再翻中文名（反了就永远匹配不上）');
@@ -183,11 +183,8 @@ test('渲染层接线：设置页有等级下拉框，改了立刻写进配置�
   assert.match(html, /id="set-hideout-levels"/, '设置页没有藏身处设施等级的容器');
   const js = read('renderer/map.js');
   assert.match(js, /async function renderHideoutLevels\(/, '缺 renderHideoutLevels');
-  assert.match(js, /api\.setConfig\(\{ hideoutLevelsByMode: all \}\)/, '改等级没有写进配置');
-  // 不能走 mergeSettings：它对子对象是合并，删掉的键会留下来，"改成未建"永远生效不了
-  assert.match(js, /state\.cfg = \{ \.\.\.\(state\.cfg \|\| \{\}\), hideoutLevelsByMode: all \}/,
-    '写 hideoutLevelsByMode 用了合并语义（删掉的设施会残留）');
-  // 只改当前模式那一份，另外两个模式必须原样带回去（主进程对它是整体替换）
+  assert.match(js, /api\.updateHideoutLevels\(mode, \{ \[key\]: level \}\)/, '等级没有写入独立存储');
+  assert.match(js, /api\.getHideoutLevels\(\)/, '设置页没有读取独立存储');
   assert.match(js, /const mode = hideoutMode\(\);/,
     'saveHideoutLevel 没按模式分片（会把三个模式写成同一份）');
   assert.match(js, /renderHideoutLevels\(\);/, 'openSettings 没有渲染等级下拉框');

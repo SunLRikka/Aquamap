@@ -39,9 +39,22 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
+const { PROTECTED } = require('../src/update-apply');
 
 const ROOT = path.join(__dirname, '..');
 const UNPACKED = path.join(ROOT, 'dist', 'win-unpacked');
+// 跟更新器共用便携数据目录名单，并覆盖旧 Roaming 名称和曾经的同级库存备份。
+const PRIVATE_ROOTS = new Set([...PROTECTED, 'tarkov-offline-map'].map(name => name.toLowerCase()));
+function isPrivateReleasePath(rel) {
+  const parts = rel.toLowerCase().replace(/\\/g, '/').split('/');
+  const privateDirs = new Set(['output', 'test-artifacts', 'logs', 'backups', 'diagnostics', 'tmp', 'temp', 'trashbin']);
+  return parts.some(part => PRIVATE_ROOTS.has(part) || privateDirs.has(part)
+    || /\.quest-inventory-backup-v1(?:\.tmp-.+)?$/.test(part)
+    || /^_update-backup-/.test(part)
+    || /(?:^|[.-])pre-migration(?:[.-]|$)/.test(part)
+    || /(?:\.log(?:\.\d+)?|\.tmp(?:-.+)?|\.bak|\.aquamap-local-original)$/.test(part)
+    || /^(?:settings|annotations|state|quest-inventory|item-holdings|hideout-levels|custom-quest-progress)\.json$/.test(part));
+}
 
 /** 解析 `--key value` 形式的最小参数解析（项目里其它工具也这么写） */
 function parseArgs(argv) {
@@ -74,9 +87,11 @@ function walk(dir, base = dir, acc = []) {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   for (const ent of entries) {
     const abs = path.join(dir, ent.name);
-    if (ent.isSymbolicLink()) continue;
+    const rel = toZipPath(path.relative(base, abs));
+    // 在递归前排除：目录版可能已运行过，个人目录甚至不应被遍历。
+    if (ent.isSymbolicLink() || isPrivateReleasePath(rel)) continue;
     if (ent.isDirectory()) walk(abs, base, acc);
-    else if (ent.isFile()) acc.push({ abs, rel: toZipPath(path.relative(base, abs)) });
+    else if (ent.isFile()) acc.push({ abs, rel });
   }
   return acc;
 }
@@ -259,6 +274,12 @@ async function main() {
     process.exit(1);
   }
 
+  const windowState = path.join(UNPACKED, 'resources', 'AquamapWindowState.exe');
+  if (!fs.existsSync(windowState)) {
+    console.error('产物里缺少 AquamapWindowState.exe');
+    process.exit(1);
+  }
+
   const zipName = `AquaMap-${version}-win-x64.zip`;
   const zipPath = path.join(ROOT, 'dist', zipName);
   try { fs.rmSync(zipPath, { force: true }); } catch {}
@@ -312,4 +333,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { writeZip, walk, sha256File, toZipPath };
+module.exports = { writeZip, walk, sha256File, toZipPath, isPrivateReleasePath };

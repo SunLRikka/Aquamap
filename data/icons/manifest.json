@@ -153,6 +153,12 @@
     },
     "boss_zryachiy": {
       "from": "assets"
+    },
+    "wiki_doll": {
+      "from": "https://www.eftarkov.com/uploads/mapIcon/655c673673a43e23e857aebd.webp"
+    },
+    "wiki_key": {
+      "from": "https://www.eftarkov.com/uploads/mapIcon/lock.png"
     }
   }
 }

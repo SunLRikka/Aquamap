@@ -428,6 +428,10 @@ export function matchesQuery(task, query, trader) {
   const q = norm(query).trim();
   if (!q) return true;
   const hay = [task.name, task.id];
+  if (task.prestigeStage) {
+    const stage = ["", "一", "二", "三", "四", "五", "六"][task.prestigeStage] || task.prestigeStage;
+    hay.push(`${stage}转`, `${task.prestigeStage}转`, `转生${task.prestigeStage}`, `新起点${task.prestigeStage}转`, `${stage}转新起点`, `新起点（${stage}转）`);
+  }
   if (trader) hay.push(trader.name, trader.nickname, trader.slug);
   for (const o of task.objectives || []) hay.push(o.text, typeLabel(o.type));
   const text = norm(hay.join('\n'));
@@ -499,10 +503,12 @@ export function filterTasks(tasks, tradersById, opts = {}) {
     }
     if (checkedOnly && !(checked && checked.has(task.id))) continue;
     if (peerCheckedOnly && !(peerChecked && peerChecked.has(task.id))) continue;
-    if (mapOnly && mapId && !(task.maps || []).includes(mapId)) continue;
     const trader = tradersById.get(task.trader);
     if (!matchesQuery(task, query, trader)) continue;
-    if (locationOnly && !taskHasLocation(task, mapOnly ? mapId : null, { showKill })) continue;
+    // 转生任务有目标但未必有地图坐标，主动搜索时允许找到它。
+    const prestigeSearch = Boolean(task.prestigeStage && String(query).trim());
+    if (!prestigeSearch && mapOnly && mapId && !(task.maps || []).includes(mapId)) continue;
+    if (!prestigeSearch && locationOnly && !taskHasLocation(task, mapOnly ? mapId : null, { showKill })) continue;
     out.push(task);
   }
   // 用户 2026-11-15："任务栏里面的不想做/失败，放进去的任务应该由添加到不想做/失败的时间排序"。

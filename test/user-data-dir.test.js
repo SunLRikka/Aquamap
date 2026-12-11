@@ -39,11 +39,39 @@ test('目录不可写时退回 APPDATA（exe 放在 Program Files 或只读盘�
     '兜底目录没了，只读盘上会直接起不来');
 });
 
-test('迁目录只搬不可再生的三份，且绝不覆盖已有数据', () => {
-  assert.match(main, /USER_DATA_KEEP = \['settings\.json', 'annotations\.json', 'state\.json'\]/,
-    '迁移白名单变了：Cache/GPUCache 这类缓存不该搬');
-  assert.match(main, /if \(fs\.existsSync\(path\.join\(to, 'settings\.json'\)\)\) return;/,
-    '目标目录已有配置时必须直接返回，否则会把用户现有设置覆盖掉');
+test('迁目录精确保留配置、标注、状态和库存，已有数据绝不覆盖', (t) => {
+  const vm = require('node:vm');
+  const { QUEST_INVENTORY_FILENAME } = require('../src/quest-inventory-contract');
+  const expected = ['settings.json', 'annotations.json', 'state.json', 'quest-inventory.json', 'hideout-levels.json', 'hideout-levels-pre-migration.settings.json'];
+  const declaration = main.match(/^const USER_DATA_KEEP = .*;$/m);
+  assert.ok(declaration, '迁移白名单必须明确');
+  const context = vm.createContext({ fs, path, QUEST_INVENTORY_FILENAME, appLog() {} });
+  vm.runInContext(declaration[0], context);
+  assert.deepStrictEqual(Array.from(vm.runInContext('USER_DATA_KEEP', context)), expected);
+  const start = main.indexOf('function migrateUserData(');
+  const end = main.indexOf('\n}', start) + 2;
+  vm.runInContext(main.slice(start, end), context);
+  const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aquamap-migration-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const old = path.join(temp, 'old'), fresh = path.join(temp, 'fresh'), partial = path.join(temp, 'partial'), existing = path.join(temp, 'existing');
+  for (const dir of [old, fresh, partial, existing]) fs.mkdirSync(dir);
+  for (const name of [...expected, 'Cache', 'GPUCache', 'unrelated.json']) fs.writeFileSync(path.join(old, name), `original:${name}`);
+  context.migrateUserData(old, fresh);
+  assert.deepStrictEqual(fs.readdirSync(fresh).sort(), [...expected].sort());
+  for (const name of expected) assert.strictEqual(fs.readFileSync(path.join(fresh, name), 'utf8'), `original:${name}`);
+  fs.writeFileSync(path.join(partial, 'annotations.json'), 'target annotations');
+  fs.writeFileSync(path.join(partial, 'quest-inventory.json'), 'target inventory');
+  fs.writeFileSync(path.join(partial, 'hideout-levels.json'), 'target hideout');
+  context.migrateUserData(old, partial);
+  assert.strictEqual(fs.readFileSync(path.join(partial, 'hideout-levels.json'), 'utf8'), 'target hideout');
+  assert.strictEqual(fs.readFileSync(path.join(partial, 'annotations.json'), 'utf8'), 'target annotations');
+  assert.strictEqual(fs.readFileSync(path.join(partial, 'quest-inventory.json'), 'utf8'), 'target inventory');
+  assert.strictEqual(fs.readFileSync(path.join(partial, 'state.json'), 'utf8'), 'original:state.json');
+  fs.writeFileSync(path.join(existing, 'settings.json'), 'target settings');
+  context.migrateUserData(old, existing);
+  assert.deepStrictEqual(fs.readdirSync(existing), ['settings.json']);
+  assert.strictEqual(fs.readFileSync(path.join(existing, 'settings.json'), 'utf8'), 'target settings');
+  for (const name of expected) assert.strictEqual(fs.readFileSync(path.join(old, name), 'utf8'), `original:${name}`);
 });
 
 test('TAKOV_USER_DATA 仍然优先级最高（联机双开测试靠它）', () => {

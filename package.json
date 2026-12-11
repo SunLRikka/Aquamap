@@ -99,6 +99,10 @@
     ],
     "extraResources": [
       {
+        "from": "resources/AquamapWindowState.exe",
+        "to": "AquamapWindowState.exe"
+      },
+      {
         "from": "ocr-helper/dist/paddle_ocr",
         "to": "paddle_ocr"
       },

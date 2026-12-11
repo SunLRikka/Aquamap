@@ -1,0 +1,373 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const vm = require('node:vm');
+const { buildEconIndex } = require('../src/econ-index');
+const { recognizeStashText, recognizeStashImage, mergeStashResults } = require('../src/stash-shot');
+const { detectStashRegions, detectStashSlots } = require('../src/stash-shot-roi');
+const { createQuestInventoryStore } = require('../src/quest-inventory');
+const { recipeMode } = require('../src/game-mode');
+const repo = path.join(__dirname, '..');
+const main = fs.readFileSync(path.join(repo, 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+const table = { a: [], b: [], c: [] };
+const a = { id: 'a', name: '气体分析仪', w: 1, h: 1 }, b = { id: 'b', name: '电源线', w: 2, h: 1 }, c = { id: 'c', name: '其他分析仪', w: 1, h: 2 };
+const byText = new Map([['气体分析仪', [a, a]], ['分析仪', [a, c]], ['电源线', [b]], ['卢布', [{ id: 'money', name: '卢布' }]]]);
+
+test('OCR 行匹配：重复格累加、堆叠明示数量、拒绝模糊/重名和非任务物品', () => {
+  const result = recognizeStashText('气体分析仪\n气体分析仪\n电源线 × 3\n分析仪\n气体\n卢布\n50/60\n电源线 × 0', byText, table);
+  assert.deepEqual(result.matched.map(({ itemId, count }) => [itemId, count]), [['a', 2], ['b', 3]]);
+  assert.deepEqual(result.unresolved.map(row => row.reason), ['重名', '未识别', '未识别', '未识别']);
+});
+
+test('本地实际 PaddleOCR 合成截图输出回归：仓库物品中文名、重复格、乘号、字母数字混排', () => {
+  const { byText } = buildEconIndex(require('../data/economy-dump.json'));
+  const requirements = require('../data/requirements-dump.json').modes.regular;
+  // 2026-12-11：仓库网格合成截图由内置 PaddleOCR 实测输出如下。
+  const sample = '气体分析仪\n气体分析仪\n盐水溶液\n电源线×3\nZB-014钥匙\n仓库\n';
+  const result = recognizeStashText(sample, byText, requirements);
+  assert.deepEqual(result.matched.map(({ name, count }) => [name, count]), [
+    ['气体分析仪', 2], ['盐水溶液', 1], ['电源线', 3], ['ZB-014钥匙', 1],
+  ]);
+});
+
+// Build a small synthetic inventory inside a full-size game image. Actual
+// geometry detection is exercised, including a rotated multi-cell item.
+function gridImage() {
+  const width = 2560, height = 1440, pixels = Buffer.alloc(width * height * 4);
+  const x = 691, y = 145, cell = 84, cols = 4, rows = 2;
+  const set = (xx, yy, [r, g, b]) => {
+    const at = (yy * width + xx) * 4;
+    pixels[at] = b; pixels[at + 1] = g; pixels[at + 2] = r; pixels[at + 3] = 255;
+  };
+  const horizontal = (from, to, yy, color) => { for (let xx = from; xx <= to; xx++) set(xx, yy, color); };
+  const vertical = (from, to, xx, color) => { for (let yy = from; yy <= to; yy++) set(xx, yy, color); };
+  const gold = [231, 201, 97], blue = [73, 81, 84];
+  const left = x - 6, right = x + cols * cell + 5, top = y - 35, bottom = y + rows * cell + 6;
+  for (const yy of [top, bottom]) horizontal(left, right, yy, gold);
+  for (const xx of [left, right]) vertical(top, bottom, xx, gold);
+  for (let r = 0; r <= rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (r === 1 && c === 2) continue; // the rotated 1×2 power cord
+      horizontal(x + c * cell, x + (c + 1) * cell - 1, y + r * cell, blue);
+    }
+  }
+  for (let c = 0; c <= cols; c++) vertical(y, y + rows * cell, x + c * cell, blue);
+  return { width, height, pixels, x, y, cell, cols, rows };
+}
+
+function mockOCR(image, box, labels) {
+  const c = Math.floor((box.x - image.x + 2) / image.cell);
+  const r = Math.round((box.y - image.y) / image.cell);
+  assert.ok(c >= 0 && c < image.cols && r >= 0 && r < image.rows);
+  assert.ok(box.x + box.w <= image.x + image.cols * image.cell + 2);
+  assert.ok(box.y + box.h <= image.y + image.rows * image.cell);
+  return labels[`${c},${r}`] || '';
+}
+const sampleLabels = { '0,0': '气体分析仪', '1,0': '气体分析仪', '2,0': '电源线×3' };
+
+test('纯 ROI / 占格：只读容器标签，识别重复格与旋转物品，拒绝尺寸冲突和非仓库截图', async () => {
+  const image = gridImage();
+  const regions = detectStashRegions(image);
+  assert.equal(regions.length, 1);
+  assert.equal(regions[0].kind, 'container');
+  assert.deepEqual([regions[0].x, regions[0].y, regions[0].cols, regions[0].rows], [image.x, image.y, 4, 2]);
+  const slots = detectStashSlots(image, regions[0]);
+  assert.ok(slots.some(slot => slot.cols === 1 && slot.rows === 2));
+  const result = await recognizeStashImage({ ...image, byText, taskItems: table,
+    ocrBox: async box => mockOCR(image, box, { ...sampleLabels, '3,0': '电源线' }) });
+  assert.deepEqual(result.matched.map(({ itemId, count }) => [itemId, count]), [['a', 2], ['b', 3]]);
+  assert.ok(result.unresolved.some(item => item.reason === '占格不符'));
+  for (const input of [{ ...image, roiMode: 'stash' }, { ...image, pixels: Buffer.alloc(image.pixels.length) }]) {
+    const skipped = await recognizeStashImage({ ...input, byText, taskItems: table, ocrBox: () => assert.fail('no OCR outside ROI') });
+    assert.equal(skipped.matched.length, 0);
+    assert.equal(skipped.regions.length, 0);
+    assert.match(skipped.unresolved[0].reason, /未检测到/);
+  }
+});
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aquamap-stash-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = createQuestInventoryStore(dir), changed = [], calls = [];
+  const frame = { url: 'app://renderer/map.html' }, sender = { mainFrame: frame };
+  const event = { sender, senderFrame: frame }, image = gridImage();
+  store.applyDelta({ mode: 'pve', itemId: 'a', delta: 1 });
+  store.applyDelta({ mode: 'regular', itemId: 'b', delta: 10 });
+  const context = vm.createContext({ URL, mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null, INVENTORY_MODES: ['pve', 'pvps', 'regular'], currentGameMode: () => context.mode,
+    mode: 'pve', questShotBusy: false, questShot: null, dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['fixture.png'] }) }, ensureNeedsIndex() {}, ensureEconIndex: () => true, recipeMode,
+    reqDump: { modes: { pve: table, regular: table } }, econByText: byText, econById: new Map([[a.id, a], [b.id, b], [c.id, c]]), hideoutNeedIndex: new Map(),
+    fs: { ...fs, statSync: file => ['fixture.png', 'other.png'].includes(file) ? { mtimeMs: file === 'fixture.png' ? 1 : 2 } : fs.statSync(file) }, path, DATA_DIR: path.join(repo, 'data'), nativeImage: { createFromPath: () => ({ isEmpty: () => false, getSize: () => ({ width: image.width, height: image.height }), toBitmap: () => image.pixels }) },
+    runOcrFile: async (file, box) => { calls.push({ file, box }); return mockOCR(image, box, file === 'other.png' ? { '0,0': '气体分析仪', '2,0': '电源线×4' } : sampleLabels); }, recognizeStashImage, mergeStashResults,
+    questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
+  });
+  vm.runInContext(main.slice(main.indexOf('function inventoryRequest('), main.indexOf('function readQuestInventory(')), context);
+  vm.runInContext(main.slice(main.indexOf('let stashPreview = null;'), main.indexOf('function reconcileQuestInventoryProgress(')), context);
+  const preview = (request = {}) => context.previewStashShot(event, { mode: 'pve', ...request });
+  const confirm = rows => context.confirmStashShot(event, { mode: 'pve', rows });
+  const startSession = () => {
+    context.questShot = { mode: 'stash', files: [{name: 'first.png', path: 'fixture.png'}, {name: 'second.png', path: 'other.png'}] };
+    context.owner = sender;
+    vm.runInContext('stashShotOwner = owner', context);
+  };
+  return { context, store, changed, calls, preview, confirm, startSession, event };
+}
+
+const compact = rows => JSON.parse(JSON.stringify(rows.map(({ itemId, count, expected, previousHeld }) => [itemId, count, expected, previousHeld])));
+
+test('实际 IPC 处理函数和临时库存：预览只读、核对绝对持有量、通知、不会重复提交或跨模式写入', async t => {
+  const f = fixture(t);
+  const preview = await f.preview();
+  assert.deepEqual(compact(preview.rows), [['a', 2, 1, 1], ['b', 3, 0, 0]]);
+  assert.deepEqual(f.store.read().byMode.pve, { a: 1 });
+  assert.throws(() => f.confirm([{ itemId: 'c', held: 1 }]), /未知仓库物品/);
+  f.context.mode = 'regular';
+  assert.throws(() => f.confirm([{ itemId: 'a', held: 2 }]), /mode has changed/);
+  f.context.mode = 'pve';
+  f.confirm([{ itemId: 'a', held: 4 }, { itemId: 'b', held: 3 }]);
+  assert.deepEqual(f.store.read().byMode.pve, { a: 4, b: 3 });
+  assert.deepEqual(f.store.read().byMode.regular, { b: 10 });
+  assert.deepEqual(f.changed, [{ mode: 'pve', itemId: 'a', held: 4 }, { mode: 'pve', itemId: 'b', held: 3 }]);
+  assert.throws(() => f.confirm([{ itemId: 'a', held: 4 }]), /预览已失效/);
+});
+
+test('预览后并发修改，整批拒绝，取消选图、OCR 错误及未知 sender 可恢复', async t => {
+  const f = fixture(t);
+  f.context.dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+  assert.equal(await f.preview(), null);
+  f.context.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: ['fixture.png'] });
+  const original = f.context.runOcrFile;
+  f.context.runOcrFile = async () => { throw new Error('OCR test failure'); };
+  await assert.rejects(f.preview(), /OCR test failure/);
+  f.context.runOcrFile = original;
+  await assert.rejects(f.context.previewStashShot({ sender: {}, senderFrame: {} }, { mode: 'pve' }), /Invalid inventory sender/);
+  await f.preview();
+  f.store.applyDelta({ mode: 'pve', itemId: 'b', delta: 1 });
+  assert.throws(() => f.confirm([{ itemId: 'a', held: 4 }, { itemId: 'b', held: 3 }]), /库存已变化/);
+  assert.deepEqual(f.store.read().byMode.pve, { a: 1, b: 1 });
+  assert.equal(f.changed.length, 0);
+  await f.preview();
+  assert.throws(() => f.confirm([{ itemId: 'a', held: 1 }, { itemId: 'a', held: 2 }]), /Invalid inventory row/);
+});
+
+test('会话选择文件、ROI 和无法对齐的多截图保守合并，拒绝重复 ID 和会话外文件', async t => {
+  const f = fixture(t);
+  await assert.rejects(f.preview({ screenshotIds: ['first.png'] }), /会话已失效/);
+  f.startSession();
+  f.context.dialog.showOpenDialog = async () => assert.fail('session selection must not open file picker');
+  await assert.rejects(f.preview({ screenshotIds: ['first.png', 'first.png'] }), /无效截图选择/);
+  await assert.rejects(f.preview({ screenshotIds: ['unknown.png'] }), /没有选中的文件/);
+  await assert.rejects(f.preview({ roiMode: 'invalid', screenshotIds: ['first.png'] }), /无效仓库识别区域/);
+  const result = await f.preview({ roiMode: 'container', screenshotIds: ['first.png', 'second.png'] });
+  assert.deepEqual(compact(result.rows), [['a', 2, 1, 1], ['b', 4, 0, 0]]);
+  assert.equal(result.images, 2);
+  assert.deepEqual(new Set(f.calls.map(call => call.file)), new Set(['fixture.png', 'other.png']));
+  f.calls.length = 0;
+  const rejectedRegion = await f.preview({ roiMode: 'stash', screenshotIds: ['first.png'] });
+  assert.equal(rejectedRegion.rows.length, 0);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.store.read().byMode.pve.a, 1);
+});
+
+test('并行预览互斥，并发切换模式拒绝旧预览', async t => {
+  const f = fixture(t);
+  let release, entered;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { entered = resolve; });
+  const original = f.context.runOcrFile;
+  f.context.runOcrFile = async (...args) => { entered(); await waiting; return original(...args); };
+  const pending = f.preview();
+  await started;
+  await assert.rejects(f.preview(), /正在识别/);
+  f.context.mode = 'regular';
+  release();
+  await assert.rejects(pending, /游戏模式已切换/);
+  f.context.mode = 'pve';
+  assert.throws(() => f.confirm([{ itemId: 'a', held: 1 }]), /预览已失效/);
+});
+
+test('主窗口 UI 生命周期、采集和确认的 preload 入口已接通', () => {
+  const preload = fs.readFileSync(path.join(repo, 'preload.js'), 'utf8');
+  const html = fs.readFileSync(path.join(repo, 'renderer/map.html'), 'utf8');
+  const renderer = fs.readFileSync(path.join(repo, 'renderer/map.js'), 'utf8');
+  const ui = fs.readFileSync(path.join(repo, 'renderer/common/stash-shot-ui.js'), 'utf8');
+  assert.match(main, /ipcMain.handle\('quest-inventory:stash-preview', previewStashShot\)/);
+  assert.match(main, /ipcMain.handle\('quest-inventory:stash-confirm', confirmStashShot\)/);
+  assert.match(preload, /questInventoryStashPreview:.*roiMode.*screenshotIds.*quest-inventory:stash-preview/);
+  assert.match(preload, /questInventoryStashConfirm:.*quest-inventory:stash-confirm/);
+  for (const id of ['qs-tab-stash', 'stash-shot-pick', 'stash-shot-confirm', 'stash-shot-panel']) assert.ok(html.includes('id="' + id + '"'));
+  assert.match(html, /common\/stash-shot-ui\.js/);
+  assert.match(html, /common\/stash-shot-ui\.css/);
+  assert.match(renderer, /AquaStashShotUI\??\.wire/);
+  assert.match(renderer, /stash\.activate\(/);
+  assert.match(renderer, /stash\?\.deactivate\(/);
+  for (const [method, channel] of [['stashShotStart', 'start'], ['stashShotStop', 'stop'], ['stashShotState', 'state'], ['stashShotRemove', 'remove'], ['onStashShotFile', 'file']]) {
+    assert.ok(preload.includes(method) && preload.includes('stash-shot:' + channel));
+    assert.ok(ui.includes('api.' + method));
+  }
+  assert.match(ui, /await api\.questInventoryStashPreview/);
+  assert.match(ui, /await api\.questInventoryStashConfirm/);
+});
+
+// Compact connected DOM double: exercise the independent UI without opening a
+// system window or invoking an actual capture session.
+class Element {
+  constructor(tag, doc) {
+    this.tagName = tag; this.ownerDocument = doc; this.children = [];
+    this.listeners = new Map(); this.attrs = new Map(); this.className = '';
+    this.classList = { toggle: (name, on) => {
+      const set = new Set(this.className.split(' ').filter(Boolean));
+      if (on) set.add(name); else set.delete(name);
+      this.className = [...set].join(' ');
+    } };
+  }
+  get parentElement() { return this.parent; }
+  append(...nodes) { for (const n of nodes) { n.remove(); n.parent = this; this.children.push(n); } }
+  prepend(n) { n.remove(); n.parent = this; this.children.unshift(n); }
+  before(n) { const p = this.parent, i = p.children.indexOf(this); n.remove(); p.children.splice(i, 0, n); n.parent = p; }
+  after(n) { const p = this.parent, i = p.children.indexOf(this); n.remove(); p.children.splice(i + 1, 0, n); n.parent = p; }
+  remove() { if (this.parent) { this.parent.children = this.parent.children.filter(n => n !== this); this.parent = null; } }
+  replaceChildren(...nodes) { for (const n of [...this.children]) n.remove(); this.append(...nodes); }
+  setAttribute(name, value) { this.attrs.set(name, value); }
+  addEventListener(type, cb) { this.listeners.set(type, cb); }
+  dispatch(type) { if (!this.disabled) return this.listeners.get(type)?.({ target: this }); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  querySelectorAll(selector) {
+    const matches = node => selector.split(',').some(s => s.startsWith('#') ? node.id === s.slice(1)
+      : s.startsWith('.') ? node.className.split(' ').includes(s.slice(1)) : node.tagName === s);
+    return this.children.flatMap(n => [...(matches(n) ? [n] : []), ...n.querySelectorAll(selector)]);
+  }
+}
+
+function uiFixture() {
+  const doc = { createElement: tag => new Element(tag, doc) };
+  const make = (tag, id, parent) => { const node = doc.createElement(tag); if (id) node.id = id; parent.append(node); return node; };
+  const panel = doc.createElement('div');
+  make('p', '', panel);
+  const actions = make('div', '', panel), pick = make('button', 'stash-shot-pick', actions);
+  const rows = make('div', 'stash-shot-rows', panel), review = make('details', 'stash-shot-unresolved', panel);
+  make('summary', '', review); make('pre', '', review);
+  make('div', 'stash-shot-status', panel);
+  const footer = make('div', '', panel), confirm = make('button', 'stash-shot-confirm', footer);
+  return { panel, pick, rows, confirm };
+}
+
+test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中状态和确认写入同步', async () => {
+  const { wire } = require('../renderer/common/stash-shot-ui');
+  const { panel, pick, rows, confirm } = uiFixture();
+  const requests = [], confirmed = [];
+  let listener, stopped = 0, unsubscribed = 0;
+  const api = {
+    stashShotState: async () => ({ active: false, files: [] }),
+    stashShotStart: async () => ({ active: true, files: [{ name: 'first.png' }] }),
+    stashShotStop: async () => { stopped++; return { active: false, files: [] }; },
+    stashShotRemove: async () => ({ active: true, files: [] }),
+    onStashShotFile: cb => { listener = cb; return () => { unsubscribed++; }; },
+    questInventoryStashPreview: async req => {
+      requests.push(req);
+      return { mode: 'pve', rows: [
+        { itemId: 'a', name: '分析仪', count: 2, expected: 1, iconUrl: 'app://data/item-icons/a-icon.webp' },
+        { itemId: 'b', name: '电源线', count: 1, expected: 3 },
+        { itemId: 'c', name: '货币', count: 10, expected: 0, quantityUncertain: true },
+      ], unresolved: [] };
+    },
+    questInventoryStashConfirm: async req => { confirmed.push(req); return req.rows; },
+  };
+  const state = wire({ api, panel, getMode: () => 'pve', onStatus: () => {} });
+  await state.activate();
+  listener({ name: 'second.png' });
+  const fileTiles = panel.querySelectorAll('.stash-shot-file');
+  assert.equal(fileTiles.length, 2);
+  const fileToggle = fileTiles[1].querySelector('input'); fileToggle.checked = false; fileToggle.dispatch('change');
+  const scan = panel.querySelectorAll('button').find(btn => btn.textContent === '识别所选截图');
+  // The fake DOM doesn't initialize select.value automatically.
+  panel.querySelector('select').value = 'container';
+  await scan.dispatch('click');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests[0], { mode: 'pve', roiMode: 'container', screenshotIds: ['first.png'] });
+  const cards = rows.querySelectorAll('.stash-shot-card');
+  assert.equal(cards.length, 3);
+  assert.equal(cards[0].querySelector('img').src, 'app://data/item-icons/a-icon.webp');
+  assert.deepEqual(cards.map(card => card.querySelectorAll('input')[0].checked), [true, false, false]);
+  const value = cards[0].querySelectorAll('input')[1]; value.value = '4'; value.dispatch('input');
+  assert.equal(cards[0].querySelector('.stash-shot-delta').textContent, '+3');
+  await confirm.dispatch('click');
+  assert.deepEqual(confirmed[0], { mode: 'pve', rows: [{ itemId: 'a', held: 4 }] });
+  await pick.dispatch('click');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests[1], { mode: 'pve', roiMode: 'container' });
+  assert.equal(await state.deactivate(), true);
+  assert.equal(stopped, 1); assert.equal(unsubscribed, 1);
+  assert.equal(rows.children.length, 0);
+});
+
+test('堆叠计数须从自身格读取，拒绝耐久格式，匹配行保留待人工确认标记及离线图标', async () => {
+  const image = gridImage(), ammo = { id: 'ammo', name: '弹药', types: ['ammo'], w: 1, h: 1, icon: 'ammo-icon.webp' };
+  const index = new Map([['弹药', [ammo]]]);
+  const result = await recognizeStashImage({ ...image, byText: index, taskItems: { ammo: [] },
+    ocrBox: async box => {
+      const cellX = Math.round((box.x - image.x) / image.cell);
+      const cellY = Math.floor((box.y - image.y + 3) / image.cell);
+      if (cellY !== 0 || cellX > 1) return '';
+      if (box.y > image.y + 40) return cellX === 0 ? '1000000' : '3/3';
+      return '弹药';
+    } });
+  assert.deepEqual(result.matched.map(row => [row.itemId, row.count, row.quantityUncertain, row.iconUrl]), [['ammo', 1000000, true, 'app://data/item-icons/ammo-icon.webp']]);
+  assert.ok(result.unresolved.some(row => row.reason === '堆叠数量未确认'));
+});
+
+
+test('货币与无关、自定义标签静默跳过，简称严格映射', async () => {
+  const image = gridImage();
+  const currency = { id: 'money', name: '卢布', nameEn: 'Roubles', w: 1, h: 1 };
+  const fish = { id: 'fish', name: 'Humpback鲑鱼罐头', nameEn: 'Can of humpback salmon', w: 1, h: 1 };
+  const result = await recognizeStashImage({ ...image,
+    byText: new Map([['卢布', [currency]], ['细鳞大马哈鱼罐头', [fish]]]), taskItems: { money: [] },
+    ocrBox: async box => mockOCR(image, box, { '0,0': '卢布', '1,0': '细鳞大马哈', '3,0': '我的自定义标签' }) });
+  assert.deepEqual(result.matched.map(row => [row.itemId, row.count]), [['fish', 1]]);
+  assert.deepEqual(result.unresolved, []);
+});
+
+test('连续滚动同一格只计一次、另一个相同物品仍累加', () => {
+  const cell = 10, top = 0, x = 100, w = 100;
+  const pixels = Array.from({ length: 170 }, (_, y) => Array.from({ length: 30 }, (_, c) => (Math.imul(y + 1, 97) ^ Math.imul(c + 9, 41) ^ Math.imul(y * c + 5, 117)) & 255));
+  const make = (offset, ys) => ({ regions: [{ kind: 'stash' }], scroll: { cell, x, w, top, phase: 0, rows: pixels.slice(offset, offset + 100) }, occurrences: ys.map(y => ({ itemId: 'med', name: '一堆药', count: 1, labels: ['药'], box: { x, y, w: cell, h: cell } })), matched: [{ itemId: 'med', count: ys.length }], unresolved: [] });
+  const merged = mergeStashResults([make(0, [20, 50, 80]), make(50, [0, 30, 70]), make(50, [0, 30, 70])]);
+  assert.deepEqual(merged.matched.map(row => [row.itemId, row.count]), [['med', 4]]);
+  assert.deepEqual(merged.unresolved, []);
+});
+
+// Colors sampled from the bundled game inventory grid assets. Check all three
+// model IDs, including the two tints absent from the latest five screenshots.
+test('相同火药简称按占格和蓝绿红背景独立区分型号', async () => {
+  const { byText } = buildEconIndex(require('../data/economy-dump.json'));
+  const cases = [
+    [[25, 37, 43], '590c5a7286f7747884343aea'],
+    [[25, 32, 19], '5d6fc78386f77449d825f9dc'],
+    [[51, 29, 26], '5d6fc87386f77449db3db94e'],
+  ];
+  for (const [[r, g, b], itemId] of cases) {
+    const image = gridImage();
+    for (let y = image.y + 4; y < image.y + 16; y++) for (let x = image.x + image.cell * 2 + 4; x < image.x + image.cell * 2 + 24; x++) {
+      const p = (y * image.width + x) * 4;
+      image.pixels[p] = b; image.pixels[p + 1] = g; image.pixels[p + 2] = r;
+    }
+    const result = await recognizeStashImage({ ...image, byText, taskItems: {}, ocrBox: async box => mockOCR(image, box, { '2,0': '火药' }) });
+    assert.deepEqual(result.matched.map(row => [row.itemId, row.count]), [[itemId, 1]]);
+    assert.deepEqual(result.unresolved, []);
+  }
+});
+
+test('重名且同占格的炖牛肉罐头按图标主体区分大小', async () => {
+  const { byText } = buildEconIndex(require('../data/economy-dump.json'));
+  const image = gridImage();
+  for (let y = image.y + 25; y < image.y + 71; y++) for (let x = image.x + image.cell + 17; x < image.x + image.cell + 68; x++) {
+    const p = (y * image.width + x) * 4;
+    image.pixels[p] = 100; image.pixels[p + 1] = 87; image.pixels[p + 2] = 53;
+  }
+  const result = await recognizeStashImage({ ...image, byText, taskItems: {}, ocrBox: async box => mockOCR(image, box, { '0,0': '炖牛肉罐头', '1,0': '炖牛肉罐头' }) });
+  assert.deepEqual(result.matched.map(row => [row.itemId, row.count]), [['57347d7224597744596b4e72', 1], ['57347da92459774491567cf5', 1]]);
+  assert.deepEqual(result.unresolved, []);
+});

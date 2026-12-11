@@ -143,7 +143,7 @@ function acceleratorAdvice(accel) {
     const key = parts[0] || '';
     if (!key || FKEY_RE.test(key) || STANDALONE_SAFE.has(key)) return '';
     if (ARROW_KEYS.has(key)) {
-      return '方向键不带修饰键时会被本应用全局抢走：游戏里和别的程序都用不了这几个键，建议加 Ctrl / Alt / Shift';
+      return '方向键在游戏或本应用前台操作时可能同时触发快捷键，建议加 Ctrl / Alt / Shift';
     }
     // 单个字母/数字不再警告（用户 2026-11-25）：这类键改走 uiohook 只观察不拦截，
     // 而且只在游戏锁鼠标时触发，解锁状态下照常打字，不会再"连带触发"。

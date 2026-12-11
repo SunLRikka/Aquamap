@@ -1,9 +1,6 @@
 'use strict';
 
-/**
- * 自动健身宏的接线：设置卡最下面、默认关、默认 F9 双击、主进程注册/注销。
- * 以及用户这次同时要求的：自动截图默认开、描述改成"冷却 60 秒"。
- */
+/** 健身宏和自动截图已禁用，旧配置和设置页仍能回显。 */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -22,46 +19,34 @@ test('设置卡最下面有健身宏开关 + 按住快捷键 + 捕获按钮', ()
   assert.match(html, /id="fitness-delay-grid"/, '缺少延迟输入网格');
   assert.doesNotMatch(html, /fitness-delays-save/, '实时保存后不该再有「保存并关闭」按钮');
   assert.match(html, /id="fitness-delays-cancel">关闭</, '缺少唯一的关闭按钮');
-  assert.match(html, /默认关/, '健身宏没写默认关');
+  assert.match(html, /id="set-fitness-enabled" disabled/);
   assert.ok(html.indexOf('set-fitness-enabled') > html.indexOf('set-autoshot-hint'), '健身宏应放在自动截图后面（最下面）');
 });
 
-test('默认值：健身宏关、F9；自动截图开', () => {
+test('出厂配置和旧存档都关闭自动截图与健身宏', () => {
   const main = read('main.js');
-  assert.match(main, /fitnessMacroEnabled:\s*false/, '健身宏默认不是关');
-  assert.match(main, /fitnessMacroHotkey:\s*FITNESS_MACRO_HOTKEY_DEFAULT/, '健身宏默认键没接常量');
-  assert.match(main, /autoShot:\s*\{[\s\S]{0,80}enabled:\s*true/, '自动截图默认不是开');
-  const hk = read('src/hotkey.js');
-  assert.match(hk, /FITNESS_MACRO_HOTKEY_DEFAULT\s*=\s*'F9'/, '默认键不是 F9');
+  assert.match(main, /fitnessMacroEnabled:\s*false/);
+  assert.match(main, /autoShot:\s*\{\s*enabled:\s*false/);
+  assert.match(main, /merged\.fitnessMacroEnabled = false;/);
+  assert.match(main, /merged\.autoShot\.enabled = false;/);
+  assert.match(main, /fitnessMacroHotkey:\s*FITNESS_MACRO_HOTKEY_DEFAULT/);
 });
 
-test('主进程：按住 0.5 秒才触发、关闭时停、退出时收助手', () => {
+test('F9 长按受总开关约束，底层模拟输入也被阻断', () => {
   const main = read('main.js');
-  const html = read('renderer/map.html');
-  assert.match(main, /FITNESS_HOLD_MS\s*=\s*500/, '没有按住判定时长');
-  assert.match(main, /onFitnessKeyDown/, '没有 keydown 起定时器');
-  assert.match(main, /onFitnessKeyUp/, '没有 keyup 取消');
-  assert.match(main, /setTimeout\(\(\) => \{[\s\S]{0,120}triggerFitnessMacro/, '没有按住 500ms 触发');
-  assert.match(main, /FITNESS_MOVE_CANCEL_PX\s*=\s*20/, '没有鼠标移动取消阈值');
-  assert.match(main, /getCursorScreenPoint\(\)/, '没有检查光标位置');
-  // 设置页那句描述（用户 2026-12-01 指定）：场景 + 默认延迟不可靠的提醒。
-  // 「按住 0.5 秒 / 移动鼠标取消」这些细节交给上面那行动态热键提示，描述里不再重复。
-  assert.match(html, /面对健身器材，按住/, '设置页没写使用场景（面对健身器材）');
-  assert.match(html, /fit-warn">不准确</, '默认延迟「不准确」必须标红提醒，别让人以为能直接用');
-  assert.match(html, /id="fit-desc-key"/, '描述里的按键名要留 id，用户改键后跟着变');
-  assert.match(main, /runFitnessMacro\(\{/, '没有调用宏流程');
-  assert.match(main, /helper\.press\('KeyF'\)/, '没有按 F');
-  assert.match(main, /helper\.leftClick\(\)/, '没有左键');
-  assert.match(main, /applyFitnessMacroHotkey\(settings\.fitnessMacroHotkey\)/, '启动时没注册');
-  assert.match(main, /stopFitnessMacro\(\);/, '退出时没停止助手');
-  assert.match(main, /normalizeFitnessDelays\(settings\.fitnessMacroDelays\)/, 'config:set 没清洗延迟');
+  assert.match(main, /function onFitnessKeyDown\(keycode\) \{\s*if \(!settings \|\| !settings\.fitnessMacroEnabled/);
+  assert.match(main, /function ensureFitnessMacroHelper\(\) \{\s*throw new Error\(/);
+  assert.match(main, /applyFitnessMacroHotkey\(settings\.fitnessMacroHotkey\)/);
+  assert.ok(!main.includes('createKeyPressHelper'));
 });
 
-test('自动截图描述：默认开 + 冷却 60 秒，不再写"自动暂停"', () => {
+test('禁用的动作及其捕获、延迟等入口全部为只读', () => {
   const html = read('renderer/map.html');
-  assert.match(html, /启用定时自动截图（<b>默认开<\/b>）/, '自动截图没写默认开');
-  assert.match(html, /冷却 60 秒再试/, '自动截图描述没改成冷却');
-  assert.doesNotMatch(html, /自动暂停/, '还在写"自动暂停"');
+  for (const match of html.matchAll(/<(?:input|button)\b[^<>]*id="set-(?:autoshot|fitness)[\w-]*"[^<>]*>/g)) {
+    assert.match(match[0], /\bdisabled\b/);
+  }
+  assert.match(html, /定时自动截图（已禁用）/);
+  assert.match(html, /自动健身宏（已禁用）/);
 });
 
 test('设置页即时生效映射：开关/快捷键/捕获都接上', () => {

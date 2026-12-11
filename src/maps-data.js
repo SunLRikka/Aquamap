@@ -5,7 +5,7 @@
  * data/maps-dump.json 结构: { maps: [ { id, name, detail } ] }
  * detail 含: key, name, transform, coordinateRotation, bounds, svgPath, svgLayer,
  *            layers(楼层), extracts, transits, bosses, spawns, btrStops,
- *            locks, switches, hazards, lootContainers, lootLoose, stationaryWeapons, labels
+ *            locks, switches, hazards, lootContainers, lootLoose, stationaryWeapons, labels, roomLabels
  *
  * 底图有两种：早期图的 svgPath（矢量）与实验室/迷宫/破冰船的 tilePath（原站卫星图瓦片）。
  * 后者需要 data/tiles 下真的下过瓦片才算可用，见 src/tiles.js。
@@ -83,14 +83,19 @@ let DATA = null; // { maps, byId, byKey, tileDirs: Map<detailId, {...}>, manual:
  * @returns {{applied: number, maps: string[], skipped: number}}
  */
 function applyOverlay(maps, dataRoot, file = OVERLAY_FILE) {
+  const custom = path.basename(file) === 'custom_markers.json';
   const stat = { applied: 0, skipped: 0, maps: [] };
+  if (custom) {
+    stat.roomLabelsApplied = 0;
+    stat.roomLabelsSkipped = 0;
+  }
   const p = path.isAbsolute(file) ? file : path.join(dataRoot, file);
   if (!fs.existsSync(p)) return stat;
   let ov;
   try {
     ov = JSON.parse(fs.readFileSync(p, 'utf-8'));
   } catch (e) {
-    console.error('[maps-data] manual-extracts.json 解析失败，已忽略:', e.message);
+    console.error('[maps-data] ' + path.basename(file) + ' 解析失败，已忽略:', e.message);
     return stat;
   }
   const ovMaps = (ov && ov.maps) || {};
@@ -101,6 +106,8 @@ function applyOverlay(maps, dataRoot, file = OVERLAY_FILE) {
     if (!entry) continue;
     for (const [key, list] of Object.entries(entry)) {
       if (key.startsWith('_') || !Array.isArray(list)) continue;
+      if (custom && key !== 'lootLoose' && key !== 'roomLabels') continue;
+      const isRoom = custom && key === 'roomLabels';
       if (!Array.isArray(detail[key])) detail[key] = [];
       const ids = new Set(detail[key].map((x) => x && x.id).filter(Boolean));
       // 同名点位的位置集合：上游补齐时 id 不同但名字一样，靠它拦住重复
@@ -111,8 +118,24 @@ function applyOverlay(maps, dataRoot, file = OVERLAY_FILE) {
         byName.get(it.name).push(it.position);
       }
       for (const item of list) {
+        if (isRoom) {
+          const floors = ['__base__', detail.svgLayer, ...(detail.layers || []).map(l => l.svgLayer || l.name)].filter(Boolean);
+          const p = item?.position;
+          const [[ax, az], [bx, bz]] = detail.bounds || [[], []];
+          if (!item || typeof item.id !== 'string' || !item.id.trim() || typeof item.name !== 'string' || !item.name.trim() ||
+              !p || ![p.x, p.y, p.z].every(Number.isFinite) || !floors.includes(item.wikiFloorLayer) ||
+              p.x < Math.min(ax, bx) || p.x > Math.max(ax, bx) || p.z < Math.min(az, bz) || p.z > Math.max(az, bz) || ids.has(item.id)) {
+            stat.roomLabelsSkipped++;
+            continue;
+          }
+          detail[key].push(item);
+          ids.add(item.id);
+          stat.roomLabelsApplied++;
+          continue;
+        }
+        if (custom && (!item || !/^wiki:[a-f0-9]{24}$/.test(item.id || '') || !item.position || ![item.position.x, item.position.y, item.position.z].every(Number.isFinite))) { stat.skipped++; continue; }
         if (item && item.id && ids.has(item.id)) { stat.skipped++; continue; }
-        if (item && item.name && byName.has(item.name)
+        if (!custom && item && item.name && byName.has(item.name)
           && byName.get(item.name).some((pos) => samePlace(pos, item.position))) {
           // 上游已经有这个点了（同名 + 150m 内）：**不再加一条**，否则地图上画两遍。
           // 但上游那份可能缺字段（实测只有 position、没有 outline），用人工的补上。
@@ -281,6 +304,7 @@ function load(dumpPath, opts = {}) {
   const maps = raw.maps;
   const dataRoot = opts.dataRoot || path.dirname(dumpPath);
   const manual = applyOverlay(maps, dataRoot, opts.overlayPath || OVERLAY_FILE);
+  applyOverlay(maps, dataRoot, 'custom_markers.json');
   // 上游 dump 的硬伤修正（transform 写错这种，没有独立修正文件）
   applyMapFixes(maps);
   // 先删掉上游串图的撤离点（中心区混进森林的 UN路障 / Scav地堡），再标条件

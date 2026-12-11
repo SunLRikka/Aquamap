@@ -1,5 +1,7 @@
 'use strict';
 
+import { isEditableKeyEvent, wireLocalHotkeys } from './common/keyboard-input.js';
+wireLocalHotkeys(window, key => window.api.localHotkey(key));
 import { groupZones, zonesText, zonesTitle } from './common/gear-zones.js';
 
 /* ===========================================================================
@@ -661,6 +663,7 @@ function renderList(cfg) {
         pick();
       });
       tr.addEventListener('keydown', function (e) {
+        if (isEditableKeyEvent(e)) return;
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
       });
     }
@@ -2371,6 +2374,7 @@ function renderBtr() {
     const pick = function () { showBtrDetail(tr.getAttribute('data-btr-map'), tr.getAttribute('data-btr-route')); };
     tr.addEventListener('click', pick);
     tr.addEventListener('keydown', function (e) {
+        if (isEditableKeyEvent(e)) return;
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
     });
   }
@@ -2698,6 +2702,7 @@ function wireChrome() {
     if (co) setCollected(co.getAttribute('data-item'), co.checked);
   });
   window.addEventListener('keydown', function (e) {
+    if (isEditableKeyEvent(e)) return;
     if (e.key === 'Escape') hideDetail();
   });
 

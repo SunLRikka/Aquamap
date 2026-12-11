@@ -301,12 +301,17 @@ body.quest-open .info-card { left: 332px; }
 
 /* ---------- 参考截图查看器（赛季文件刷点实景） ---------- */
 .shot-viewer {
-  position: fixed; inset: 0; z-index: 60;
+  position: fixed; inset: 0; z-index: 10000;
+  width: 100%; height: 100%; max-width: none; max-height: none;
+  padding: 0; margin: 0; border: none; color: var(--text);
   background: rgba(4, 6, 9, 0.92);
   display: flex; align-items: center; justify-content: center;
   cursor: zoom-out; overflow: hidden;
 }
-.shot-viewer.hidden { display: none; }
+.shot-viewer.hidden, .shot-viewer:not([open]) { display: none; }
+.shot-viewer::backdrop { background: rgba(4, 6, 9, 0.35); }
+.lightbox-trigger { cursor: zoom-in; }
+.lightbox-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .shot-viewer img {
   max-width: 92vw; max-height: 88vh;
   border: 1px solid var(--line); border-radius: 8px;
@@ -326,7 +331,7 @@ body.quest-open .info-card { left: 332px; }
 .shot-viewer-bar button {
   background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer; padding: 0 4px;
 }
-.shot-viewer-bar button:hover { color: #fff; }
+.shot-viewer-bar button:hover, .shot-viewer-bar button:focus-visible { color: #fff; }
 .info-card .close { position: absolute; top: 4px; right: 6px; background: none; border: none; color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer; padding: 2px 6px; }
 .info-card .close:hover { color: #fff; }
 .measure-tip {
@@ -581,7 +586,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   color: var(--accent); border-color: rgba(34, 211, 238, 0.55);
   background: rgba(34, 211, 238, 0.10);
 }
-.settings-form #set-log-state { margin: 0 0 4px; }
+.settings-form #set-log-state { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 /* 中间区恢复可伸缩居中（2026-11-24 回退：margin-left:auto 会把按钮组挤重叠） */
 .topbar-center { flex: 0 0 auto; min-width: 0; }
 .topbar .controls { flex: 0 0 auto; }
@@ -666,6 +671,19 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .qs-status .ok { color: var(--accent); }
 .qs-status .warn { color: #fbbf24; }
 .qs-status .bad { color: #f87171; }
+.qs-hideout-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 8px; max-height: 42vh; overflow: auto; margin-top: 8px; }
+.qs-hideout-card { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; padding: 8px; border: 1px solid var(--line); border-left: 3px solid #8993a4; border-radius: 6px; color: var(--text); }
+.qs-hideout-card > :first-child { font-weight: 600; }
+.qs-hideout-card > :nth-child(2) { color: var(--change,#8993a4); }
+.qs-hideout-card > :nth-child(3) { grid-column: 1 / -1; color: var(--muted); }
+.qs-hideout-card[data-change="up"] { --change:#4ade80; }
+.qs-hideout-card[data-change="down"] { --change:#f87171; }
+.qs-hideout-card[data-change="new"] { --change:#facc15; }
+.qs-hideout-card[data-change="skip"] { --change:#fb923c; }
+.qs-hideout-card { border-left-color: var(--change,#8993a4); }
+.qs-hideout-card select { min-width: 72px; }
+.qs-status .hl-row { margin-top: 4px; }
+.qs-status:has(.hl-row) { max-height: 42vh; overflow: auto; }
 .qs-status ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; }
 /* 识别出来的任务名是这一屏的主体内容，字号要比说明文字明显大一档（11.5px 太小，看不清） */
 .qs-status li { font-size: 14px; line-height: 1.55; color: var(--text); }
@@ -1545,6 +1563,19 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   border-radius: 4px; background: rgba(250,204,21,0.22); color: var(--yellow);
   font-size: 10px; font-weight: 700; text-align: center;
 }
+.quest-inventory { margin: 5px 0 8px; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.qi-title { color: var(--text); font-size: 12px; }
+.qi-list { max-height: min(32vh, 300px); overflow-y: auto; overscroll-behavior: contain; }
+.qi-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 6px; padding: 5px 0; }
+.qi-item + .qi-item { border-top: 1px solid var(--line); }
+.qi-name { grid-column: 1; font-size: 12px; overflow-wrap: anywhere; }
+.qi-counts, .qi-stock { grid-column: 1; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.qi-stock { color: var(--text); }
+.qi-complete .qi-stock { color: var(--green); }
+.qi-controls { grid-column: 2; grid-row: 1 / 4; display: flex; align-items: center; gap: 3px; }
+.qi-adjust, .qi-retry { font: inherit; font-size: 12px; padding: 3px 5px; }
+.qi-adjust:disabled { opacity: .45; }
+.qi-status:not(:empty) { margin-top: 3px; color: var(--muted); font-size: 11px; }
 .quest-detail { padding: 0 8px 6px 26px; }
 /* 展开明细**左下角**的「不想做/失败」：看完目标发现不做了，就地把它从列表里摘掉。
    左对齐（justify-content: flex-start），虚线灰边表示"放弃"而不是"完成"。 */
@@ -1906,3 +1937,45 @@ body.bigmap #bigmap-floors button.active {
   content: '×'; position: absolute; right: 14px; top: 50%;
   transform: translateY(-50%); font-size: 18px; opacity: 0.6;
 }
+
+#stash-shot-dialog { width: min(580px, 92vw); }
+#stash-shot-rows { max-height: 42vh; overflow-y: auto; }
+.stash-shot-row { display: grid; grid-template-columns: auto 1fr 7em; align-items: center; gap: 8px; padding: 6px 0; }
+.stash-shot-row input[type=number] { width: 100%; box-sizing: border-box; }
+#stash-shot-unresolved pre { max-height: 18vh; overflow: auto; white-space: pre-wrap; }
+
+
+/* Phase 6：统一截图识别与地图任务分组。 */
+.qs-tabs { display: flex; gap: 6px; margin: 6px 0 12px; }
+.qs-tab { flex: 1; padding: 7px 8px; }
+.qs-tab.active { color: var(--accent); border-color: var(--accent); background: rgba(34,211,238,0.08); }
+.qs-tab:disabled { opacity: 0.65; cursor: default; }
+#qs-capture-panel[hidden], #qs-task-modes[hidden], #stash-shot-panel[hidden], #qs-tab-status[hidden] { display: none; }
+.quest-map-group { margin-bottom: 7px; }
+.quest-map-head { background: #18283a; color: var(--text); font-weight: 600; padding: 7px 6px; cursor: pointer; border-radius: 4px; }
+.quest-map-head > span { vertical-align: middle; }
+.quest-map-go { float: right; font-size: 11px; padding: 1px 5px; }
+.wiki-details { margin-top: 9px; }
+.wiki-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wiki-details-image { display: block; width: 100%; max-height: 200px; object-fit: contain; margin: 6px 0; border-radius: 4px; }
+.wiki-details button { margin: 4px 5px 0 0; }
+
+/* 单个任务的本图目标、完整目标和跨图导航。 */
+.quest-objectives { margin: 7px 0; }
+.quest-objectives-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: 11px; }
+.quest-objectives-toggle { font-size: 11px; color: var(--accent); padding: 3px 6px; }
+.quest-objective-navigation { margin-top: 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; }
+.quest-objective-navigation > summary { padding: 5px 7px; cursor: pointer; color: var(--accent); }
+.quest-objective-nav-group { padding: 6px 8px; border-top: 1px solid var(--line); }
+.quest-objective-map-go { width: 100%; text-align: left; font-size: 11px; }
+.quest-objective-nav-label { margin: 6px 0 3px; overflow-wrap: anywhere; }
+.quest-objective-point-go, .quest-objective-text-go { display: block; margin: 3px 0 3px 8px; max-width: calc(100% - 8px); }
+
+.quest-objective-map-group, .quest-guide-map-group {
+  margin: 5px 0; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px;
+}
+.quest-objective-map-group > summary, .quest-guide-map-group > summary {
+  cursor: pointer; color: var(--accent); padding: 3px 0; font-size: 11px;
+}
+.quest-objective-map-group[open] > summary { margin-bottom: 4px; }
+.quest-obj.obj-hidden > .quest-obj-text { opacity: 0.65; }

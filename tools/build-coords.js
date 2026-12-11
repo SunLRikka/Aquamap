@@ -247,9 +247,11 @@ function main() {
   console.log(`[coords] 钥匙：补坐标 ${keyAdded} 处`);
 }
 
-try {
+if (require.main === module) try {
   main();
 } catch (e) {
   console.error('[coords] 失败：', (e && e.stack) || e);
   process.exit(1);
 }
+
+module.exports = { affineFit, applyX, projection };

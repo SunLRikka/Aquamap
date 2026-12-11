@@ -39,6 +39,10 @@ build/*
 # 这里面的东西只属于本机，绝不能公开。
 Aquamap_data/
 tarkov-offline-map-temp/
+tarkov-offline-map/
+*.quest-inventory-backup-v1/
+*.quest-inventory-backup-v1.tmp-*/
+app.asar.aquamap-local-original
 
 # OCR（paddle_ocr / ocr-helper）。
 #

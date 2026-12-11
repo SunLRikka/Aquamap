@@ -129,8 +129,8 @@ test('自动截图不再靠全局键盘钩子跟踪 F 键', () => {
   assert.match(keydown, /KEEP_KEY\.has\(e\.keycode\)/, '任意键收框的排除集合不见了');
   assert.match(keydown, /hideOcrPriceWin\(\)/, '按键没有收浮窗/识别框');
 
-  // 改成"按之前问一句"
-  assert.match(main, /autoShotHelper\.keyDown\(HOLD_BLOCK_VK\)/, 'press 前要先问 F 是否按着');
-  assert.match(main, /const HOLD_BLOCK_VK = 0x46/, 'F 的虚拟键码要写清楚');
+  // 只读窗口助手不会为了截图查询或模拟 F 键。
+  assert.ok(!/autoShotHelper\.keyDown|HOLD_BLOCK_VK/.test(main));
+  assert.match(main, /press: async \(\) => 'skip:disabled'/);
   assert.ok(!main.includes('syncAutoShotHold'), 'syncAutoShotHold 应该已经删掉');
 });

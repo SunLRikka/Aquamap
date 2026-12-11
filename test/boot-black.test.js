@@ -279,7 +279,11 @@ test('可选 uiohook 加载失败和配置迁移期间写日志不得触发 TDZ 
     consoleLog: () => {}, setTimeout: () => 1, flushMiniLog: () => {}, flushAppLog: () => {},
     fs: {
       existsSync: (file) => !file.startsWith('new'),
-      copyFileSync: (...args) => copied.push(args),
+      constants: fs.constants,
+      copyFileSync: (src, dst, flags) => {
+        assert.strictEqual(flags, fs.constants.COPYFILE_EXCL);
+        copied.push([src, dst, flags]);
+      },
     },
     path, USER_DATA_KEEP: ['settings.json'],
   };
@@ -287,7 +291,7 @@ test('可选 uiohook 加载失败和配置迁移期间写日志不得触发 TDZ 
   assert.doesNotThrow(() => vm.runInContext(
     `${beforeHook}\nlet uiohook = null;\n${fn}\n${hookLine}\nmigrateUserData('old', 'new');\n${afterHook}`, ctx),
   '函数提升不代表队列已初始化：catch 里写日志又抛错会让整个模块停止执行');
-  assert.strictEqual(copied.length, 1);
+  assert.deepStrictEqual(copied, [[path.join('old', 'settings.json'), path.join('new', 'settings.json'), fs.constants.COPYFILE_EXCL]]);
   assert.strictEqual(vm.runInContext('miniLogQueue.length', ctx), 1);
   assert.strictEqual(vm.runInContext('appLogQueue.length', ctx), 1);
 });

@@ -1,0 +1,432 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { createHash, randomUUID } = require('node:crypto');
+const { MODES, QUEST_INVENTORY_FILENAME, emptyQuestInventory } = require('./quest-inventory-contract');
+const { recipeMode } = require('./game-mode');
+const { foldText } = require('./search-fold');
+
+const BACKUP_FILES = ['settings.json', 'annotations.json', 'state.json'];
+const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const validCount = (value) => Number.isSafeInteger(value) && value >= 0;
+const validId = (id) => typeof id === 'string' && id.length > 0 && id === id.trim()
+  && !['__proto__', 'constructor', 'prototype'].includes(id);
+
+function checkMode(mode) {
+  if (!MODES.includes(mode)) throw new Error(`Invalid inventory mode: ${mode}`);
+}
+
+function validateInventory(value) {
+  if (!record(value) || value.version !== 1 || !record(value.byMode)
+      || Object.keys(value).some(key => !['version', 'byMode', 'completed'].includes(key)) || Object.keys(value.byMode).length !== MODES.length) {
+    throw new Error('Invalid quest inventory schema');
+  }
+  for (const mode of MODES) {
+    if (!own(value.byMode, mode) || !record(value.byMode[mode])) throw new Error(`Invalid inventory mode: ${mode}`);
+    for (const [id, count] of Object.entries(value.byMode[mode])) {
+      if (!validId(id) || !validCount(count)) throw new Error(`Invalid inventory count: ${mode}/${id}`);
+    }
+  }
+  if (own(value, 'completed')) {
+    if (!record(value.completed) || Object.keys(value.completed).length !== MODES.length) throw new Error('Invalid completion ledger');
+    for (const mode of MODES) {
+      if (!own(value.completed, mode) || !record(value.completed[mode])) throw new Error('Invalid completion mode');
+      for (const [questId, items] of Object.entries(value.completed[mode])) {
+        if (!validId(questId) || !record(items) || Object.entries(items).some(([id, count]) => !validId(id) || !validCount(count))) throw new Error('Invalid completion entry');
+      }
+    }
+  }
+  return value;
+}
+
+// ENOENT alone denotes absence. Permission, I/O and parsing errors must propagate.
+function optionalBytes(file) {
+  try { return fs.readFileSync(file); } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+function readInventory(dir) {
+  const bytes = optionalBytes(path.join(dir, QUEST_INVENTORY_FILENAME));
+  return bytes === null ? emptyQuestInventory() : validateInventory(JSON.parse(bytes.toString('utf8')));
+}
+
+const checksum = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const directoryKey = (dir) => process.platform === 'win32' ? dir.toLowerCase() : dir;
+
+function sourceDirectories(userDataDir, { legacyUserDataDir, legacyUserDataDirs = [] } = {}) {
+  if (!Array.isArray(legacyUserDataDirs)) throw new Error('Invalid legacyUserDataDirs');
+  const sources = new Map();
+  for (const dir of [userDataDir, ...(legacyUserDataDir ? [legacyUserDataDir] : []), ...legacyUserDataDirs]) {
+    if (typeof dir !== 'string' || !dir.trim()) throw new Error('Invalid backup source directory');
+    const absolute = path.resolve(dir);
+    sources.set(directoryKey(absolute), absolute);
+  }
+  return [...sources.values()];
+}
+
+function writeSynced(file, bytes) {
+  const fd = fs.openSync(file, 'wx', 0o600);
+  try {
+    fs.writeFileSync(fd, bytes);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function verifyBackup(backupDir, requiredSources) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(backupDir, 'manifest.json'), 'utf8'));
+  if (!record(manifest) || manifest.version !== 1 || !Array.isArray(manifest.sources) || !manifest.sources.length) {
+    throw new Error('Invalid quest inventory backup manifest');
+  }
+  const seen = new Set();
+  let hasOriginal = false;
+  for (const [index, source] of manifest.sources.entries()) {
+    if (!record(source) || typeof source.dir !== 'string' || !path.isAbsolute(source.dir)
+        || !record(source.files) || Object.keys(source.files).length !== BACKUP_FILES.length) {
+      throw new Error('Invalid quest inventory backup source');
+    }
+    const key = directoryKey(path.resolve(source.dir));
+    if (seen.has(key)) throw new Error('Duplicate quest inventory backup source');
+    seen.add(key);
+    for (const filename of BACKUP_FILES) {
+      if (!own(source.files, filename)) throw new Error(`Incomplete inventory backup: ${filename}`);
+      const entry = source.files[filename];
+      const bytes = optionalBytes(path.join(backupDir, `source-${index}`, filename));
+      if (entry === null) {
+        if (bytes !== null) throw new Error(`Unexpected inventory backup file: ${filename}`);
+      } else {
+        if (!record(entry) || bytes === null || entry.size !== bytes.length || entry.sha256 !== checksum(bytes)) {
+          throw new Error(`Inventory backup checksum mismatch: ${filename}`);
+        }
+        hasOriginal = true;
+      }
+    }
+  }
+  if (!hasOriginal) throw new Error('Empty quest inventory backup manifest');
+  // source-0 is always the destination profile. A portable profile may move together with its backup.
+  // A newly discovered migration source must be backed up before it may be read by the migration.
+  for (const dir of requiredSources.slice(1)) {
+    if (!seen.has(directoryKey(dir)) && BACKUP_FILES.some((name) => optionalBytes(path.join(dir, name)) !== null)) {
+      throw new Error(`Missing original inventory backup source: ${dir}`);
+    }
+  }
+}
+
+function ensureBackup(backupDir, sources) {
+  if (fs.existsSync(backupDir)) {
+    verifyBackup(backupDir, sources);
+    return true;
+  }
+  // Read only the three original files from each source, never caches or prior backups.
+  const snapshots = sources.map((dir) => BACKUP_FILES.map((name) => optionalBytes(path.join(dir, name))));
+  // Fresh installations have no original bytes to preserve. Do not publish an empty completion marker.
+  if (!snapshots.some((files) => files.some((bytes) => bytes !== null))) return false;
+  fs.mkdirSync(path.dirname(backupDir), { recursive: true });
+  const stage = fs.mkdtempSync(`${backupDir}.tmp-`);
+  try {
+    const manifest = { version: 1, sources: [] };
+    for (const [index, dir] of sources.entries()) {
+      const files = {};
+      const dest = path.join(stage, `source-${index}`);
+      fs.mkdirSync(dest);
+      for (const [fileIndex, filename] of BACKUP_FILES.entries()) {
+        const bytes = snapshots[index][fileIndex];
+        files[filename] = bytes === null ? null : { size: bytes.length, sha256: checksum(bytes) };
+        if (bytes !== null) writeSynced(path.join(dest, filename), bytes);
+      }
+      manifest.sources.push({ dir, files });
+    }
+    writeSynced(path.join(stage, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    verifyBackup(stage, sources);
+    // Stage is never treated as a completed backup. Publish the whole directory in one rename.
+    try { fs.renameSync(stage, backupDir); } catch (e) {
+      if (!fs.existsSync(backupDir)) throw e;
+      verifyBackup(backupDir, sources);
+    }
+    verifyBackup(backupDir, sources);
+    return true;
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
+  }
+}
+function atomicWriteInventory(dir, value) {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, QUEST_INVENTORY_FILENAME);
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeSynced(temporary, JSON.stringify(value, null, 2) + '\n');
+    fs.renameSync(temporary, file);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+}
+
+function createQuestInventoryStore(userDataDir) {
+  const dir = path.resolve(userDataDir);
+  // Both the published backup and incomplete stages are inside the protected user data directory.
+  const backupDir = path.join(dir, 'backups', 'quest-inventory-v1');
+  let preparedSources = [dir];
+  function prepare(options = {}) {
+    const requested = sourceDirectories(dir, options);
+    const sources = sourceDirectories(dir, { legacyUserDataDirs: [...preparedSources, ...requested] });
+    for (const source of sources) readInventory(source);
+    const complete = ensureBackup(backupDir, sources);
+    preparedSources = sources;
+    return { backupDir: complete ? backupDir : null };
+  }
+  function read() { return readInventory(dir); }
+  function applyDelta({ mode, itemId, delta }) {
+    checkMode(mode);
+    if (!validId(itemId) || !Number.isSafeInteger(delta)) throw new Error('Invalid quest inventory adjustment');
+    prepare();
+    const value = read();
+    const slice = value.byMode[mode];
+    const held = Math.max(0, (own(slice, itemId) ? slice[itemId] : 0) + delta);
+    if (!validCount(held)) throw new Error('Quest inventory count overflow');
+    if (held === 0) delete slice[itemId];
+    else slice[itemId] = held;
+    atomicWriteInventory(dir, value);
+    return { mode, itemId, held };
+  }
+  // 确认截图后写绝对数量。并发手动调整会使旧预览失效，整批原子落盘。
+  function setCounts({ mode, rows }) {
+    checkMode(mode);
+    if (!Array.isArray(rows) || rows.length === 0) throw new Error('Invalid inventory rows');
+    prepare();
+    const value = read(), slice = value.byMode[mode], seen = new Set();
+    const changes = [];
+    for (const { itemId, held, expected } of rows) {
+      if (!validId(itemId) || !validCount(held) || !validCount(expected) || seen.has(itemId)) throw new Error('Invalid inventory row');
+      seen.add(itemId);
+      const current = own(slice, itemId) ? slice[itemId] : 0;
+      if (current !== expected) throw new Error('库存已变化，请重新识别');
+      if (held === current) continue;
+      if (held) slice[itemId] = held;
+      else delete slice[itemId];
+      changes.push({ mode, itemId, held });
+    }
+    if (changes.length) atomicWriteInventory(dir, value);
+    return changes;
+  }
+  function adjust(request) {
+    if (request.delta !== 1 && request.delta !== -1) throw new Error('Invalid quest inventory adjustment');
+    return applyDelta(request);
+  }
+  // Apply the completion and its exact consumptions in one atomic write. A retry
+  // cannot consume inventory twice, and undo never creates items that were absent.
+  function reconcileDoneIn(value, { mode, before, after, dump, tasks }) {
+    checkMode(mode);
+    const previous = doneSet(before), next = doneSet(after);
+    const added = [...next].filter(id => !previous.has(id));
+    const removed = [...previous].filter(id => !next.has(id));
+    if (!added.length && !removed.length) return { dirty: false, changes: [] };
+    const ledger = (value.completed ||= Object.fromEntries(MODES.map(m => [m, {}])))[mode];
+    const slice = value.byMode[mode];
+    const changed = new Set();
+    let dirty = false;
+    function change(itemId, delta) {
+      const held = (own(slice, itemId) ? slice[itemId] : 0) + delta;
+      if (!validCount(held)) throw new Error('Quest inventory count overflow');
+      if (held === 0) delete slice[itemId];
+      else slice[itemId] = held;
+      if (delta) changed.add(itemId);
+    }
+    for (const questId of removed) {
+      if (!own(ledger, questId)) continue;
+      for (const [itemId, count] of Object.entries(ledger[questId])) change(itemId, count);
+      delete ledger[questId];
+      dirty = true;
+    }
+    const table = requirementsTable(dump, mode);
+    const index = taskIndex(tasks);
+    if (!dump?.modes?.[recipeMode(mode)] && added.length) throw new Error('Quest requirements unavailable');
+    const known = new Set(tasks.map(task => task.id));
+    for (const questId of added) {
+      if (!validId(questId) || !known.has(questId) || own(ledger, questId)) continue;
+      const consumed = {};
+      for (const itemId of Object.keys(table)) {
+        if (!validId(itemId) || !own(slice, itemId)) continue;
+        const required = resolvedRows(table, itemId, index)
+          .filter(({ display }) => display.questId === questId)
+          .reduce((total, { display }) => total + display.count, 0);
+        const count = Math.min(slice[itemId], required);
+        if (!count) continue;
+        change(itemId, -count);
+        consumed[itemId] = count;
+      }
+      ledger[questId] = consumed;
+      dirty = true;
+    }
+    return { dirty, changes: [...changed].map(itemId => ({ mode, itemId, held: own(slice, itemId) ? slice[itemId] : 0 })) };
+  }
+  function reconcileDoneBatch(requests) {
+    if (!requests.length) return [];
+    prepare();
+    const value = read();
+    const results = requests.map(request => reconcileDoneIn(value, request));
+    if (results.some(result => result.dirty)) atomicWriteInventory(dir, value);
+    return results.flatMap(result => result.changes);
+  }
+  function reconcileDone(request) { return reconcileDoneBatch([request]); }
+  return { prepare, read, adjust, applyDelta, reconcileDone, reconcileDoneBatch, setCounts };
+}
+
+function taskName(name) {
+  return foldText(String(name || '').replace(/[(（]\s*PVE\s*[)）]\s*$/i, '').trim());
+}
+
+function matchingObjectives(task, itemId) {
+  return (Array.isArray(task.objectives) ? task.objectives : []).filter((objective) => objective
+    && ((Array.isArray(objective.itemIds) && objective.itemIds.includes(itemId))
+      || objective.item === itemId || objective.item?.id === itemId || objective.itemId === itemId));
+}
+
+function taskIndex(tasks) {
+  const byName = new Map();
+  for (const task of Array.isArray(tasks) ? tasks : []) {
+    if (!task || !validId(task.id)) continue;
+    for (const name of new Set([taskName(task.name), taskName(task.nameEn)])) {
+      if (!name) continue;
+      if (!byName.has(name)) byName.set(name, []);
+      byName.get(name).push(task);
+    }
+  }
+  return byName;
+}
+
+function candidateMatches(row, itemId, byName) {
+  const matching = (byName.get(taskName(row.name)) || [])
+    .map((task) => ({ task, objectives: matchingObjectives(task, itemId) }))
+    .filter((candidate) => candidate.objectives.length > 0);
+  if (matching.length <= 1) return matching;
+  // Some same-name variants ask for different counts. Do not sum paired findItem/giveItem objectives.
+  const sameCount = matching.filter(({ objectives }) => objectives.some((o) => o.count === row.count));
+  return sameCount.length ? sameCount : matching;
+}
+
+// Only infer a complete set when the real objectives agree on the requirement semantics.
+function equivalentCandidates(matches, row) {
+  if (matches.length < 2 || !row.traderName) return false;
+  const signatures = [];
+  for (const { task, objectives } of matches) {
+    const trader = task.trader?.id || task.trader;
+    if (typeof trader !== 'string' || !trader) return false;
+    if (task.traderName && foldText(task.traderName) !== foldText(row.traderName)) return false;
+    if (objectives.some((o) => o.count !== row.count || o.optional === true
+      || !['findItem', 'giveItem'].includes(o.type))) return false;
+    // Paired find/give objectives express one stock requirement. FIR may appear only on the find objective.
+    const fir = objectives.some((o) => o.foundInRaid === true || o.fir === true
+      || /战局中|战局内|found\s+in\s+raid|\bFIR\b/i.test(String(o.text || '')));
+    if (fir !== (row.foundInRaid === true)) return false;
+    const objectiveSignatures = objectives.map((o) => JSON.stringify([
+      o.type, o.count, o.itemTotal ?? null, [...new Set(Array.isArray(o.itemIds) ? o.itemIds : [])].sort(),
+    ])).sort();
+    signatures.push(JSON.stringify([trader, objectiveSignatures]));
+  }
+  return signatures.every((signature) => signature === signatures[0]);
+}
+
+function requirementsTable(dump, mode) {
+  checkMode(mode);
+  return dump?.modes?.[recipeMode(mode)] || {};
+}
+
+function resolvedRows(table, itemId, index) {
+  const source = own(table, itemId) ? table[itemId] : null;
+  if (!Array.isArray(source)) return [];
+  const groups = new Map();
+  const resolved = source.filter((row) => row && row.name && validCount(row.count) && row.count > 0)
+    .map((row) => {
+      // A real task ID in the source is authoritative even if the local quest list is older.
+      const explicit = [row.taskId, row.questId, row.task?.id].find(validId);
+      const matches = explicit ? [] : candidateMatches(row, itemId, index);
+      const candidates = explicit ? [explicit] : [...new Set(matches.map(({ task }) => task.id))].sort();
+      const display = { name: String(row.name), trader: String(row.traderName || ''), count: row.count, fir: row.foundInRaid === true };
+      if (candidates.length === 1) display.questId = candidates[0];
+      const entry = { display, candidates };
+      if (candidates.length > 1 && equivalentCandidates(matches, row)) {
+        const key = JSON.stringify([taskName(row.name), display.trader, display.count, display.fir, candidates]);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(entry);
+      }
+      return entry;
+    });
+  for (const group of groups.values()) {
+    const candidates = group[0].candidates;
+    if (group.length !== candidates.length) continue;
+    // Another row may already claim a candidate (for example an explicit taskId or different FIR).
+    // In that case this group alone cannot prove a one-to-one correspondence.
+    const groupEntries = new Set(group);
+    const candidateSet = new Set(candidates);
+    if (resolved.some((entry) => !groupEntries.has(entry)
+      && entry.candidates.some((id) => candidateSet.has(id)))) continue;
+    // The rows are interchangeable: each distinct ID owns exactly one identical requirement.
+    for (const [i, entry] of group.entries()) {
+      entry.candidates = [candidates[i]];
+      entry.display.questId = candidates[i];
+    }
+  }
+  return resolved;
+}
+function doneSet(doneIds) {
+  return doneIds instanceof Set ? doneIds : new Set(Array.isArray(doneIds) ? doneIds : []);
+}
+
+function summarizeResolved(resolved, itemId, done, slice) {
+  // Retain unresolved rows. For an ambiguous row, only all candidate IDs completed is sufficient.
+  const rows = resolved.filter(({ candidates }) => !candidates.length || !candidates.every((id) => done.has(id)))
+    .map(({ display }) => display).sort((a, b) => b.count - a.count);
+  const totalRequired = rows.reduce((total, row) => total + row.count, 0);
+  const held = own(slice, itemId) ? slice[itemId] : 0;
+  return { rows, totalRequired, held, remaining: Math.max(0, totalRequired - held) };
+}
+
+function taskNeedSummaryFor({ dump, tasks, mode, itemId, doneIds, inventory }) {
+  const table = requirementsTable(dump, mode);
+  const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
+  return summarizeResolved(resolvedRows(table, itemId, taskIndex(tasks)), itemId, doneSet(doneIds), slice);
+}
+
+function remainingTaskNeedsFor(options) {
+  const summary = taskNeedSummaryFor(options);
+  let available = summary.held;
+  // The inventory has no FIR attribute. Consume non-FIR requirements first so outstanding FIR is visible.
+  const ordered = [...summary.rows].sort((a, b) => Number(a.fir) - Number(b.fir));
+  const remaining = [];
+  for (const row of ordered) {
+    const used = Math.min(available, row.count);
+    available -= used;
+    if (row.count > used) remaining.push({ ...row, count: row.count - used });
+  }
+  return remaining.sort((a, b) => b.count - a.count);
+}
+
+function questInventoryFor({ dump, tasks, mode, questId, doneIds, inventory, itemNameById }) {
+  const table = requirementsTable(dump, mode);
+  const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
+  const index = taskIndex(tasks);
+  const done = doneSet(doneIds);
+  const items = [];
+  for (const itemId of Object.keys(table)) {
+    const resolved = resolvedRows(table, itemId, index);
+    const matching = resolved.filter(({ candidates }) => candidates.includes(questId));
+    const assigned = matching.filter(({ display }) => display.questId === questId)
+      .reduce((total, { display }) => total + display.count, 0);
+    // An incomplete set proves a possible item requirement, but not the ownership of every row.
+    const possible = matching.filter(({ display }) => !display.questId)
+      .reduce((count, { display }) => Math.max(count, display.count), 0);
+    const questCount = assigned || possible;
+    if (questCount === 0) continue;
+    const { totalRequired, held, remaining } = summarizeResolved(resolved, itemId, done, slice);
+    const name = (typeof itemNameById === 'function' && itemNameById(itemId)) || itemId;
+    items.push({ itemId, name, questCount, totalRequired, held, remaining });
+  }
+  return { mode, questId, items };
+}
+
+module.exports = { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, remainingTaskNeedsFor };

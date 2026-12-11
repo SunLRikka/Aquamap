@@ -87,20 +87,9 @@ class LogWatcher {
     let rootMtime = null;
     try { rootMtime = fs.statSync(this.root).mtimeMs; } catch { this.dirCache = null; return []; }
     if (this.dirCache && this.dirCache.mtimeMs === rootMtime) return this.dirCache.list;
-    const out = [];
-    let hasFallback = false;
-    for (const name of fs.readdirSync(this.root)) {
-      const full = path.join(this.root, name);
-      let st;
-      try { st = fs.statSync(full); } catch { continue; }
-      if (!st.isDirectory()) continue;
-      const t = sessionDirTime(name, full);
-      if (!t) continue;
-      out.push({ name, full, version: t.version, timestamp: t.timestamp });
-      // 名字解析不出来的（兜底口径）排序依据是文件 mtime，根目录 mtime 不会跟着变 -> 不缓存
-      if (!t.version) hasFallback = true;
-    }
-    out.sort((a, b) => b.timestamp - a.timestamp || b.name.localeCompare(a.name));
+    let out;
+    try { out = listSessionDirs(this.root); } catch { this.dirCache = null; return []; }
+    const hasFallback = out.some((d) => !d.version);
     // 有兜底目录时它每轮都可能变（排序靠文件 mtime），所以不缓存
     this.dirCache = hasFallback ? null : { mtimeMs: rootMtime, list: out };
     return out;
@@ -149,7 +138,7 @@ class LogWatcher {
     if (!fs.existsSync(dir.full)) return;
     const files = fs
       .readdirSync(dir.full)
-      .filter((n) => / application_\d+\.log$/i.test(n))
+      .filter((n) => /(?:^| )application_\d+\.log$/i.test(n))
       .sort((a, b) => a.localeCompare(b));
     for (const name of files) {
       const full = path.join(dir.full, name);
@@ -179,7 +168,7 @@ class LogWatcher {
     if (!dir) return false;
     let files;
     try {
-      files = fs.readdirSync(dir.full).filter((n) => / application_\d+\.log$/i.test(n));
+      files = fs.readdirSync(dir.full).filter((n) => /(?:^| )application_\d+\.log$/i.test(n));
     } catch {
       return false;
     }
@@ -227,7 +216,7 @@ class LogWatcher {
   syncLastMap(dirFull) {
     let files;
     try {
-      files = fs.readdirSync(dirFull).filter((n) => / application_\d+\.log$/i.test(n));
+      files = fs.readdirSync(dirFull).filter((n) => /(?:^| )application_\d+\.log$/i.test(n));
     } catch {
       return;
     }
@@ -303,7 +292,7 @@ class LogWatcher {
  */
 function fallbackSessionTs(dirFull) {
   try {
-    const files = fs.readdirSync(dirFull).filter((n) => / application_\d+\.log$/i.test(n));
+    const files = fs.readdirSync(dirFull).filter((n) => /(?:^| )(?:application|backend|push-notifications)_\d+\.log$/i.test(n));
     if (!files.length) return null;
     let newest = 0;
     for (const f of files) {
@@ -328,14 +317,33 @@ function fallbackSessionTs(dirFull) {
  * 而 '9' > '1'，于是早上 9 点的会话被当成最新的。两个监听器必须用同一套口径。
  */
 function sessionDirTime(name, dirFull) {
-  const m = String(name || '').match(SESSION_DIR_RE);
+  const m = String(name || '').match(SESSION_DIR_RE) || String(name || '').match(/^log_(\d{4}\.\d{1,2}\.\d{1,2}_\d{1,2}-\d{1,2}-\d{1,2})$/i);
   if (m) {
     // 规范时间戳: 2026.09.07_23-03-04 -> UTC（名字里写的是本机本地时间，这里按"本地时间当 UTC"统一）
     const [y, mo, d, h, mi, se] = m[1].split(/[._-]/).map(Number);
-    return { timestamp: Date.UTC(y, mo - 1, d, h, mi, se), version: m[2] };
+    const timestamp = Date.UTC(y, mo - 1, d, h, mi, se);
+    const parsed = new Date(timestamp);
+    if (parsed.getUTCFullYear() === y && parsed.getUTCMonth() === mo - 1 && parsed.getUTCDate() === d &&
+        parsed.getUTCHours() === h && parsed.getUTCMinutes() === mi && parsed.getUTCSeconds() === se) {
+      return { timestamp, version: m[2] || null };
+    }
   }
   const ts = fallbackSessionTs(dirFull);
   return ts == null ? null : { timestamp: ts, version: null };
 }
 
-module.exports = { LogWatcher, fallbackSessionTs, sessionDirTime };
+/** 统一实时地图、任务监听与历史扫描的会话排序。 */
+function listSessionDirs(root) {
+  const dirs = [];
+  for (const name of fs.readdirSync(root)) {
+    const full = path.resolve(root, name);
+    let st;
+    try { st = fs.statSync(full); } catch { continue; }
+    if (!st.isDirectory()) continue;
+    const t = sessionDirTime(name, full);
+    if (t) dirs.push({ name, full, ...t });
+  }
+  return dirs.sort((a, b) => b.timestamp - a.timestamp);
+}
+
+module.exports = { LogWatcher, fallbackSessionTs, sessionDirTime, listSessionDirs };

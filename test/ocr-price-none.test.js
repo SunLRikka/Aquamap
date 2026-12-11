@@ -55,7 +55,7 @@ function loadPopup() {
   const el = (id) => {
     if (!els[id]) {
       els[id] = {
-        id, innerHTML: '', textContent: '', disabled: false,
+        id, innerHTML: '', textContent: '', disabled: false, style: {}, querySelectorAll() { return []; },
         addEventListener() {}, getBoundingClientRect: () => ({ height: 120 }),
       };
     }

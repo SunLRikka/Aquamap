@@ -35,6 +35,7 @@ const OUT = path.join(REPO, 'data', 'quests-overlay.json');
 const CALIB_OUT = path.join(REPO, 'build', 'quests-overlay-calibration.json');
 const QUEST_DUMP = path.join(REPO, 'data', 'quests-dump.json');
 const MAPS_DUMP = path.join(REPO, 'data', 'maps-dump.json');
+const wikiMarkers = require('./fetch-wiki-markers');
 
 const UA = 'AquaMap/2.5 (+https://github.com/Watermiao1/Aquamap; open-source offline companion)';
 
@@ -70,42 +71,10 @@ const strip = (s) => decode(String(s).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, 
 
 async function getText(url) {
   return retry(url, async () => {
-    const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html' } });
+    const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html' }, signal: AbortSignal.timeout(30000) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return r.text();
   });
-}
-
-// ---------------------------------------------------------------------------
-// 投影（与 renderer/common/map-view.js#makeProjection / mapPixelBounds 同一实现）
-// ---------------------------------------------------------------------------
-
-function makeProj(detail) {
-  const [n, r, i, a] = detail.transform || [];
-  const rotation = ((detail.coordinateRotation || 0) * Math.PI) / 180;
-  const cos = Math.cos(rotation), sin = Math.sin(rotation);
-  return {
-    project(x, z) {
-      const rx = x * cos - z * sin;
-      const rz = x * sin + z * cos;
-      return { x: rx * n + r, y: rz * -i + a };
-    },
-    unproject(px, py) {
-      const x0 = (px - r) / n, z0 = (py - a) / -i;
-      return { x: x0 * cos + z0 * sin, z: -x0 * sin + z0 * cos };
-    },
-  };
-}
-
-function pixelBounds(detail, proj) {
-  const [c1, c2] = detail.bounds;
-  const pts = [
-    proj.project(c1[0], c1[1]), proj.project(c1[0], c2[1]),
-    proj.project(c2[0], c1[1]), proj.project(c2[0], c2[1]),
-  ];
-  const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
-  const minX = Math.min(...xs), minY = Math.min(...ys);
-  return { minX, minY, maxX: Math.max(...xs), maxY: Math.max(...ys), width: Math.max(...xs) - minX, height: Math.max(...ys) - minY };
 }
 
 // ---------------------------------------------------------------------------
@@ -147,7 +116,7 @@ async function fetchTaskList() {
 function parseDetail(html) {
   // --- 目标（顶部纯文本列表，顺序为准）---
   const objTexts = [];
-  const olRe = /<div class="flex-1">\s*<div>([^<]{4,200})<\/div>/g;
+  const olRe = /<div class="flex-1">\s*<div>([\s\S]{4,800}?)<\/div>/g;
   let m;
   while ((m = olRe.exec(html))) {
     const t = strip(decode(m[1]));
@@ -179,7 +148,8 @@ function parseDetail(html) {
   const items = [];
   const reqIdx = html.indexOf('task-item-requirements-list');
   if (reqIdx >= 0) {
-    const seg = html.slice(reqIdx, reqIdx + 20000);
+    const end = html.indexOf('任务完成对话', reqIdx);
+    const seg = html.slice(reqIdx, end < 0 ? html.length : end);
     for (const it of seg.split(/class="task-required-item"/).slice(1)) {
       const id = (it.match(/href="\/item\/([a-f0-9]{24})"/) || [])[1];
       if (!id) continue;
@@ -194,103 +164,12 @@ function parseDetail(html) {
     }
   }
 
-  return { objTexts, cards, items };
-}
-
-// ---------------------------------------------------------------------------
-// 3) 互动地图页：map-config（楼层尺寸 + 全部标记，供标定）
-// ---------------------------------------------------------------------------
-
-function parseMapConfig(html) {
-  const start = html.indexOf('{"mapId"');
-  if (start < 0) return null;
-  const end = html.indexOf('</script>', start);
-  let cfg;
-  try { cfg = JSON.parse(html.slice(start, end)); } catch { return null; }
-  const floors = new Map((cfg.floors || []).map((f) => [String(f.key), { width: Number(f.width), height: Number(f.height) }]));
-  const markers = (cfg.markers || []).filter((mk) => mk.task_id && mk.marker_type === 'point')
-    .map((mk) => ({
-      id: mk.id, taskId: mk.task_id, title: strip(decode(mk.title || '')), desc: strip(decode(mk.description || '')),
-      floor: String(mk.floor_key ?? ''), x: Number(mk.x), y: Number(mk.y),
-    }));
-  return { floors, markers };
-}
-
-// ---------------------------------------------------------------------------
-// 4) 标定：站点像素空间 → 我们的像素空间（一阶校正，稳健拟合）
-// ---------------------------------------------------------------------------
-
-/** 站点像素 → 我们的像素（归一化，不带校正） */
-function siteToPixelNoCal(x, y, w, h, pb) {
-  const u = w > 0 ? x / w : 0, v = h > 0 ? y / h : 0;
-  return { x: pb.minX + u * pb.width, y: pb.minY + v * pb.height };
-}
-
-function linearFit(arr, sk, tk) {
-  const N = arr.length;
-  if (N < 4) return null;
-  let ss = 0, st = 0, sst = 0, stt = 0;
-  for (const d of arr) { const s = d[sk], t = d[tk]; ss += s; st += t; sst += s * s; stt += t * t; }
-  const den = N * sst - ss * ss;
-  if (!den) return null;
-  const A = (N * stt - ss * st) / den;
-  const B = (st - A * ss) / N;
-  let res = 0;
-  for (const d of arr) res += (A * d[sk] + B - d[tk]) ** 2;
-  return { A, B, rmse: Math.sqrt(res / N) };
-}
-
-/**
- * 用「两边共有的任务」标定一张图。
- * 共有标记 = 站点标记 title 命中 dump 任务名；dump 任务在该图的 zones 投影到
- * 我们的像素空间后取最近点为对应。两轮离群剔除（> 3×中位距离）。
- * @returns {{x:{A,B}, y:{A,B}, pairs:number, median:number}|null}
- */
-function calibrateMap(siteMarkers, dumpTasks, mapId, mapDetail, floors) {
-  const proj = makeProj(mapDetail);
-  const pb = pixelBounds(mapDetail, proj);
-  const byName = new Map(dumpTasks.map((t) => [t.name, t]));
-  const samples = [];
-  for (const mk of siteMarkers) {
-    const t = byName.get(mk.title);
-    if (!t) continue;
-    const pxs = [];
-    for (const o of t.objectives || []) {
-      for (const z of o.zones || []) if (z.map === mapId) pxs.push(proj.project(z.x, z.z));
-    }
-    if (!pxs.length) continue;
-    const dim = floors.get(mk.floor) || { width: 0, height: 0 };
-    const p = siteToPixelNoCal(mk.x, mk.y, dim.width, dim.height, pb);
-    let best = null;
-    for (const q of pxs) {
-      const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
-      if (!best || d < best.d) best = { ...q, d };
-    }
-    samples.push({ sx: mk.x, sy: mk.y, mx: p.x, my: p.y, tx: best.x, ty: best.y, d: Math.sqrt(best.d), task: mk.title, desc: mk.desc });
-  }
-  if (samples.length < 4) return null;
-  // 稳健化：两轮剔除离群（匹配错目标 / 标记与区域中心天生有偏差）
-  let work = samples.slice();
-  let median = 0;
-  for (let round = 0; round < 2; round++) {
-    const ds = work.map((d) => d.d).sort((a, b) => a - b);
-    median = ds[Math.floor(ds.length / 2)];
-    const keep = work.filter((d) => d.d <= Math.max(median * 3, 15));
-    if (keep.length === work.length) break;
-    work = keep.length >= 4 ? keep : work;
-  }
-  const fx = linearFit(work, 'mx', 'tx');
-  const fy = linearFit(work, 'my', 'ty');
-  if (!fx || !fy) return null;
-  return { x: { A: fx.A, B: fx.B }, y: { A: fy.A, B: fy.B }, pairs: samples.length, used: work.length, median, pb };
-}
-
-/** 站点像素 → 世界坐标（带校正） */
-function siteToWorld(x, y, w, h, pb, cal, proj) {
-  const p = siteToPixelNoCal(x, y, w, h, pb);
-  const cx = cal ? cal.x.A * p.x + cal.x.B : p.x;
-  const cy = cal ? cal.y.A * p.y + cal.y.B : p.y;
-  return proj.unproject(cx, cy);
+  const prestigeText = html.match(/PVP转生任务[，,]([一二三四五六])转/);
+  const prestigeStage = prestigeText ? '一二三四五六'.indexOf(prestigeText[1]) + 1 : null;
+  const nameEn = strip((html.match(/class="task-title-en mb-3">([^<]+)/) || [])[1] || '');
+  const prereqBlock = (html.match(/>前置任务<\/div>([\s\S]*?)<\/div>\s*<\/div>/) || [])[1] || '';
+  const requires = [...prereqBlock.matchAll(/href="\/task\/([a-f0-9]{24})"/g)].map(m => m[1]);
+  return { objTexts, cards, items, prestigeStage, nameEn, requires };
 }
 
 /**
@@ -298,14 +177,17 @@ function siteToWorld(x, y, w, h, pb, cal, proj) {
  * 主解析路径和 og-card 兜底路径都必须走这里，别绕过出界检查。
  */
 function buildZone(entry, cal, floorKey, mkx, mky, dimW, dimH, skipped, label) {
-  const proj = makeProj(entry.detail);
-  const pb = pixelBounds(entry.detail, proj);
-  const h = floorToHeights(entry.detail, floorKey);
-  const w = siteToWorld(mkx, mky, dimW, dimH, pb, cal, proj);
+  const floor = wikiMarkers.floorMappings[entry.detail.id]?.[String(floorKey)];
+  if (!cal || !floor || Number(dimW) !== cal.width || Number(dimH) !== cal.height) {
+    skipped.push(`${label}：坐标或楼层尚未通过标定`);
+    return null;
+  }
+  const h = { y: floor.y, top: floor.y + 2, bottom: floor.y - 2 };
+  const w = cal.transform(mkx, mky);
   const [c1, c2] = entry.detail.bounds;
   const lo = Math.min(c1[0], c2[0]) - 50, hi = Math.max(c1[0], c2[0]) + 50;
   const zlo = Math.min(c1[1], c2[1]) - 50, zhi = Math.max(c1[1], c2[1]) + 50;
-  if (w.x < lo || w.x > hi || w.z < zlo || w.z > zhi) {
+  if (!Number.isFinite(w.x) || !Number.isFinite(w.z) || w.x < lo || w.x > hi || w.z < zlo || w.z > zhi) {
     skipped.push(`${label}：换算出界 (${w.x.toFixed(0)}, ${w.z.toFixed(0)})`);
     return null;
   }
@@ -322,39 +204,6 @@ function buildZone(entry, cal, floorKey, mkx, mky, dimW, dimH, skipped, label) {
 }
 
 // ---------------------------------------------------------------------------
-// 5) 楼层 → 高度（y/top/bottom）
-// ---------------------------------------------------------------------------
-
-/** 站点楼层 key（'1' 地面 / '-1','-2' 地下 / '2','3' 楼上）→ dump zone 的 y/top/bottom */
-function floorToHeights(mapDetail, floorKey) {
-  const fk = String(floorKey ?? '');
-  // 地面（默认）：不落任何 extents 区间 = 基础层，y=0 与 dump 里地面 zone 一致
-  if (!fk || fk === '1' || fk === '0') return { y: 0, top: 3, bottom: -3 };
-  const layers = (mapDetail.layers || [])
-    .map((l) => {
-      const ext = (l.extents || []).find((e) => Array.isArray(e.height) && Number.isFinite(Number(e.height[0])));
-      if (!ext) return null;
-      return { name: l.name, lo: Number(ext.height[0]), hi: Number(ext.height[1]) };
-    })
-    .filter(Boolean);
-  if (!layers.length) return { y: 0, top: 3, bottom: -3 };
-  const n = Number(fk);
-  if (Number.isFinite(n) && n <= -1) {
-    // 地下：取高度上限 < 0 的层里最靠近地面的（-1），更深的依次（-2 …）
-    const below = layers.filter((l) => l.hi < 0).sort((a, b) => b.hi - a.hi);
-    const l = below[-n - 1] || below[below.length - 1] || below[0];
-    if (l) return { y: (l.lo + l.hi) / 2, top: l.hi, bottom: l.lo };
-  }
-  if (Number.isFinite(n) && n >= 2) {
-    // 楼上：取高度下限 > 0 的层里最矮的（2 层），更高依次（3 …）
-    const above = layers.filter((l) => l.lo > 0).sort((a, b) => a.lo - b.lo);
-    const l = above[n - 2] || above[above.length - 1] || above[0];
-    if (l) return { y: (l.lo + l.hi) / 2, top: l.hi, bottom: l.lo };
-  }
-  return { y: 0, top: 3, bottom: -3 };
-}
-
-// ---------------------------------------------------------------------------
 // 主流程
 // ---------------------------------------------------------------------------
 
@@ -362,7 +211,7 @@ function floorToHeights(mapDetail, floorKey) {
   const dump = JSON.parse(fs.readFileSync(QUEST_DUMP, 'utf8'));
   const mapsDump = JSON.parse(fs.readFileSync(MAPS_DUMP, 'utf8'));
   const mapById = new Map(mapsDump.maps.map((m) => [m.id, m]));
-  const dumpNames = new Set(dump.tasks.map((t) => t.name));
+  const existingOverlay = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {};
   const traderByNick = new Map();
   for (const tr of dump.traders || []) {
     if (tr.nickname) traderByNick.set(tr.nickname, tr.id);
@@ -372,14 +221,14 @@ function floorToHeights(mapDetail, floorKey) {
   console.log('[1/4] 抓任务列表…');
   const all = await fetchTaskList();
   console.log(`[列表] 共 ${all.length} 条任务`);
-  let missing = all.filter((r) => !dumpNames.has(r.name));
+  const knownIds = new Set([...(dump.tasks || []), ...(existingOverlay.tasks || [])].map(t => t.id));
+  let missing = all.filter((r) => !knownIds.has(r.id));
   if (ONLY) missing = missing.filter((r) => r.name.includes(ONLY));
   if (LIMIT) missing = missing.slice(0, LIMIT);
   console.log(`[差异] 站点有、dump 没有：${missing.length} 条${ONLY ? `（过滤 ${ONLY}）` : ''}`);
   if (!missing.length) {
     console.log('没有需要补录的任务。');
     process.exitCode = 0;
-    if (!DRY && fs.existsSync(OUT)) fs.writeFileSync(OUT, JSON.stringify({ fetchedAt: new Date().toISOString(), source: `${BASE}/task`, attribution: '任务说明与坐标来自「逃离塔科夫中文Wiki」（https://www.eftarkov.com），本软件为开源非商业项目，内容版权归原作者所有。', tasks: [] }, null, 1));
     return;
   }
 
@@ -408,16 +257,19 @@ function floorToHeights(mapDetail, floorKey) {
     }
     process.stdout.write(`  [标定] ${mapName} …`);
     const html = await getText(`${BASE}/map/${mapId}`);
-    const cfg = parseMapConfig(html);
-    if (!cfg) { console.log(' 解析失败'); continue; }
-    const cal = calibrateMap(cfg.markers, dump.tasks, mapId, entry.detail, cfg.floors);
-    if (cal) {
-      console.log(` ${cal.pairs} 对样本（用 ${cal.used}），中位偏差 ${cal.median.toFixed(1)}px`);
-      calib.set(mapId, cal);
-      calibReport.push({ mapId, mapName, ...cal, pb: undefined });
-    } else {
-      console.log(' 样本不足（<4），只用归一化');
-      calibReport.push({ mapId, mapName, pairs: 0, note: '样本不足，未校正' });
+    try {
+      const cfg = wikiMarkers.parseMapConfig(html);
+      if (!wikiMarkers.floorMappings[mapId]) throw new Error('楼层映射未验证');
+      const dimensions = new Set(cfg.floors.map(f => f.width + 'x' + f.height));
+      if (dimensions.size !== 1) throw new Error('楼层尺寸不一致');
+      const cal = wikiMarkers.calibrate(entry.detail, cfg);
+      const width = Number(cfg.floors[0].width), height = Number(cfg.floors[0].height);
+      calib.set(mapId, { ...cal, width, height });
+      calibReport.push({ mapId, mapName, validation: cal.validation });
+      console.log(` ${cal.validation.length} 对锁点，最大留一偏差 ${Math.max(...cal.validation.map(a => a.error)).toFixed(2)}m`);
+    } catch (error) {
+      console.log(' 跳过落点：' + error.message);
+      calibReport.push({ mapId, mapName, error: error.message });
     }
     await sleep(200);
   }
@@ -427,7 +279,8 @@ function floorToHeights(mapDetail, floorKey) {
   let zonesTotal = 0;
   const skippedZones = [];
   for (const d of details) {
-    const mapIds = [...new Set(d.cards.map((c) => c.mapId).filter(Boolean))];
+    const namedMaps = text => mapsDump.maps.filter(m => /^[a-f0-9]{24}$/.test(m.id) && text.includes(m.detail.name)).map(m => m.id);
+    const mapIds = [...new Set([...d.cards.map(c => c.mapId).filter(Boolean), ...namedMaps(d.row.mapText || ''), ...d.objTexts.flatMap(namedMaps)])];
     const traderId = traderByNick.get(d.row.trader) || null;
     const objectives = [];
     let idx = 0;
@@ -446,21 +299,24 @@ function floorToHeights(mapDetail, floorKey) {
       }
       // 物品：目标文本能对上物品需求的按 id 挂上（数量照抄）。
       // 匹配用归一化文本（站点写 "WIFI摄像头"，目标写 "Wi-Fi 摄像头"，空格/连字符不保守）
-      const norm = (s) => String(s).toLowerCase().replace(/[\s\-—－_·.、，]/g, '');
+      const norm = (s) => String(s).toLowerCase().replace(/干员/g, '').replace(/[\s\-—－_·.、，]/g, '');
       const item = d.items.find((it) => {
         const inName = norm(it.name), inText = norm(text);
         return inText.includes(inName) || inName.includes(inText.slice(0, 8)) && inText.length <= inName.length + 4;
       });
       const isItemObj = Boolean(item && item.id);
+      const handover = /上交/.test(text);
+      const type = handover ? 'giveItem' : /击杀|消灭/.test(text) ? 'shoot' : /撤离/.test(text) ? 'extract' : isItemObj ? 'plantItem' : 'visit';
+      const count = Number((text.match(/(\d+)\s*(?:名|个|只|次)\s*$/) || [])[1]) || 1;
       objectives.push({
         id: `${d.row.id}-${idx}`,
         // 带物品的目标用 plantItem（放进图里的工具/货物），「本图要带」才会统计它；
         // 纯点位/击杀/对话目标一律 visit
-        type: isItemObj ? 'plantItem' : 'visit',
+        type,
         text,
-        count: 1,
+        count,
         optional: false,
-        maps: card && card.mapId ? [card.mapId] : mapIds,
+        maps: handover ? [] : card && card.mapId ? [card.mapId] : namedMaps(text).length ? namedMaps(text) : mapIds,
         item: null,
         requiredKeys: [],
         itemIds: item ? [item.id] : [],
@@ -490,17 +346,19 @@ function floorToHeights(mapDetail, floorKey) {
         idx++;
       }
     }
+    if (!objectives.length) { console.warn(`[跳过] ${d.row.id} ${d.row.name}: 无目标`); continue; }
     tasks.push({
       id: d.row.id,
       name: d.row.name,
-      nameEn: null,
+      nameEn: d.nameEn || null,
       trader: traderId,
-      level: 1,
+      level: null,
+      ...(d.prestigeStage ? { prestigeStage: d.prestigeStage } : {}),
       stage: 0,
       kappa: false,
       lightkeeper: false,
-      wiki: null,
-      requires: [],
+      wiki: `${BASE}/task/${d.row.id}`,
+      requires: d.requires,
       maps: mapIds,
       objectives,
       _eftarkov: { trader: d.row.trader, mapText: d.row.mapText, items: d.items },
@@ -513,7 +371,7 @@ function floorToHeights(mapDetail, floorKey) {
 
   if (DRY) {
     console.log('[dry-run] 不写文件。任务名清单：');
-    console.log(tasks.map((t) => t.name).join(' | '));
+    console.log(tasks.map(t => `${t.id} ${t.name} 目标 ${t.objectives.length}`).join('\n'));
     return;
   }
 
@@ -523,7 +381,12 @@ function floorToHeights(mapDetail, floorKey) {
     attribution: '任务说明与坐标来自「逃离塔科夫中文Wiki」（https://www.eftarkov.com），本软件为开源非商业项目，内容版权归原作者所有。',
     tasks,
   };
-  fs.writeFileSync(OUT, JSON.stringify(out, null, 1));
+  // 增量更新，保留人工补丁和此前抓取的条目。
+  const previous = existingOverlay;
+  const merged = new Map((previous.tasks || []).map(t => [t.id, t]));
+  for (const task of tasks) merged.set(task.id, task);
+  fs.writeFileSync(OUT + '.tmp', JSON.stringify({ ...previous, ...out, tasks: [...merged.values()] }, null, 1) + '\n');
+  fs.renameSync(OUT + '.tmp', OUT);
   console.log(`[完成] 写入 ${OUT}（${tasks.length} 条）`);
   try {
     fs.mkdirSync(path.dirname(CALIB_OUT), { recursive: true });

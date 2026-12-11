@@ -25,11 +25,10 @@ test('助手：只读查询 mouse,locked 用 Cursor.Clip，不改 ClipCursor、�
   assert.match(api, /ask\('mouse,locked'/, 'mouseLocked() 没走助手查询');
 });
 
-test('主进程：封装 mouseLockedNow 复用现有助手', () => {
-  assert.match(mainSrc, /async function mouseLockedNow\(\)/, '没封装查询');
-  const fn = mainSrc.slice(mainSrc.indexOf('async function mouseLockedNow()'), mainSrc.indexOf('async function toggleBigMap'));
-  assert.match(fn, /autoShotHelper \|\| fgHelper/, '没复用现有助手（会多起进程）');
-  assert.match(fn, /typeof helper\.mouseLocked|typeof h\.mouseLocked/, '没检查助手支持新命令');
+test('锁鼠标、前台和 Ctrl 共用只读窗口状态查询', () => {
+  for (const [name, command] of [['mouseLockedNow', 'mouse'], ['gameForegroundNow', 'foreground'], ['ctrlKeyDown', 'ctrl']]) {
+    assert.ok(mainSrc.includes(`function ${name}() { return readWindowState('${command}'); }`));
+  }
 });
 
 test('识图不做鼠标锁定门控（用户 2026-11-25：误判导致连框都不画）', () => {

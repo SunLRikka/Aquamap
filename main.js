@@ -70,6 +70,7 @@ let appLogFlushing = false;
 
 const mapsData = require('./src/maps-data');
 const questsData = require('./src/quests-data');
+const { createCustomQuestProgressStore } = require('./src/custom-quest-progress');
 const annotations = require('./src/annotations');
 const { TRAY_ICON_PNG_B64 } = require('./src/tray-icon');
 const { readJsonFile } = require('./src/json-file');
@@ -78,7 +79,7 @@ const { detectPrestige, STARTER_QUESTS } = require('./src/prestige');
 const { deleteSessionsBefore } = require('./src/log-cleanup');
 const { fetchGoonReports, pickGoonAlert, GOON_MAP_KEYS } = require('./src/goon-tracker');
 const { ScreenshotWatcher } = require('./src/screenshot-watcher');
-const { AutoShotRunner, createKeyPressHelper, normalizeKeyCombo, keyDisplayName, clampIntervalSec, dryRunRequested } = require('./src/auto-shot');
+const { AutoShotRunner, normalizeKeyCombo, keyDisplayName, clampIntervalSec, dryRunRequested } = require('./src/auto-shot');
 const { createRaidAlerts, MIN_LEAD_SEC, MAX_LEAD_SEC } = require('./src/raid-alerts');
 const { createWidthProbe, sliceOcrText, sliceIsSpecific, ocrLineCandidates, DEFAULT_W: OCR_DEFAULT_W } = require('./src/ocr-width-scan');
 // 截取区域尺寸按屏幕物理高度等比缩放（1K 收窄、4K 放大）—— 见 src/ocr-metrics.js
@@ -86,6 +87,7 @@ const { ocrMetricsFor, OCR_REF_H } = require('./src/ocr-metrics');
 const { createAutoShow } = require('./src/auto-show');
 const { scanLogRoot, mergeQuestProgress } = require('./src/quest-events');
 const { QuestLogWatcher } = require('./src/quest-log-watcher');
+const { QUEST_LOG_DIAGNOSTIC_EVENT, QUEST_LOG_STATES, emptyQuestLogDiagnostic } = require('./src/quest-log-contract');
 const roomClientModule = require('./src/room-client');
 // 自动更新（用户 2026-12-01）：检查/下载/校验 + 解压与替换计划。
 // 两者都是纯逻辑（不依赖 Electron），便于单测；真正"换文件"的是 updater/ 里的 C# 程序。
@@ -114,9 +116,16 @@ const { detectRows, traderListBox, traderStatusBox, statusFromBadge, statusOfCla
 const { migrateQuestFilters } = require('./src/quest-filters');
 const { clockText } = require('./src/time-text');
 const { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, AUTO_SHOT_HOTKEY_DEFAULT, FITNESS_MACRO_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT } = require('./src/hotkey');
+const { keyFromCode, shortcutIdentity, eventShortcut, hookKeyMap, useSystemHotkey, createSystemHotkeyGate } = require('./src/game-hotkey-gate');
 const { FITNESS_MACRO_DELAYS, normalizeFitnessDelays, runFitnessMacro } = require('./src/fitness-macro');
 const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filterHideoutNeeds, filterTaskNeeds } = require('./src/ocr-needs');
 const { hideoutName } = require('./src/hideout-names');
+const { createHideoutLevelStore } = require('./src/hideout-level-store');
+const { recognizeHideoutBar, mergeHideoutCards } = require('./src/hideout-shot');
+const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor } = require('./src/quest-inventory');
+const { recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
+const { QUEST_INVENTORY_FILENAME, IPC_QUEST_INVENTORY_QUEST, IPC_QUEST_INVENTORY_ADJUST,
+  IPC_QUEST_INVENTORY_CHANGED, MODES: INVENTORY_MODES } = require('./src/quest-inventory-contract');
 const { buildUsageIndex, usageFor, groupByMap, mapNamesByKey, KEY_ACQUIRE_NOTES, KEY_ACQUIRE_SPOTS } = require('./src/key-usage');
 const { buildKeySpawnResult, spawnsFor, groupSpawnsByMap } = require('./src/key-spawns');
 // Chromium 子进程日志落点（解决根目录里一直冒 4~6 位数字文件名的问题，见模块头注释）
@@ -138,8 +147,8 @@ try { uiohook = require('uiohook-napi'); } catch (e) { miniLog && miniLog('uioho
 //   4) 目录不可写（exe 在 Program Files、只读盘）：退回 APPDATA，否则直接起不来。
 const USER_DATA_FALLBACK = path.join(app.getPath('appData'), 'tarkov-offline-map');
 const USER_DATA_DIR_NAME = 'Aquamap_data';
-/** 真正不可再生的就这三份，迁目录时只搬它们（Cache 之类丢了无所谓） */
-const USER_DATA_KEEP = ['settings.json', 'annotations.json', 'state.json'];
+/** 不可再生的配置、标注、状态和库存侧文件（Cache 之类可重建） */
+const USER_DATA_KEEP = ['settings.json', 'annotations.json', 'state.json', QUEST_INVENTORY_FILENAME, 'hideout-levels.json', 'hideout-levels-pre-migration.settings.json'];
 
 /**
  * exe 旁边那个数据目录的绝对路径。
@@ -177,7 +186,9 @@ function migrateUserData(from, to) {
     for (const f of USER_DATA_KEEP) {
       const src = path.join(from, f);
       if (!fs.existsSync(src)) continue;
-      fs.copyFileSync(src, path.join(to, f));
+      const dst = path.join(to, f);
+      if (fs.existsSync(dst)) continue;
+      fs.copyFileSync(src, dst, fs.constants.COPYFILE_EXCL);
       n++;
     }
     if (n) appLog(`[userData] 已从 ${from} 迁入 ${n} 个文件到 ${to}`);
@@ -190,6 +201,13 @@ const USER_DATA_DIR = process.env.TAKOV_USER_DATA || (() => {
   const side = exeSideUserDataDir();
   return side && usableUserDataDir(side) ? side : USER_DATA_FALLBACK;
 })();
+// 选定真实目标后再做备份；失败必须抛出，不能落入迁移的降级处理或改选空目录。
+const legacyUserDataDir = path.join(path.dirname(USER_DATA_DIR), 'tarkov-offline-map-temp');
+const legacyUserDataDirs = process.env.TAKOV_USER_DATA ? [] : [legacyUserDataDir, USER_DATA_FALLBACK]
+  .filter(dir => path.resolve(dir).toLowerCase() !== path.resolve(USER_DATA_DIR).toLowerCase());
+const hideoutLevelStore = createHideoutLevelStore(USER_DATA_DIR);
+const questInventoryStore = createQuestInventoryStore(USER_DATA_DIR);
+questInventoryStore.prepare({ legacyUserDataDirs });
 // 旧版本升级：数据目录 2026-11-15 从 `tarkov-offline-map-temp` 改名成 `Aquamap_data`。
 // 用户要求（2026-11-15）：**只要同目录还有旧目录，就把它下面的一切搬到新目录** ——
 // 老用户的配置 / 标注 / 任务进度一个都不能丢；全新用户则直接创建 `Aquamap_data`。
@@ -199,7 +217,7 @@ const USER_DATA_DIR = process.env.TAKOV_USER_DATA || (() => {
 // 改名成了验证目录。迁移只该发生在「数据目录是从 exe 旁边推导出来」的场合。
 try {
   if (process.env.TAKOV_USER_DATA) throw { skip: true };
-  const legacyDir = path.join(path.dirname(USER_DATA_DIR), 'tarkov-offline-map-temp');
+  const legacyDir = legacyUserDataDir;
   if (legacyDir !== USER_DATA_DIR && fs.existsSync(legacyDir)) {
     if (!fs.existsSync(USER_DATA_DIR)) {
       // 新目录还不存在：直接整体改名（最快，也最不容易丢东西）
@@ -230,7 +248,7 @@ try {
         }
       }
       for (const name of fs.readdirSync(legacyDir)) {
-        if (name === 'settings.json') continue;
+        if (name === 'settings.json' && fs.existsSync(newFile)) continue;
         const src = path.join(legacyDir, name);
         const dst = path.join(USER_DATA_DIR, name);
         if (fs.existsSync(dst)) continue;   // 新目录已有就不覆盖
@@ -999,6 +1017,7 @@ const REPO_ROOT = __dirname;
 const RES_DIR = app.isPackaged ? process.resourcesPath : __dirname;
 const DATA_DIR = path.join(REPO_ROOT, 'data');
 const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
+const customQuestProgress = createCustomQuestProgressStore(SETTINGS_FILE, DATA_DIR);
 const ANNOTATIONS_FILE = path.join(app.getPath('userData'), 'annotations.json');
 // OCR 子进程专属的临时目录。见 cleanOcrTmpLeftovers() 上面那段说明 ——
 // 关键是**别再用系统的 %TEMP%**，这样里面的一切都是我们自己的，清起来不会误伤别人。
@@ -1736,6 +1755,11 @@ function clearEconIndexes() {
 }
 
 /** 当前生效的模式键（主进程各处读"这个模式的进度/等级"都用它） */
+function effectiveHideoutLevels(mode) {
+  try { return hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode[mode] || {}; }
+  catch (error) { appLog('[hideout] 等级读取失败：' + error.message); return hideoutSlice(settings, mode); }
+}
+
 function currentGameMode() {
   return isMode(state.gameMode) ? state.gameMode : 'regular';
 }
@@ -1747,15 +1771,215 @@ function needsOfItem(itemId, mode) {
   ensureNeedsIndex();
   noteEconUsed();
   // 任务需求：已完成的任务不再提示（连「需战局内带出」一起消失 —— 那个红字是给还在做的任务看的）
-  const tasks = reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames()) : [];
+  // 任务持有量是本地数据，真实 PVPS 模式也独立扣减；损坏库存不得显示为 0。
+  let taskSummary = null;
+  let inventoryUnavailable = false;
+  if (reqDump) {
+    try {
+      taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(), mode, itemId,
+        doneIds: inventoryDoneIds(mode), inventory: questInventoryStore.read() });
+    } catch (e) {
+      inventoryUnavailable = true;
+      appLog(`[quest-inventory] 查价库存不可用：${e.message}`);
+    }
+  }
+  const tasks = taskSummary ? taskSummary.rows : reqDump ? filterTaskNeeds(taskNeedsFor(reqDump, mode, itemId), doneTaskNames(mode)) : [];
   // 藏身处需求：只留"还没建到的那几级"。过滤必须用 normalizedName（filterHideoutNeeds 的 key），
   // 所以先过滤再翻中文名 —— 反过来查表就永远匹配不上。
   // 等级按**当前模式**取（PVE 和 PVP 的藏身处进度是两份）。
   const hideoutRaw = hideoutNeedIndex ? hideoutNeedsFor(hideoutNeedIndex, itemId) : [];
-  const hideout = filterHideoutNeeds(hideoutRaw, hideoutSlice(settings, currentGameMode()))
+  const hideout = filterHideoutNeeds(hideoutRaw, effectiveHideoutLevels(mode))
     .map((h) => ({ ...h, module: hideoutName(h.module) }));
-  if (!tasks.length && !hideout.length) return empty;
-  return summarizeNeeds(tasks, hideout, 3);
+  const result = summarizeNeeds(tasks, hideout, 3);
+  if (taskSummary && taskSummary.totalRequired > 0) {
+    result.inventory = { held: taskSummary.held, remaining: taskSummary.remaining, totalRequired: taskSummary.totalRequired };
+  }
+  if (inventoryUnavailable) result.inventoryUnavailable = true;
+  return result;
+}
+
+// 渲染层原有任务线/图闭包与日志逻辑已把有效推断写入各模式的 done 集合。
+function inventoryDoneIds(mode) {
+  const progress = questSlice(settings, mode);
+  return new Set(progress.done);
+}
+
+function inventoryRequest(e, request, idKey) {
+  const allowed = [mainWin, bigmapWin].some(win => win && !win.isDestroyed() && e.sender === win.webContents);
+  if (!allowed || !e.senderFrame || e.senderFrame !== e.sender.mainFrame) throw new Error('Invalid inventory sender');
+  const url = new URL(e.senderFrame.url);
+  if (url.protocol !== 'app:' || url.hostname !== 'renderer' || url.pathname !== '/map.html') throw new Error('Invalid inventory page');
+  if (!request || typeof request !== 'object' || Array.isArray(request) || !INVENTORY_MODES.includes(request.mode)) throw new Error('Invalid inventory request');
+  if (request.mode !== currentGameMode()) throw new Error('Inventory mode has changed');
+  const id = request[idKey];
+  if (typeof id !== 'string' || !id.length || id !== id.trim() || ['__proto__', 'constructor', 'prototype'].includes(id)) throw new Error('Invalid inventory ID');
+  return request;
+}
+
+function readQuestInventory(e, request) {
+  const { mode, questId } = inventoryRequest(e, request, 'questId');
+  ensureNeedsIndex();
+  const tasks = ensureQuestTasks();
+  if (!tasks.some(task => task.id === questId)) throw new Error('Unknown quest');
+  if (!reqDump) throw new Error('Quest requirements unavailable');
+  return questInventoryFor({ dump: reqDump, tasks, mode, questId, doneIds: inventoryDoneIds(mode),
+    inventory: questInventoryStore.read(), itemNameById: id => questItemNames?.[id] || econById?.get(id)?.name });
+}
+
+function adjustQuestInventory(e, request) {
+  const { mode, itemId, delta } = inventoryRequest(e, request, 'itemId');
+  if (delta !== 1 && delta !== -1) throw new Error('Invalid inventory delta');
+  ensureNeedsIndex();
+  const table = reqDump?.modes?.[recipeMode(mode)];
+  if (!table || !Object.prototype.hasOwnProperty.call(table, itemId)) throw new Error('Unknown task inventory item');
+  const changed = questInventoryStore.adjust({ mode, itemId, delta });
+  notifyInventoryChanged(changed);
+  return changed;
+}
+
+// 仓库识别只读取会话内已收集的截图或用户手动选择的图片。
+let stashPreview = null;
+let stashShotOwner = null;
+let stashOwnerDestroyed = null;
+async function previewStashShot(e, request) {
+  const { mode } = inventoryRequest(e, { ...request, scope: 'stash' }, 'scope');
+  const roiMode = request.roiMode ?? 'auto';
+  if (!['auto', 'container', 'stash'].includes(roiMode)) throw new Error('无效仓库识别区域');
+  const ids = request.screenshotIds ?? [];
+  if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length) {
+    throw new Error('无效截图选择');
+  }
+  if (questShotBusy) throw new Error('OCR 正在识别，请稍后重试');
+  stashPreview = null;
+  questShotBusy = true;
+  try {
+    let files;
+    if (ids.length) {
+      if (questShot?.mode !== 'stash' || stashShotOwner !== e.sender) throw new Error('截图会话已失效，请重新收集');
+      const captured = new Map(questShot.files.map(f => [f.name, f.path]));
+      if (ids.some(id => !captured.has(id))) throw new Error('截图会话中没有选中的文件');
+      const selected = new Set(ids);
+      files = questShot.files.filter(file => selected.has(file.name)).map(file => file.path);
+    } else {
+      const picked = await dialog.showOpenDialog({ title: '选择仓库截图', properties: ['openFile', 'multiSelections'], filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }] });
+      if (picked.canceled || !picked.filePaths.length) return null;
+      files = picked.filePaths.map(file => ({ file, time: fs.statSync(file).mtimeMs }))
+        .sort((a, b) => a.time - b.time || a.file.localeCompare(b.file, undefined, { numeric: true }))
+        .map(entry => entry.file);
+    }
+    if (mode !== currentGameMode()) throw new Error('游戏模式已切换，请重新识别');
+    ensureNeedsIndex();
+    const taskTable = reqDump?.modes?.[recipeMode(mode)];
+    if (!taskTable || !ensureEconIndex() || !econByText) throw new Error('物品资料正在加载，请稍后重试');
+    const table = { ...taskTable };
+    for (const itemId of (hideoutNeedIndex || new Map()).keys()) {
+      if (!Object.hasOwn(table, itemId)) table[itemId] = [];
+    }
+    const results = [];
+    for (const file of files) {
+      const img = nativeImage.createFromPath(file);
+      if (img.isEmpty()) throw new Error('无法读取截图，请确认文件格式');
+      const { width, height } = img.getSize();
+      // 旧版离线 OCR helper 使用 ASCII 文件路径。手选包含中文的路径时，
+      // 仅复制到既有的截图临时根目录，OCR 完成后清理副本。
+      let ocrFile = file, scratch = null;
+      let result;
+      try {
+        if (/[^\x00-\x7F]/.test(file)) {
+          fs.mkdirSync(QUEST_SHOT_TMP_ROOT, { recursive: true });
+          scratch = fs.mkdtempSync(path.join(QUEST_SHOT_TMP_ROOT, 'stash-'));
+          ocrFile = path.join(scratch, 'capture' + path.extname(file).toLowerCase());
+          fs.copyFileSync(file, ocrFile);
+        }
+        result = await recognizeStashImage({ width, height, pixels: img.toBitmap(), roiMode,
+          byText: econByText, taskItems: table, ocrBox: box => runOcrFile(ocrFile, box) });
+      } finally {
+        if (scratch) {
+          try { fs.unlinkSync(ocrFile); } catch {}
+          try { fs.rmdirSync(scratch); } catch {}
+        }
+      }
+      results.push(result);
+    }
+    if (mode !== currentGameMode()) throw new Error('游戏模式已切换，请重新识别');
+    const inventory = questInventoryStore.read().byMode[mode];
+    const { matched, unresolved } = mergeStashResults(results);
+    const rows = matched.map(row => {
+      const item = econById?.get(row.itemId);
+      const icon = item?.icon || `${row.itemId}-icon.webp`;
+      const safeIcon = /^[a-zA-Z0-9_.-]+$/.test(icon) && fs.existsSync(path.join(DATA_DIR, 'item-icons', icon));
+      return { ...row, expected: inventory[row.itemId] || 0, previousHeld: inventory[row.itemId] || 0,
+        firstSeen: !Object.hasOwn(inventory, row.itemId), iconUrl: safeIcon ? `app://data/item-icons/${icon}` : '' };
+    });
+    stashPreview = { mode, sender: e.sender, rows };
+    return { mode, rows, unresolved, images: files.length };
+  } finally { questShotBusy = false; }
+}
+function confirmStashShot(e, request) {
+  const { mode } = inventoryRequest(e, { ...request, scope: 'stash' }, 'scope');
+  if (!stashPreview || stashPreview.mode !== mode || stashPreview.sender !== e.sender || !Array.isArray(request.rows)) throw new Error('识别预览已失效');
+  const allowed = new Map(stashPreview.rows.map(row => [row.itemId, row]));
+  const rows = request.rows.map(({ itemId, held }) => {
+    const row = allowed.get(itemId);
+    if (!row) throw new Error('未知仓库物品');
+    return { itemId, held, expected: row.expected };
+  });
+  const changes = questInventoryStore.setCounts({ mode, rows });
+  stashPreview = null;
+  for (const change of changes) notifyInventoryChanged(change);
+  return changes;
+}
+
+function reconcileQuestInventoryProgress(previousQuests, onlyMode) {
+  const requests = [];
+  for (const mode of onlyMode ? [onlyMode] : INVENTORY_MODES) {
+    const before = questSlice({ quests: previousQuests }, mode).done;
+    const after = questSlice(settings, mode).done;
+    const oldDone = new Set(before), newDone = new Set(after);
+    if (!before.some(id => !newDone.has(id)) && !after.some(id => !oldDone.has(id))) continue;
+    // 日志首次回填可能包含数月前的完成通知；这些任务早已交付，不能消费现在的物资。
+    const historical = new Set(questLogProgress?.modes?.[mode]?.done || []);
+    for (const event of questLogEvents) {
+      if (event.mode === mode && event.status === 'completed' && Number(event.dt) >= questInventoryLogStart) historical.delete(event.questId);
+    }
+    const baseline = [...before, ...after.filter(id => historical.has(id) && !oldDone.has(id))];
+    requests.push({ mode, before: baseline, after });
+  }
+  if (!requests.length) return null;
+  ensureNeedsIndex();
+  const tasks = ensureQuestTasks();
+  return questInventoryStore.reconcileDoneBatch(requests.map(request => ({ ...request, dump: reqDump, tasks })));
+}
+
+function notifyInventoryChanged(changed) {
+  // 保存成功后独立通知本机地图窗口，不走 room/broadcast。
+  for (const win of [mainWin, bigmapWin]) {
+    if (win && !win.isDestroyed()) {
+      try { win.webContents.send(IPC_QUEST_INVENTORY_CHANGED, changed); } catch {}
+    }
+  }
+  refreshOcrInventory(changed);
+}
+
+function adjustOcrInventory(e, request) {
+  const p = ocrPricePayload;
+  if (!ocrPriceWin || ocrPriceWin.isDestroyed() || e.sender !== ocrPriceWin.webContents || e.senderFrame !== e.sender.mainFrame || e.senderFrame.url !== 'app://renderer/ocr-price.html') throw new Error('Invalid OCR inventory sender');
+  if (!p || !request || request.mode !== p.mode || request.itemId !== p.itemId || p.mode !== currentGameMode()) throw new Error('OCR item or mode has changed');
+  const iv = needsOfItem(p.itemId, p.mode).inventory;
+  if (!iv) throw new Error('No task inventory requirement');
+  const delta = request.action === 'fill' ? iv.remaining : request.action === 'add' ? 1 : request.action === 'remove' ? -1 : null;
+  if (delta == null) throw new Error('Invalid OCR inventory action');
+  const changed = questInventoryStore.applyDelta({ mode: p.mode, itemId: p.itemId, delta });
+  notifyInventoryChanged(changed);
+  return changed;
+}
+
+function refreshOcrInventory({ mode, itemId }) {
+  const payload = ocrPricePayload;
+  if (!payload || payload.mode !== mode || mode !== currentGameMode() || payload.itemId !== itemId ||
+      !ocrPriceWin || ocrPriceWin.isDestroyed() || !ocrPriceWin.isVisible()) return;
+  try { showOcrPriceWin({ ...payload, needs: needsOfItem(itemId, mode) }); }
+  catch (e) { appLog(`[quest-inventory] 浮窗刷新失败：${e.message}`); }
 }
 
 // 已完成任务的名字（折叠后），给 OCR 浮窗过滤"这个任务还要不要这件东西"用。
@@ -1763,8 +1987,8 @@ function needsOfItem(itemId, mode) {
 // requirements-dump 里只有任务名、没有 id，所以只能按名字对。
 // **按模式取**：PVP 做完的任务在 PVE 里可能还没做（用户 2026-11-12 要求分开）。
 let doneTaskNameCache = null;
-function doneTaskNames() {
-  const ids = questSlice(settings, currentGameMode()).done;
+function doneTaskNames(mode = currentGameMode()) {
+  const ids = questSlice(settings, mode).done;
   // 一个都没勾完成：直接空集合（别为了这个去读 880KB 的任务表）
   if (!ids.length) return new Set();
   const sig = ids.join(',');
@@ -1961,7 +2185,7 @@ function keyInfo(id, modeArg) {
     // 藏身处需求：已经建到的等级同样不再提示。过滤必须用 normalizedName（filterHideoutNeeds 的 key），
     // 所以先过滤再翻中文名 —— 反过来查表就永远匹配不上。
     hideout: hideoutNeedIndex
-      ? filterHideoutNeeds(hideoutNeedsFor(hideoutNeedIndex, id), hideoutSlice(settings, currentGameMode()))
+      ? filterHideoutNeeds(hideoutNeedsFor(hideoutNeedIndex, id), effectiveHideoutLevels(currentGameMode()))
         .map((h) => ({ ...h, module: hideoutName(h.module) }))
       : [],
   };
@@ -2038,6 +2262,7 @@ async function runOcrFile(file, box) {
 // 以前 12 张封顶，商人页要滚着截十几个商人，第 13 张直接被丢掉。
 let questShot = null;                 // { id, dir, mode, files: [{ name, path, thumb, w, h, at }] }
 let questTasks = null;                // quests-dump.json 的 tasks（懒加载）
+let questItemNames = null;
 let questShotSeq = 0;                 // 每次会话递增，避免迟到的广播串到下一轮
 /**
  * 正在跑 OCR 识别（识别任务截图期间）。
@@ -2059,7 +2284,32 @@ function questShotSnapshot() {
   };
 }
 
+function emptyShotSnapshot() {
+  return { active: false, limit: 0, mode: 'character', files: [] };
+}
+
+function verifyStashShotSender(e) {
+  inventoryRequest(e, { mode: currentGameMode(), scope: 'stash' }, 'scope');
+}
+
+function removeCollectedShot(name, stash) {
+  if (!questShot || (questShot.mode === 'stash') !== stash) return emptyShotSnapshot();
+  if (!questShotBusy) {
+    const i = questShot.files.findIndex((f) => f.name === name);
+    if (i >= 0) {
+      try { fs.unlinkSync(questShot.files[i].path); } catch {}
+      questShot.files.splice(i, 1);
+    }
+  }
+  return questShotSnapshot();
+}
+
 function questShotCleanup() {
+  if (stashShotOwner && stashOwnerDestroyed) {
+    try { stashShotOwner.removeListener('destroyed', stashOwnerDestroyed); } catch {}
+  }
+  stashShotOwner = null;
+  stashOwnerDestroyed = null;
   if (!questShot) return;
   try { fs.rmSync(questShot.dir, { recursive: true, force: true }); } catch {}
 }
@@ -2067,12 +2317,13 @@ function questShotCleanup() {
 /** 开一轮：建临时目录，之后每来一张新截图就复制进去。
  *  换模式 = 换一整轮（角色页和商人页的截图混在一起识别没有意义）。 */
 function questShotStart(mode) {
+  if (questShotBusy) return questShotSnapshot();
   questShotCleanup();
   questShotSeq += 1;
   const id = `${Date.now()}-${questShotSeq}`;
   const dir = questShotTempDir(id);
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { appLog(`[quest-shot] 建临时目录失败：${e.message}`); }
-  const m = mode === 'trader' ? 'trader' : 'character';
+  const m = ['trader', 'hideout', 'stash'].includes(mode) ? mode : 'character';
   questShot = { id, dir, mode: m, files: [] };
   appLog(`[quest-shot] 开始收集截图（${m}，不限张数）dir=${dir}`);
   return questShotSnapshot();
@@ -2128,7 +2379,9 @@ function questShotTakeFile(fileName) {
   const entry = { name: fileName, thumb, w, h, at: Date.now() };
   questShot.files.push({ ...entry, path: dst });
   appLog(`[quest-shot] 收到第 ${idx} 张：${fileName} (${w}x${h})`);
-  if (mainWin && !mainWin.isDestroyed()) {
+  if (questShot.mode === 'stash') {
+    try { if (stashShotOwner && !stashShotOwner.isDestroyed()) stashShotOwner.send('stash-shot:file', entry); } catch {}
+  } else if (mainWin && !mainWin.isDestroyed()) {
     try { mainWin.webContents.send('quest-shot:file', entry); } catch {}
   }
 }
@@ -2142,6 +2395,7 @@ function ensureQuestTasks() {
     const ov = questsData.applyQuestsOverlay(dump, DATA_DIR);
     if (ov.applied || ov.patched) appLog(`任务表懒加载：合入补录 ${ov.applied} 条` + (ov.patched ? `，补丁 ${ov.patched} 处` : ''));
     questTasks = Array.isArray(dump.tasks) ? dump.tasks : [];
+    questItemNames = dump.items || {};
   } catch (e) {
     appLog(`[quest-shot] 任务数据读取失败：${e.message}`);
     questTasks = [];
@@ -2200,7 +2454,7 @@ function broadcastQuestShotProgress(p) {
 
 /** 识别本轮所有截图，返回匹配结果 */
 async function questShotRecognize() {
-  if (!questShot) return { ok: false, error: '没有正在进行的截图会话' };
+  if (!questShot || questShot.mode === 'stash') return { ok: false, error: '没有正在进行的截图会话' };
   if (!questShot.files.length) return { ok: false, error: '还没有截到图' };
   if (questShotBusy) return { ok: false, error: '正在识别中，请稍等' };
   // 现在只有 PaddleOCR 一个引擎了：没就绪就直接报错，
@@ -2211,7 +2465,8 @@ async function questShotRecognize() {
     return { ok: false, error: 'OCR 引擎未就绪（PaddleOCR 加载失败），稍后再试' };
   }
   const files = [...questShot.files];
-  const mode = questShot.mode === 'trader' ? 'trader' : 'character';
+  const mode = questShot.mode;
+  const hideoutCards = [];
   const lines = [];
   let failed = 0;
   const t0 = Date.now();
@@ -2223,7 +2478,14 @@ async function questShotRecognize() {
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       broadcastQuestShotProgress({ done: i, total: files.length, row: 0, rows: 0, phase: 'image' });
-      if (mode === 'trader') {
+      if (mode === 'hideout') {
+        const img = nativeImage.createFromPath(f.path);
+        if (img.isEmpty()) { failed++; continue; }
+        const { width, height } = img.getSize();
+        const cards = await recognizeHideoutBar(width, height, img.toBitmap(), box => runOcrFile(f.path, box));
+        if (!cards.length) failed++;
+        hideoutCards.push(...cards);
+      } else if (mode === 'trader') {
         const rows = await recognizeTraderImage(f, (row, rows) => {
           broadcastQuestShotProgress({ done: i, total: files.length, row, rows, phase: 'row' });
         });
@@ -2239,6 +2501,7 @@ async function questShotRecognize() {
   } finally {
     questShotBusy = false;
   }
+  if (mode === 'hideout') return { ok: true, mode, images: files.length, failed, matched: mergeHideoutCards(hideoutCards) };
   const index = buildQuestIndex(ensureQuestTasks());
   const res = matchQuestLines(lines, index);
   const byStatus = { active: 0, done: 0, failed: 0, unknown: 0 };
@@ -2608,7 +2871,7 @@ function detectGameDirs() {
   ];
   for (const r of roots) logsCandidates.push(path.join(r, 'build', 'Logs'), path.join(r, 'Logs'));
   const firstExisting = (list) => list.find((p) => {
-    try { return fs.existsSync(p); } catch { return false; }
+    try { return fs.statSync(p).isDirectory(); } catch { return false; }
   }) || null;
 
   return {
@@ -2620,14 +2883,10 @@ function detectGameDirs() {
 }
 
 // ---------------------------------------------------------------------------
-// 全局快捷键（OCR 查价 / 自动截图开关）
+// 游戏快捷键（OCR 查价 / 雷达 / 大地图）
 // ---------------------------------------------------------------------------
-// 归一化/校验放在 src/hotkey.js（纯函数，有单测）：能认的写法统一成标准写法，
-// 认不出的判非法（回退默认键），避免把非法字符串塞给 globalShortcut.register 抛异常。
-// 注册结果会广播给设置页 —— 注册失败的唯一症状就是"按了没反应"，必须让它看得见。
-//
-// 两个键共用同一套注册/回滚/广播逻辑：新键注册不上时把旧键接回去，
-// 否则用户改错一次，这个功能就整个没了，还得自己去翻 settings.json。
+// 绑定配置与系统注册分开。普通字符和组合键使用非拦截监听；
+// 只有必要的功能键在确认游戏为前台时注册，Aquamap 内由渲染层派发。
 const HOTKEY_SLOTS = {
   ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null },      // 当前真正注册成功的键（null = 没注册上）
   autoShotHotkey: { label: '自动截图开关', now: null, extra: [], prevWant: null, err: null },
@@ -2646,79 +2905,37 @@ const HOTKEY_SLOTS = {
  * @param {Function} action 按下时要干的事
  * @returns {{accel:string, ok:boolean, error:string|null, active:string|null, warn:string}}
  */
+function clearGameHotkey(name) {
+  foregroundHotkeyGate?.release(name);
+  clearLetterHotkey(name);
+  const slot = HOTKEY_SLOTS[name];
+  slot.now = null;
+  slot.action = null;
+  slot.system = false;
+  slot.localLastAt = 0;
+  slot.extra = [];
+}
+
 function applyHotkey(name, input, defaultAccel, action) {
   const slot = HOTKEY_SLOTS[name];
   const want = normalizeAccelerator(input) || defaultAccel;
-  // 先把这个槽位占过的所有组合都放开（主键 + Shift 变体）
-  for (const acc of [slot.now, ...(slot.extra || [])]) {
-    if (acc) { try { globalShortcut.unregister(acc); } catch {} }
-  }
-  slot.now = null;
-  slot.extra = [];
-  clearLetterHotkey(name);   // 这个槽位以前若是字母监听，一并清掉
-
-  // 单个字母/数字：**不能**用 globalShortcut —— 它会把键全局吞掉，用户在浏览器、
-  // 聊天框里按 M 就打不出字（用户 2026-11-25）。改走 uiohook：只观察、不拦截，
-  // 且只在游戏锁住鼠标时响应，解锁状态让键正常输入。
-  // uiohook 没加载成功时退回 globalShortcut（会吞键，但至少热键能用）。
-  // 单键（字母/数字/F1~F12）一律走 uiohook：globalShortcut 会全局吞键，
-  // 把游戏自己的 F2 截图键也吃了（用户 2026-11-26 实测确认）。
-  //
-  // **大地图例外**（用户 2026-11-26）：塔科夫用 Raw Input，uiohook 这种低级键盘钩子
-  // 在游戏里**收不到按键**（实测：只有本软件窗口是焦点时才响应）。
-  // 大地图必须在游戏里能用 → 它走 globalShortcut（系统级热键，Raw Input 拦不住）。
-  // 代价是 M/F8 这类键被全局接管 —— 它们不是打字键，影响比 F2 小得多。
-  const needSystemHotkey = SYSTEM_HOTKEY_NAMES.includes(name);
-  if (uiohook && /^([A-Za-z0-9]|F([1-9]|1[0-2]))$/.test(want) && !needSystemHotkey) {
-    registerLetterHotkey(name, want, action);
-    slot.now = want;
-    slot.err = null;
-    return;
-  }
-
-  /**
-   * **按住 Shift 也要能触发**（用户 2026-11-23）：
-   * 跑步时手一直压着 Shift，按 F2/F6 实际发出的是 Shift+F2 —— 而 Windows 的
-   * RegisterHotKey 是"修饰键完全匹配"才算命中，只注册裸 F2 的话这一下直接漏掉。
-   * 所以主键之外再注册一个 Shift+键 的变体（用户自己配的键已经带 Shift 就不重复注册）。
-   */
-  const combos = [want];
-  if (!/shift\+/i.test(want)) combos.push('Shift+' + want);
-
-  let ok = false;
-  let error = null;
-  for (const acc of combos) {
-    let one = false;
-    try {
-      one = globalShortcut.register(acc, action);
-    } catch (e) {
-      error = (e && e.message) ? e.message : String(e);
-    }
-    if (!one) continue;
-    ok = true;
-    if (!slot.now) slot.now = acc;
-    else slot.extra.push(acc);
-  }
-  if (ok) {
-    slot.err = null;
-    appLog(`${slot.label}快捷键已注册：${[slot.now, ...slot.extra].join(' / ')}`);
-  } else {
-    slot.err = error || '注册失败（可能被其它程序占用）';
-    appLog(`${slot.label}快捷键注册失败：${want} —— ${slot.err}`);
-    const prev = slot.prevWant;
-    if (prev && prev !== want) {
-      try {
-        if (globalShortcut.register(prev, action)) { slot.now = prev; ok = true; slot.err = null; }
-      } catch {}
-    }
-  }
+  clearGameHotkey(name);
+  const key = want.split('+').pop();
+  const observable = inputHookOn && [...getHookKeys().values()].includes(key);
+  const system = useSystemHotkey(name, want, observable);
+  slot.now = want;
+  slot.action = action;
+  slot.system = system;
   slot.prevWant = want;
-  // 落盘的是归一化后的写法：手改配置写成 ctrl+alt+q 也会被纠正成标准写法
+  slot.err = !observable && !system ? '游戏内按键监听不可用，本应用内仍可使用' : null;
+  if (observable && !system) registerLetterHotkey(name, want, action);
   if (settings && settings[name] !== want) {
     settings = { ...settings, [name]: want };
     saveSettings();
   }
-  return { accel: want, ok, error: slot.err, active: slot.now, warn: acceleratorAdvice(want) };
+  // 绑定配置与占用状态分离，只有前台检测通过后才注册系统功能键。
+  if (system) void syncSystemHotkeysForForeground();
+  return { accel: want, ok: true, error: slot.err, active: want, warn: [acceleratorAdvice(want), slot.err].filter(Boolean).join('；') };
 }
 
 /** OCR 查价快捷键：注册结果广播给设置页的提示行 */
@@ -2728,40 +2945,9 @@ function applyOcrHotkey(input) {
   return info;
 }
 
-/**
- * 快捷键切换自动截图开关。
- * 和设置页那个复选框走同一条路：改配置 → 落盘 → syncAutoShot()（启停 runner）→ 广播，
- * 所以按 F4 之后设置页的勾、状态栏那行都会立刻跟着变，不会出现"勾着但其实没跑"。
- * @returns {boolean} 切换后的状态（true = 已开启）
- */
-function toggleAutoShot() {
-  const on = !(settings && settings.autoShot && settings.autoShot.enabled);
-  settings = { ...settings, autoShot: { ...settings.autoShot, enabled: on } };
-  saveSettings();
-  syncAutoShot();
-  try { broadcast({}); } catch {}
-  // 游戏在前台时看不到界面：开/关都给一声确认音（设置里关掉"声音提示"就不响）。
-  // 走 raidAlert 这条通道是为了复用渲染层现成的 beep；提示音是**事件**不是状态，
-  // 广播完立刻清掉，否则后面每条状态推送都会再响一遍。
-  try {
-    broadcast({ raidAlert: { kind: on ? 'autoshot-on' : 'autoshot-off', at: Date.now(), remain: 0 } });
-  } catch {}
-  state.raidAlert = null;
-  appLog(`[autoshot] 快捷键切换：${on ? '开启' : '关闭'}`);
-  return on;
-}
-
-/** 自动截图开关快捷键：默认 F4，可在设置页改（注册结果同样广播回设置页） */
+/** 旧配置仍向设置页回报状态，F4 留给游戏。 */
 function applyAutoShotHotkey(input) {
-  const info = applyHotkey('autoShotHotkey', input, AUTO_SHOT_HOTKEY_DEFAULT, () => toggleAutoShot());
-  // 用户 2026-11-26：把开关热键设成 F2（和游戏截图键同一个）时，
-  // 我们模拟按 F2 截图 → 又被自己的热键接住 → 自己触发自己，还吞掉游戏按键。
-  try {
-    const shotKey = String((settings.autoShot && settings.autoShot.key) || '').toUpperCase();
-    if (shotKey && String(want).toUpperCase() === shotKey) {
-      appLog(`[hotkey] 警告：自动截图开关热键和游戏截图键都是 ${want}，两者会互相触发，建议换一个（如 F4）`);
-    }
-  } catch {}
+  const info = { accel: input || AUTO_SHOT_HOTKEY_DEFAULT, ok: false, active: null, disabled: true };
   try { broadcast({ autoShotHotkey: info }); } catch {}
   return info;
 }
@@ -2817,12 +3003,7 @@ function clearFitnessHold() {
 }
 
 function ensureFitnessMacroHelper() {
-  if (!fitnessMacroHelper) {
-    fitnessMacroHelper = createKeyPressHelper({
-      log: (msg) => appLog(`[fitness] ${msg}`),
-    });
-  }
-  return fitnessMacroHelper;
+  throw new Error('本地修复版已禁用模拟输入');
 }
 
 function stopFitnessMacro() {
@@ -2840,8 +3021,8 @@ function stopFitnessMacro() {
  */
 async function triggerFitnessMacro() {
   if (!settings || !settings.fitnessMacroEnabled || fitnessMacroRunning) return;
-  fitnessMacroRunning = true;
   const helper = ensureFitnessMacroHelper();
+  fitnessMacroRunning = true;
   let cancelReason = '';
   try {
     const fg = await helper.gameForeground();
@@ -2976,14 +3157,13 @@ function loadSettings() {
     miniRotate: false,           // 雷达是否随角色朝向旋转（默认 false = 固定地图方向）
     // 点击穿透固定开启（设置项 2026-11-15 删除）：雷达不挡游戏鼠标，右下角「解锁」小条仍可临时恢复操作
     miniClickThrough: true,
-    // 定时自动截图（默认关）：按配置的间隔替你按一次游戏截图键，
-    // 让游戏写出带坐标的截图 -> 定位/轨迹持续刷新。按键可配置（游戏内改过截图键就填那个）
+    // 键名和间隔保留给旧存档及设置页。此版本只接受手动截图。
     autoShot: {
-      enabled: true,
+      enabled: false,
       intervalSec: 15,          // 1~600 秒
       key: 'F2',                // 键名用 DOM e.code 那套写法（PrintScreen / F12 / KeyP …）
     },
-    // 自动截图开关的全局快捷键（Electron accelerator 写法，默认 F4，设置页可改）
+    // 旧快捷键只用于回显。
     autoShotHotkey: AUTO_SHOT_HOTKEY_DEFAULT,
     // 小地图雷达开关的全局快捷键（默认 F6）
     miniHotkey: MINI_HOTKEY_DEFAULT,
@@ -3231,8 +3411,9 @@ function loadSettings() {
       appLog('大地图快捷键从旧的默认 M 迁移到 ' + defaults.bigMapHotkey);
     }
   }
-  // 健身宏开关：老存档没有这个字段 -> 默认关；手改字符串也按布尔处理
-  merged.fitnessMacroEnabled = merged.fitnessMacroEnabled === true;
+  // 即使旧存档开启过自动截图或健身宏，加载后也统一关闭。
+  merged.fitnessMacroEnabled = false;
+  merged.autoShot.enabled = false;
   merged.fitnessMacroDelays = normalizeFitnessDelays(merged.fitnessMacroDelays);
   // 其它楼层的标记怎么画：认不出来的值回默认；老存档只有 showAllMarkers 的按它推导
   {
@@ -3312,7 +3493,7 @@ function loadSettings() {
     merged.hideoutLevelsByMode = out;
   }
   // 配置中的目录无效时，自动探测游戏目录兜底
-  const exists = (p) => { try { return !!p && fs.existsSync(p); } catch { return false; } };
+  const exists = (p) => { try { return !!p && fs.statSync(p).isDirectory(); } catch { return false; } };
   if (!exists(merged.logsPath) || !exists(merged.screenshotsPath)) {
     const det = detectGameDirs();
     // 日志目录：探测不到就清空（老存档里那个不存在的假默认路径也一起清掉），
@@ -3336,7 +3517,8 @@ let settingsDirty = false;
 const SETTINGS_SAVE_DELAY = 80; // 合并窗口：连点几下只落一次盘
 
 function settingsBody() {
-  try { return JSON.stringify(settings, null, 2); } catch { return null; }
+  try { return JSON.stringify(customQuestProgress.forDisk(settings), null, 2); }
+  catch (error) { appLog(`[custom-quests] 保存失败: ${error.message}`); return null; }
 }
 
 function scheduleSettingsSave() {
@@ -3741,6 +3923,7 @@ function mergedDump() {
     // 还没 load（理论上不会：app:// 请求都发生在 load 之后）—— 退回老路，保证能用
     raw = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'maps-dump.json'), 'utf-8'));
     mapsData.applyOverlay(raw.maps, DATA_DIR);
+    mapsData.applyOverlay(raw.maps, DATA_DIR, 'custom_markers.json');
     mapsData.applyExtractFixes(raw.maps, DATA_DIR);
     mapsData.applyExtractConditions(raw.maps, DATA_DIR);
     mapsData.applyBossOverlay(raw.maps, DATA_DIR);
@@ -3854,9 +4037,74 @@ let raidAlertTimer = null;
 let autoShow = null;
 // 日志识别任务：事件去重 + 按模式合并后的快照；Watcher 只负责把新通知喂进来。
 let questLogWatcher = null;
+const questInventoryLogStart = Date.now();
 let questLogEvents = [];
-const questLogSeen = new Set();
+const questLogSeen = new Map();
 let questLogProgress = null;
+let questLogRoot = null;
+let questLogHistoryTimer = null;
+let questLogDiagnostic = emptyQuestLogDiagnostic();
+
+// 独立的本机 IPC，仅发送契约字段，不进入通用 state / 房间 / 诊断落盘。
+function publishQuestLogDiagnostic(snapshot) {
+  const event = snapshot.lastEvent;
+  const error = snapshot.lastError;
+  const safeCode = (value) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value) ? value : 'UNKNOWN';
+  questLogDiagnostic = {
+    state: Object.values(QUEST_LOG_STATES).includes(snapshot.state) ? snapshot.state : QUEST_LOG_STATES.ERROR,
+    session: typeof snapshot.session === 'string' ? snapshot.session : null,
+    filePath: typeof snapshot.filePath === 'string' ? snapshot.filePath : null,
+    lastReadAt: Number.isFinite(snapshot.lastReadAt) ? snapshot.lastReadAt : null,
+    lastEvent: event && /^[a-f0-9]{24}$/i.test(event.questId) && ['started', 'completed', 'failed'].includes(event.status)
+      ? { questId: event.questId, status: event.status, dt: Number.isFinite(event.dt) ? event.dt : null } : null,
+    lastError: error ? { code: safeCode(error.code), operation: safeCode(error.operation) } : null,
+  };
+  if (mainWin && !mainWin.isDestroyed()) {
+    try { mainWin.webContents.send('quest:log-diagnostic', questLogDiagnostic); } catch {}
+  }
+}
+
+function questLogEnabled() {
+  return Boolean(settings && (!settings.quests || settings.quests.logSync !== false));
+}
+
+function syncQuestLogWatcher(historyDelay = 500) {
+  const root = settings.logsPath || '';
+  const changed = questLogRoot !== root;
+  if (changed || !questLogEnabled()) {
+    clearTimeout(questLogHistoryTimer);
+    questLogHistoryTimer = null;
+    const old = questLogWatcher;
+    questLogWatcher = null;
+    if (old) old.stop();
+    if (changed) {
+      questLogRoot = root;
+      questLogEvents = [];
+      questLogSeen.clear();
+      questLogProgress = null;
+      broadcast({ questLogProgress: null });
+    }
+    publishQuestLogDiagnostic({ ...emptyQuestLogDiagnostic(), state: questLogEnabled() ? QUEST_LOG_STATES.WAITING : QUEST_LOG_STATES.STOPPED });
+  }
+  if (!questLogEnabled() || !root || questLogWatcher) return;
+  const watcher = new QuestLogWatcher(root, (evs) => {
+    if (questLogWatcher === watcher) addQuestLogEvents(evs);
+  }, (s) => {
+    if (s.state === 'watching') appLog(`[questlog] 监听 ${s.session}`);
+  }, (msg) => appLog(msg));
+  questLogWatcher = watcher;
+  watcher.on(QUEST_LOG_DIAGNOSTIC_EVENT, (snapshot) => {
+    if (questLogWatcher === watcher) publishQuestLogDiagnostic(snapshot);
+  });
+  watcher.start();
+  publishQuestLogDiagnostic(watcher.getDiagnosticSnapshot());
+  questLogHistoryTimer = setTimeout(() => {
+    questLogHistoryTimer = null;
+    if (questLogWatcher !== watcher) return;
+    const n = scanQuestLogHistory();
+    if (n) appLog(`[questlog] 历史同步 ${n} 条任务事件`);
+  }, historyDelay);
+}
 
 /** 转生检测要在弹窗里说"哪个任务接了两次"，按 id 现查任务库（带缓存，查不到就空串） */
 const questNameCache = new Map();
@@ -3952,13 +4200,21 @@ function addQuestLogEvents(events) {
     // **认不出来的就跳过**（用户 2026-11-23）：整合包/模组的任务 id 不在我们的库里，
     // 没必要为它保留任何东西 —— 之前是照单全收，日志一大就把内存吃到 4.5GB。
     if (!ev || !ev.questId) continue;
-    if (ev.eventId && questLogSeen.has(ev.eventId)) continue;
-    if (ev.eventId) questLogSeen.add(ev.eventId);
+    const prior = ev.eventId && questLogSeen.get(ev.eventId);
+    if (prior) {
+      // 首次实时读取可能早于模式日志写入。回扫确定模式后更新同一事件。
+      if ((!prior.mode || prior.mode === 'unknown') && ['regular', 'pve', 'pvps'].includes(ev.mode)) {
+        prior.mode = ev.mode;
+        if (questLogEvents.includes(prior)) added++;
+      }
+      continue;
+    }
     // 通知里的 dt 是**秒**，统一成毫秒：转生切点、按时间过滤都拿它比大小，
     // 单位不统一就会把"几秒"当成"几毫秒"，切点直接失效（2026-11-22 踩过）。
     const dt = Number(ev.dt);
-    if (Number.isFinite(dt) && dt > 0 && dt < 1e12) ev.dt = dt * 1000;
-    questLogEvents.push(ev);
+    const normalized = { ...ev, dt: Number.isFinite(dt) && dt > 0 && dt < 1e12 ? dt * 1000 : ev.dt };
+    if (ev.eventId) questLogSeen.set(ev.eventId, normalized);
+    questLogEvents.push(normalized);
     added++;
   }
   // 上限：超了就从最旧的开始丢（转生切点/任务进度都按时间合并，丢最旧的损失最小）
@@ -3975,7 +4231,7 @@ function addQuestLogEvents(events) {
 
 /** 启动时扫历史；只读日志，不动任务进度。 */
 function scanQuestLogHistory() {
-  if (!settings || !settings.logsPath) return 0;
+  if (!questLogEnabled() || !settings.logsPath) return 0;
   try {
     // 只扫最近 12 个会话：再往前翻会把几个月前的“接取”重新灌进任务栏
     // （用户报的“战争迷雾根本没这个任务却被勾上”就是 10 月的老通知）。
@@ -4200,17 +4456,10 @@ function applyLogEvent(ev) {
     // 真正进场了：把上一局 / 加载画面里攒的「连续没效果」清零。
     // 不清的话，加载画面里按的那几次会带到落地那一刻，刚能动就开始冷却（见 auto-shot.js）。
     try { if (autoShotRunner) autoShotRunner.resetStreak('进图'); } catch {}
-    // 用户 2026-11-26：GameSpawned 那一刻还是加载画面，截出来是废图。
-    // 等 5 秒（倒计时约 10 秒，此时画面正常、人还没动）再补一张，记下落地位置。
-    setTimeout(() => { try { if (autoShotRunner) autoShotRunner.forceShoot('进图'); } catch {} }, 5000);
-    if (settings && settings.autoShot.enabled) {
-      appLog('[autoshot] 进图倒计时开始，等真正进场再自动按键');
-    }
   }
-  // 倒计时结束 / 已进图：从这里起才允许自动截图（倒计时那几十秒截的是加载画面）。
+  // 保留进场标志，手动截图处理和大地图热键也依赖它。
   if ((ev.type === 'game-starting' || ev.type === 'game-started') && countdownSeen && !enteredMap) {
     enteredMap = true;
-    appLog('[autoshot] 已进场，开始自动截图');
     try { syncAutoShotContext(); } catch {}
   }
   feedRaidAlerts(ev);
@@ -4591,122 +4840,55 @@ function applyMiniClickThrough() {
 // （用户 2026-11-25：「鼠标不锁定的时候应该能用 M 打字」）。
 // 改用 uiohook 只观察不拦截，并且只在「游戏锁住鼠标」时响应；解锁状态一律放行，
 // 键原样送到当前窗口。
-const letterHotkeys = new Map();   // 'M' -> { name, label, action, lastAt }
+const letterHotkeys = new Map();
 let uioKeyToChar = null;
-
-/** uiohook 键码 -> 'A'..'Z' / '0'..'9'（认不出返回 null） */
-function letterKeyChar(code) {
-  if (!uiohook) return null;
-  if (!uioKeyToChar) {
-    uioKeyToChar = new Map();
-    for (const [name, v] of Object.entries(uiohook.UiohookKey || {})) {
-      // 字母/数字/F1~F12 都走 uiohook：**绝不吞键**（用户 2026-11-26 的 F2 事故）
-      if (/^([A-Z0-9]|F([1-9]|1[0-2]))$/.test(name)) uioKeyToChar.set(v, name);
-    }
-  }
-  return uioKeyToChar.get(code) || null;
+function getHookKeys() {
+  if (!uioKeyToChar) uioKeyToChar = hookKeyMap(uiohook?.UiohookKey);
+  return uioKeyToChar;
 }
-
-function clearLetterHotkey(name) {
-  for (const [ch, e] of letterHotkeys) if (e.name === name) letterHotkeys.delete(ch);
-}
-
+function clearLetterHotkey(name) { letterHotkeys.delete(name); }
 function registerLetterHotkey(name, key, action) {
-  const ch = String(key).toUpperCase();
-  const slot = HOTKEY_SLOTS[name] || {};
-  // 锁定判定模式（用户 2026-11-26）：
-  //  - 识物：  'unlocked' —— 鼠标**没锁**才触发（锁着时不响应）
-  //  - 其他：  null       —— 不判断
-  // 大地图曾经有 'locked'（仅操作人物时），2026-12-01 按用户要求去掉：判定不可靠。
-  let lockMode = null;
-  if (name === 'ocrHotkey') lockMode = 'unlocked';
-  // 包一层：字母热键已经确认过鼠标锁定，告诉 toggleBigMap 别再查前台（会误判）
-  letterHotkeys.set(ch, { name, label: slot.label || name, lockMode, action: () => action({ mouseLockedTrusted: true }), lastAt: 0 });
-  appLog(`${slot.label || name}快捷键 ${key} 改用按键监听（uiohook，不吞键${lockMode === 'locked' ? '，需鼠标锁定' : lockMode === 'unlocked' ? '，需鼠标未锁定' : ''}）`);
+  letterHotkeys.set(name, { name, key: shortcutIdentity(key), action, lastAt: 0, busy: false });
+}
+function mouseLockedForHotkey() { return mouseLockedNow(); }
+function aquamapFocused() {
+  try { return !!BrowserWindow.getFocusedWindow(); } catch { return false; }
 }
 
-/**
- * 字母热键专用：鼠标是否锁定。**不和自动截图共用 helper**（用户 2026-11-25：
- * 「解锁一次后就再也按不出来」—— helper 的超时回复会错位、把后续查询全带偏）。
- * 这里超时就销毁重建，队列立刻回到干净状态；截图那个 helper 完全不受影响。
- */
-async function mouseLockedForHotkey() {
+// 观察系统按键，事件一直正常交给当前程序。每次触发前刷新前台状态。
+async function handleLetterHotkey(e) {
+  if (!letterHotkeys.size || aquamapFocused()) return;
+  const key = eventShortcut(getHookKeys().get(e.keycode), e);
+  if (!key) return;
+  const entry = [...letterHotkeys.values()].find(binding => binding.key === key);
+  if (!entry || entry.busy || Date.now() - entry.lastAt < 400) return;
+  entry.busy = true;
   try {
-    if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[fg] ' + m) });
-    const v = await fgHelper.mouseLocked();
-    if (v === true || v === false) return v;
-    try { fgHelper.stop(); } catch {}
-    fgHelper = null;   // 超时/异常：下次调用重新起一个干净的
-    return null;
-  } catch {
-    try { if (fgHelper) fgHelper.stop(); } catch {}
-    fgHelper = null;
-    return null;
-  }
+    if (await gameForegroundNow() !== true || aquamapFocused()) return;
+    if (entry.name === 'ocrHotkey' && await mouseLockedForHotkey() === true) return;
+    if (letterHotkeys.get(entry.name) !== entry || aquamapFocused()) return;
+    if (await gameForegroundNow() !== true || aquamapFocused() || letterHotkeys.get(entry.name) !== entry) return;
+    entry.lastAt = Date.now();
+    entry.action({ mouseLockedTrusted: true });
+  } catch {} finally { entry.busy = false; }
 }
 
-/** 字母热键专用：游戏是否在前台（同上，超时重建） */
-async function gameForegroundForHotkey() {
-  try {
-    if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[fg] ' + m) });
-    const v = await fgHelper.gameForeground();
-    if (v === true || v === false) return v;
-    try { fgHelper.stop(); } catch {}
-    fgHelper = null;
-    return null;
-  } catch {
-    try { if (fgHelper) fgHelper.stop(); } catch {}
-    fgHelper = null;
-    return null;
+// Aquamap 键盘入口来自渲染层，只有焦点窗口的主 frame 可以派发。
+function dispatchLocalHotkey(e, input) {
+  const win = BrowserWindow.getFocusedWindow();
+  if (!win || win.webContents !== e.sender || e.senderFrame !== e.sender.mainFrame) return;
+  const url = e.senderFrame?.url || '';
+  if (!url.startsWith('app://renderer/')) return;
+  const key = eventShortcut(keyFromCode(String(input?.code || '')), input || {});
+  if (!key) return;
+  for (const slot of Object.values(HOTKEY_SLOTS)) {
+    if (!slot.action || shortcutIdentity(slot.now) !== key) continue;
+    const now = Date.now();
+    if (now - (slot.localLastAt || 0) < 400) return;
+    slot.localLastAt = now;
+    slot.action({ mouseLockedTrusted: true });
+    return;
   }
-}
-
-/** keydown 里调用：命中字母热键就判断"游戏是否锁着鼠标"再触发 */
-function handleLetterHotkey(e) {
-  if (!letterHotkeys.size) return;
-  // 带修饰键的（Shift+M / Ctrl+M）不算，避免误触，也避免把大写输入吃掉
-  if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-  const ch = letterKeyChar(e.keycode);
-  if (!ch) return;
-  const entry = letterHotkeys.get(ch);
-  if (!entry) return;
-  const now = Date.now();
-  if (now - entry.lastAt < 400) return;   // 按住时的系统重复，只认第一次
-  entry.lastAt = now;
-
-  // 判断失败/超时**也要触发**（用户 2026-11-25 报「鼠标解锁一次后就再也按不出来」）：
-  // helper 的超时回复会错位、把后面的查询全带偏，硬等结果就会永久失灵。
-  // 这里给 600ms 兜底 —— 宁可偶尔在解锁状态多弹一次大地图，也不能彻底没反应。
-  let settled = false;
-  let timer = null;
-  const settle = (go, why) => {
-    if (settled) return;
-    settled = true;
-    if (timer) clearTimeout(timer);
-    appLog(`[letter-hotkey] ${ch} ${go ? '触发' : '放行'}（${why}）`);
-    if (go) { try { entry.action(); } catch {} }
-  };
-  // 不需要锁定判断的热键（小地图 / 自动截图 / 大小调节）：直接触发，一次查询都不做
-  if (!entry.lockMode) { settle(true, '无需锁定判断'); return; }
-  timer = setTimeout(() => settle(true, '判断超时，直接触发'), 600);
-  Promise.resolve(mouseLockedForHotkey()).then((locked) => {
-    if (settled) return;
-    // 查不到（null）：一律触发 —— 宁可多响应一次，也不能让热键彻底失灵
-    if (locked !== true && locked !== false) return settle(true, '锁定状态未知，直接触发');
-    if (entry.lockMode === 'locked') {
-      // 大地图：必须锁着
-      return locked === true
-        ? settle(true, '鼠标锁定')
-        : settle(false, '鼠标未锁定，放行打字');
-    }
-    if (entry.lockMode === 'unlocked') {
-      // 识物：必须**没锁**（用户 2026-11-26：锁着时不响应）
-      return locked === false
-        ? settle(true, '鼠标未锁定，触发')
-        : settle(false, '鼠标锁定，不触发识物');
-    }
-    return settle(false, '未知锁定模式，不触发');
-  }).catch(() => settle(true, '判断出错，直接触发'));
 }
 
 const inputHookReasons = new Set();
@@ -5467,16 +5649,8 @@ function applyMiniSizeHotkeys() {
   // 默认关（2026-11-25）：只有**明确 true** 才注册 = / -；没设置过（undefined）也当关闭，
   // 否则老配置里缺这个字段时会把 = / - 又抢回去。
   if (!settings || settings.miniSizeHotkeys !== true) {
-    const slot = HOTKEY_SLOTS.miniSizeUpHotkey;
-    const down = HOTKEY_SLOTS.miniSizeDownHotkey;
-    for (const sl of [slot, down]) {
-      if (!sl) continue;
-      for (const acc of [sl.now, ...(sl.extra || [])]) {
-        if (acc) { try { globalShortcut.unregister(acc); } catch {} }
-      }
-      sl.now = null;
-      sl.extra = [];
-    }
+    clearGameHotkey('miniSizeUpHotkey');
+    clearGameHotkey('miniSizeDownHotkey');
     appLog('雷达大小快捷键已关闭（= / - 已释放）');
     return;
   }
@@ -5665,73 +5839,24 @@ function startMiniPan() {
 }
 
 // ---------------------------------------------------------------------------
-// 真实按键状态助手（Windows）
-// 坑：雷达窗口 focusable:false（键盘焦点在游戏那边），实测渲染层 pointerdown 里的
-// e.ctrlKey 可能是 false —— 于是"按住 Ctrl 拖动"会被当成"拖动窗口"。
-// 解决办法：直接问系统。启动时拉一个常驻 PowerShell，问一次 Ctrl 是否按着（毫秒级往返），
-// 拿不到就返回 null，调用方退回 ctrlKey 判定。
-// ---------------------------------------------------------------------------
-let keyHelper = null; // { proc, queue: [], buf: '', dead: bool }
-
-const KEY_HELPER_PS = [
-  'Add-Type -AssemblyName System.Windows.Forms',
-  '$o = [Console]::Out',
-  '$i = [Console]::In',
-  'while ($true) {',
-  '  $line = $i.ReadLine()',
-  '  if ($line -eq $null) { break }',
-  '  if ([System.Windows.Forms.Control]::ModifierKeys -band [System.Windows.Forms.Keys]::Control) { $o.WriteLine("1") } else { $o.WriteLine("0") }',
-  '  $o.Flush()',
-  '}',
-].join('\n');
-
-function startKeyHelper() {
-  if (keyHelper) return;
-  try {
-    const proc = require('child_process').spawn('powershell', [
-      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', KEY_HELPER_PS,
-    ], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
-    keyHelper = { proc, queue: [], buf: '', dead: false };
-    proc.stdout.setEncoding('utf8');
-    proc.stdout.on('data', (chunk) => {
-      keyHelper.buf += chunk;
-      let i;
-      while ((i = keyHelper.buf.indexOf('\n')) >= 0) {
-        const line = keyHelper.buf.slice(0, i).trim();
-        keyHelper.buf = keyHelper.buf.slice(i + 1);
-        const resolve = keyHelper.queue.shift();
-        if (resolve) resolve(line === '1' ? true : line === '0' ? false : null);
-      }
+// Windows 窗口状态查询：在首次查询时启动一个只读助手。
+let localWindowState;
+function readWindowState(command) {
+  if (process.platform !== 'win32') return Promise.resolve(null);
+  if (!localWindowState) {
+    const { createWindowState } = require('./src/window-state.local');
+    localWindowState = createWindowState({
+      executable: app.isPackaged
+          ? path.join(process.resourcesPath, 'AquamapWindowState.exe')
+          : path.join(__dirname, 'resources', 'AquamapWindowState.exe'),
+      log: appLog,
     });
-    const fail = () => {
-      if (!keyHelper) return;
-      keyHelper.dead = true;
-      while (keyHelper.queue.length) keyHelper.queue.shift()(null);
-    };
-    proc.on('error', fail);
-    proc.on('exit', fail);
-  } catch { keyHelper = null; }
+  }
+  return localWindowState.read(command);
 }
 
-/** Ctrl 现在按着吗？拿不到返回 null */
-function ctrlKeyDown() {
-  if (!keyHelper || keyHelper.dead || !keyHelper.proc.stdin.writable) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    keyHelper.queue.push(resolve);
-    try { keyHelper.proc.stdin.write('?\n'); } catch { resolve(null); }
-    setTimeout(() => {
-      const i = keyHelper && keyHelper.queue.indexOf(resolve);
-      if (i >= 0) { keyHelper.queue.splice(i, 1); resolve(null); } // 超时兜底
-    }, 800);
-  });
-}
-
-function stopKeyHelper() {
-  if (!keyHelper) return;
-  try { keyHelper.proc.stdin.end(); } catch {}
-  try { keyHelper.proc.kill(); } catch {}
-  keyHelper = null;
-}
+function ctrlKeyDown() { return readWindowState('ctrl'); }
+function stopKeyHelper() { if (localWindowState) localWindowState.stop(); }
 
 // ---------------------------------------------------------------------------
 // 大地图（用户 2026-11-23）：按 M 打开一张几乎全屏的地图，操作逻辑和主界面完全一致
@@ -5925,113 +6050,26 @@ function createBigMapWindow() {
 }
 
 /** 按一下开、再按一下关（M 键 / 设置里的按钮都走这里） */
-/**
- * 游戏现在是不是在前台 —— 直接复用自动截图那套（src/auto-shot.js 的常驻 PowerShell 助手）。
- *
- * 它内部是 Add-Type 调 user32 的 GetForegroundWindow + GetWindowThreadProcessId，
- * 比对进程名是不是 EscapeFromTarkov。进程只起一次，之后一行命令一个来回（几毫秒）。
- *
- * 自动截图开着就蹭它的助手，不额外起进程；没开才自己起一个（同样只起一次）。
- * 拿不到结果（助手没起来/超时）返回 null，调用方自己决定怎么兜。
- */
-let fgHelper = null;
-async function gameForegroundNow() {
-  // 助手崩过一次就永久报废了（dead=true 之后所有调用直接返回 err）——
-  // 用户 2026-11-29 的日志：`自动截图助手不可用（exit 1073807364）` 之后
-  // F7 热键再也不注册、自动截图也停摆，直到重启软件。
-  // 这里每次先看它还活着没，死了就重建（PowerShell 被系统杀掉时很常见）。
-  if (autoShotHelper && !autoShotHelper.alive()) {
-    try { autoShotHelper.stop(); } catch {}
-    autoShotHelper = null;
-    appLog('[fg] 检测到助手已失效，准备重建');
-  }
-  if (autoShotHelper && typeof autoShotHelper.gameForeground === 'function') {
-    try {
-      const v = await autoShotHelper.gameForeground();
-      if (v === true || v === false) return v;
-    } catch {}
-  }
-  if (fgHelper && !fgHelper.alive()) {
-    try { fgHelper.stop(); } catch {}
-    fgHelper = null;
-    appLog('[fg] 前台助手已失效，准备重建');
-  }
-  try {
-    if (!fgHelper) fgHelper = createKeyPressHelper({ log: (msg) => appLog('[fg] ' + msg) });
-    const v = await fgHelper.gameForeground();
-    return (v === true || v === false) ? v : null;
-  } catch {
-    return null;
-  }
-}
+function gameForegroundNow() { return readWindowState('foreground'); }
+function mouseLockedNow() { return readWindowState('mouse'); }
 
-/**
- * 鼠标是否被锁进窗口（游戏锁鼠标）——只读查询，不改系统状态。
- * 复用 gameForeground 那个助手（别为一个只读查询多起进程）；拿不到返回 null。
- */
-async function mouseLockedNow() {
-  // 和 gameForegroundNow 一样：助手死了就重建，别一直返回 null
-  if (autoShotHelper && !autoShotHelper.alive()) { try { autoShotHelper.stop(); } catch {} autoShotHelper = null; }
-  if (fgHelper && !fgHelper.alive()) { try { fgHelper.stop(); } catch {} fgHelper = null; }
-  const helper = autoShotHelper || fgHelper;
-  const h = helper && typeof helper.mouseLocked === 'function' ? helper
-    : (() => { try { if (!fgHelper) fgHelper = createKeyPressHelper({ log: (m) => appLog('[fg] ' + m) }); return fgHelper; } catch { return null; } })();
-  if (!h || typeof h.mouseLocked !== 'function') return null;
-  try {
-    const v = await h.mouseLocked();
-    return (v === true || v === false) ? v : null;
-  } catch { return null; }
-}
-
-// **需要走系统热键（globalShortcut）的功能**（用户 2026-11-26）：
-// 塔科夫用 Raw Input，uiohook 这种低级键盘钩子**在游戏里收不到按键** ——
-// 实测：只有本软件窗口是焦点时才响应。大地图和识物都必须能在游戏里按，所以都走系统热键。
-// 代价是 globalShortcut 会全局吞键，因此按前台状态动态注册/注销（切出去就还回去）。
-const SYSTEM_HOTKEY_NAMES = ['bigMapHotkey'];
-const SYSTEM_HOTKEY_ACTIONS = {
-  bigMapHotkey: () => toggleBigMap(true),
-};
-const systemHotkeyLive = new Map();   // name -> 当前是否已注册
+// 大地图功能键使用系统热键以兼容游戏 Raw Input。普通输入键永远走非拦截路径。
+// 只读助手确认游戏前台时注册，失去前台、状态未知或 Aquamap 获得焦点时释放全部变体。
+let foregroundHotkeyGate = null;
 let systemHotkeyTimer = null;
-let systemHotkeyBusy = false;
-
-async function syncSystemHotkeysForForeground() {
-  if (systemHotkeyBusy) return;
-  systemHotkeyBusy = true;
-  try {
-    let fg = null;
-    try { fg = await gameForegroundNow(); } catch { fg = null; }
-    // 拿不到前台信息（助手没起来）就保持现状，别因为查不到就把热键关了
-    if (fg !== true && fg !== false) return;
-    const want = fg === true;
-    for (const name of SYSTEM_HOTKEY_NAMES) {
-      const slot = HOTKEY_SLOTS[name];
-      const accel = slot && slot.now;
-      if (!accel) continue;
-      if ((systemHotkeyLive.get(name) || false) === want) continue;
-      try {
-        if (want) {
-          const action = SYSTEM_HOTKEY_ACTIONS[name];
-          // globalShortcut.register 失败**不抛异常，只返回 false**（被别的程序抢了 F3 就是这种情况），
-          // 原来不检查返回值 → 静默失效、日志里什么都看不到（用户 2026-11-26 反馈"只有他按不出来"）
-          const ok = globalShortcut.register(accel, action);
-          if (!ok) {
-            appLog(`[hotkey] ${name}=${accel} 注册失败：被其他程序占用（换一个键试试）`);
-            continue;
-          }
-        } else {
-          globalShortcut.unregister(accel);
-        }
-        systemHotkeyLive.set(name, want);
-        appLog(`[hotkey] ${name}=${accel} ${want ? '已占用（游戏在前台）' : '已释放（游戏不在前台）'}`);
-      } catch (e) {
-        appLog(`[hotkey] ${name}=${accel} 注册/注销失败：${(e && e.message) || e}`);
-      }
-    }
-  } finally {
-    systemHotkeyBusy = false;
-  }
+function getForegroundHotkeyGate() {
+  if (!foregroundHotkeyGate) foregroundHotkeyGate = createSystemHotkeyGate({
+    readForeground: gameForegroundNow,
+    appFocused: aquamapFocused,
+    list: () => Object.entries(HOTKEY_SLOTS).filter(([, slot]) => slot.system && slot.action && slot.now)
+      .map(([name, slot]) => ({ name, accel: slot.now, action: slot.action })),
+    register: (accel, action) => globalShortcut.register(accel, action),
+    unregister: accel => { try { globalShortcut.unregister(accel); } catch {} },
+    report: (name, accel) => appLog(`[hotkey] ${name}=${accel} 注册失败`),
+  });
+  return foregroundHotkeyGate;
 }
+async function syncSystemHotkeysForForeground() { return getForegroundHotkeyGate().sync(); }
 
 async function toggleBigMap(fromHotkey, opts = {}) {
   // **已经开着 -> 先关，不管焦点在哪**（用户 2026-11-23）。
@@ -6450,7 +6488,8 @@ function ocrPriceHeight(payload) {
   const rows = (nd.rows || []).length;
   const more = (nd.more && nd.more.tasks ? 1 : 0) + (nd.more && nd.more.hideout ? 1 : 0);
   // .needs 块：margin-top 6 + padding-top 6；每条 .need 是 line-height 18 + 上下 padding 1+1
-  if (rows || more) h += 12 + (rows + more) * 20;
+  const inventoryRows = nd.inventory || nd.inventoryUnavailable ? 1 : 0;
+  if (rows || more || inventoryRows) h += 12 + (rows + more + inventoryRows) * 20;
   return Math.max(120, Math.min(560, Math.round(h)));
 }
 
@@ -6538,14 +6577,30 @@ function ocrPriceHtml() {
     /* 一行放不下就省略号：浮窗高度是按"每条 18px"算的，换行会把内容裁掉 */
     .need .txt { color: #d7dce5; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .need .fir { color: #f87171; font-weight: 700; margin-left: 4px; white-space: nowrap; }
+    .need.inventory { color: #fbbf24; font-weight: 700; }
+    .need.inventory.complete { color: #86efac; }
     .need.more { color: #7c8595; font-size: 10.5px; padding-left: 2px; }
   </style></head><body><div class="card">
     <div class="head"><div class="title" id="t"></div><button class="lib-btn" id="lib" title="在资料库中搜索匹配到的物品名（不是 OCR 原文）">搜</button></div>
+    <div id="inventory-controls" hidden style="align-items:center;gap:5px;margin-bottom:6px;">
+      <button class="lib-btn" data-inventory-action="remove">−1</button><span id="inventory-held"></span><button class="lib-btn" data-inventory-action="add">+1</button><button class="lib-btn" data-inventory-action="fill">已集齐</button>
+    </div>
     <div id="rows"></div>
   </div>
   <script>
     var lastText = '';
     var curItem = null;   // 当前认到的钥匙 {id}；不是钥匙就是 null（见 render）
+    var inventoryItem = null;
+    var inventoryControls = document.getElementById('inventory-controls');
+    var inventoryButtons = Array.from(inventoryControls.querySelectorAll('button'));
+    var inventoryBusy = false;
+    inventoryButtons.forEach(function(button){ button.addEventListener('click', async function(){
+      if (inventoryBusy || !inventoryItem) return;
+      inventoryBusy = true; inventoryButtons.forEach(function(b){b.disabled = true;});
+      try { await window.api.ocrInventoryAdjust({ mode: inventoryItem.mode, itemId: inventoryItem.itemId, action: button.dataset.inventoryAction }); }
+      catch (error) { document.getElementById('inventory-held').textContent = '保存失败'; }
+      finally { inventoryBusy = false; inventoryButtons.forEach(function(b){b.disabled = false;}); }
+    }); });
     var curMode = '';     // 这次查价用的模式（pve / regular / pvps），点「搜」时带给资料库
     function fmt(n){return n==null?'—':Number(n).toLocaleString('en-US');}
     function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
@@ -6556,6 +6611,10 @@ function ocrPriceHtml() {
       return '<span class="at" title="跳蚤价格数据时间 ' + esc(p.priceAt || '') + '">' + esc(p.priceClock) + '</span>';
     }
     function render(p){
+      var inventory = p.needs && p.needs.inventory;
+      inventoryItem = !p.notice && inventory && p.itemId ? { mode: p.mode, itemId: p.itemId } : null;
+      inventoryControls.style.display = inventoryItem ? 'flex' : 'none';
+      document.getElementById('inventory-held').textContent = inventoryItem ? '持有 ' + inventory.held : '';
       // 提示型浮窗：不渲染价格区，只显示一句说明（见 showOcrNotice）
       if (p.notice) {
         lastText = '';
@@ -6613,8 +6672,13 @@ function ocrPriceHtml() {
       // 任务 / 藏身处需求：卖掉就废了的那种（FIR）用红字标出来
       var nd = p.needs || {};
       var nr = nd.rows || [];
-      if (nr.length) {
+      if (nr.length || nd.inventory || nd.inventoryUnavailable) {
         var nb = [];
+        if (nd.inventory) {
+          var iv = nd.inventory;
+          var complete = iv.remaining === 0;
+          nb.push('<div class="need inventory'+(complete?' complete':'')+'">任务仓库已有 '+iv.held+' / '+iv.totalRequired+' · '+(complete?'已集齐（可不捡）':'还缺 '+iv.remaining)+'</div>');
+        } else if (nd.inventoryUnavailable) nb.push('<div class="need inventory">仓库库存读取失败</div>');
         for (var i=0;i<nr.length;i++){
           var r = nr[i];
           nb.push('<div class="need '+(r.kind==='task'?'task':'hideout')+'">'+
@@ -6735,6 +6799,7 @@ function showOcrPopup(pt, disp, payload) {
 }
 
 async function triggerOcrPrice() {
+  const runId = ++ocrRunSeq;   // 每次 F3 都作废上一轮，包括查价刚被禁用的情况
   // **不要用"鼠标是否被锁"来决定查不查价**（用户 2026-11-25 的教训）：
   // 窗口模式/无边框模式下，游戏也会把光标 clip 在窗口内，锁定判断照样返回"锁着"，
   // 结果就是按 F3 连黄框都不画（日志里 126 次全被拦）。
@@ -6745,7 +6810,6 @@ async function triggerOcrPrice() {
     broadcast({ ocrDisabledAt: Date.now() });
     return;
   }
-  const runId = ++ocrRunSeq;   // 这一轮的身份；被后一次 F3 顶掉后所有 await 之后都会作废
   const t0 = Date.now();
   try {
     // 识别任务截图期间禁用查价：PaddleOCR 是单进程串行服务，两条请求同时塞进管道
@@ -6765,7 +6829,13 @@ async function triggerOcrPrice() {
         && Date.now() - lastOcrHit.at < OCR_REUSE_MS
         && Math.abs(lastOcrHit.x - pt.x) <= 2 && Math.abs(lastOcrHit.y - pt.y) <= 2
         && lastOcrHit.mode === modeNow && lastOcrHit.econFetchedAt === econFetchedAt) {
-      showOcrPopup(pt, disp, lastOcrHit.payload);
+      // 识别、价格快照可复用，任务完成及本地持有量必须按此次 F3 的模式实时计算。
+      const cached = lastOcrHit.payload;
+      const payload = { ...cached, mode: modeNow, needs: needsOfItem(cached.itemId, modeNow) };
+      if (runId !== ocrRunSeq) return;
+      // 缓存命中没有新的截图框，收掉被本轮作废的识别框。
+      hideOcrBox();
+      showOcrPopup(pt, disp, payload);
       return;
     }
     let ptPhys;
@@ -6923,7 +6993,7 @@ async function triggerOcrPrice() {
     // 标题只显示第一行；「搜」用的是上面那段**定案片段**（不是这里的整段）。
     const text = rawText ? String(rawText).split(/\r?\n/)[0] : rawText;
     // OCR 完成后延迟隐藏虚线框（给用户看清框的时间）
-    setTimeout(() => { hideOcrBox(); }, 900);
+    setTimeout(() => { if (runId === ocrRunSeq) hideOcrBox(); }, 900);
     const items = found.items;
     const mode = resolvedGameMode().mode;
     // 单件定案时「搜」直接用物品名：OCR 原文常带多余字符（`BNTIGzhel-K（彩瓷-K))防弹衣单衣`、
@@ -6963,8 +7033,11 @@ async function triggerOcrPrice() {
     // 模式或价格快照变了就作废，免得拿旧模式的价给人看。
     // econFetchedAt 记"本地数据文件什么时候重载的"：它变了说明价格可能整体换了一批，
     // 缓存必须作废；浮窗上显示的 payload.priceAt 是上游时间，不参与复用判定。
+    if (runId !== ocrRunSeq) return;
     if (payload.name) {
-      lastOcrHit = { payload, x: pt.x, y: pt.y, at: Date.now(), mode, econFetchedAt };
+      // 缓存只持有识别及价格字段，避免将某一刻的进度/仓库视为价格快照的一部分。
+      const { needs, ...cached } = payload;
+      lastOcrHit = { payload: cached, x: pt.x, y: pt.y, at: Date.now(), mode, econFetchedAt };
     }
     // 最后一档跑完时可能又被顶掉了：别把旧结果弹出来
     if (runId !== ocrRunSeq) return;
@@ -7272,6 +7345,11 @@ function scheduleUpdateCheck() {
 }
 
 function setupIpc() {
+  ipcMain.handle(IPC_QUEST_INVENTORY_QUEST, readQuestInventory);
+  ipcMain.handle(IPC_QUEST_INVENTORY_ADJUST, adjustQuestInventory);
+  ipcMain.handle('quest-inventory:stash-preview', previewStashShot);
+  ipcMain.handle('quest-inventory:stash-confirm', confirmStashShot);
+  ipcMain.handle('ocr:inventory-adjust', adjustOcrInventory);
   // 从查价浮窗点「搜」也要把识别框一起收掉（用户："按下搜按钮并没有让识别框消失啊"）。
   // 主窗口自己的「在资料库中打开」走的是同一条路，浮窗没显示时这里无副作用。
   ipcMain.handle('library:open', (_e, opts) => { hideOcrPriceWin(); openLibrary(opts); return true; });
@@ -7394,14 +7472,35 @@ function setupIpc() {
         else labelToggles[k] = v;
       }
     }
+    const previousQuests = settings.quests;
+    const inventoryMode = currentGameMode();
     settings = {
       ...settings,
       ...patch,
       markerToggles,
       labelToggles,
+      // 转生切点由 quest:log-cutoff 管理，普通任务进度保存不能覆盖它。
+      quests: { ...settings.quests, ...((patch && patch.quests) || {}), logCutoff: settings.quests && settings.quests.logCutoff || {} },
       room: { ...settings.room, ...((patch && patch.room) || {}) },
-      autoShot: { ...settings.autoShot, ...((patch && patch.autoShot) || {}) },
+      autoShot: { ...settings.autoShot, ...((patch && patch.autoShot) || {}), enabled: false },
+      fitnessMacroEnabled: false,
     };
+    if (patch?.quests) {
+      let changes;
+      try {
+        changes = reconcileQuestInventoryProgress(previousQuests);
+      } catch (error) {
+        settings.quests = previousQuests;
+        appLog('[quest-inventory] 完成任务库存扣减失败：' + error.message);
+        throw error;
+      }
+      if (changes) {
+        for (const change of changes) notifyInventoryChanged(change);
+        // 完成/撤销任务即使没有改变持有量，也要刷新 F3 的剩余需求。
+        const itemId = ocrPricePayload?.itemId;
+        if (itemId && !changes.some(change => change.itemId === itemId)) refreshOcrInventory({ mode: inventoryMode, itemId });
+      }
+    }
     // 图例单独倍率：只收 1~4 的整数，其余丢掉（渲染层会传整个 map 过来，这里再兜一层）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'markerGroupScales')) {
       const src = patch.markerGroupScales || {};
@@ -7602,12 +7701,15 @@ function setupIpc() {
   // 大地图（用户 2026-11-23）
   ipcMain.handle('bigmap:toggle', () => toggleBigMap(false));   // 顶栏按钮：不在局内也允许（用户主动点的）
   // Esc / Tab / 浮层关闭按钮：走同一套收起逻辑（常驻模式只 hide，下次 show 才 11ms）
+  ipcMain.on('hotkey:local', dispatchLocalHotkey);
   ipcMain.handle('bigmap:close', () => { dismissBigMap('Esc'); return false; });
   // 雷达大小快捷键（用户 2026-11-23）：改键后立刻重注册
   ipcMain.handle('mini:set-size-hotkeys', (_e, patch) => {
     const p = patch || {};
-    if (p.up != null) applyHotkey('miniSizeUpHotkey', p.up, '=', () => { resizeMiniBy(-1); });
-    if (p.down != null) applyHotkey('miniSizeDownHotkey', p.down, '-', () => { resizeMiniBy(1); });
+    if (p.up != null) settings.miniSizeUpHotkey = normalizeAccelerator(p.up) || '=';
+    if (p.down != null) settings.miniSizeDownHotkey = normalizeAccelerator(p.down) || '-';
+    saveSettings();
+    applyMiniSizeHotkeys();
     return { up: settings.miniSizeUpHotkey, down: settings.miniSizeDownHotkey };
   });
   ipcMain.handle('bigmap:set-hotkey', (_e, input) => {
@@ -7650,20 +7752,7 @@ function setupIpc() {
   // 万一"Ctrl 拖不动"能一眼看出是 ctrlKey 没送到、还是平移本身没生效
   ipcMain.handle('mini:probe', (_e, msg) => { miniLog(`probe ${JSON.stringify(msg)}`); return true; });
   // 诊断用：直接问 Windows"Ctrl 现在是不是按着的"（渲染层拿到的 ctrlKey 实测可能是 false）
-  ipcMain.handle('mini:ctrl-state', async () => {
-    const real = await ctrlKeyDown();
-    if (real !== null) return real;
-    // 助手不可用：退回一次性查询（慢，但只是个诊断/保底路径）
-    return new Promise((resolve) => {
-      try {
-        require('child_process').execFile('powershell', [
-          '-NoProfile', '-NonInteractive', '-Command',
-          'Add-Type -AssemblyName System.Windows.Forms; ' +
-          'if ([System.Windows.Forms.Control]::ModifierKeys -band [System.Windows.Forms.Keys]::Control) { "1" } else { "0" }',
-        ], { timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] }, (err, stdout) => resolve(err ? null : String(stdout).trim() === '1'));
-      } catch { resolve(null); }
-    });
-  });
+  ipcMain.handle('mini:ctrl-state', () => ctrlKeyDown());
   ipcMain.handle('mini:status', () => miniStatus());
   // 点击穿透开关（写配置）；锁定期间由主进程轮询光标，悬停"解锁"小块时临时恢复交互
   ipcMain.handle('mini:click-through', (_e, on) => {
@@ -7693,21 +7782,45 @@ function setupIpc() {
     return miniStatus();
   });
   // ---- 截图添加任务 ----
-  ipcMain.handle('quest-shot:start', (_e, mode) => questShotStart(mode));
-  ipcMain.handle('quest-shot:stop', () => questShotStop());
-  ipcMain.handle('quest-shot:state', () => questShotSnapshot());
-  ipcMain.handle('quest-shot:remove', (_e, name) => {
-    if (questShot) {
-      const i = questShot.files.findIndex((f) => f.name === name);
-      if (i >= 0) {
-        try { fs.unlinkSync(questShot.files[i].path); } catch {}
-        questShot.files.splice(i, 1);
-      }
-    }
-    return questShotSnapshot();
+  ipcMain.handle('quest-shot:start', (_e, mode) => {
+    if (questShotBusy && questShot?.mode === 'stash') return emptyShotSnapshot();
+    return questShotStart(mode === 'stash' ? 'character' : mode);
+  });
+  ipcMain.handle('quest-shot:stop', () => questShot?.mode === 'stash' ? emptyShotSnapshot() : questShotStop());
+  ipcMain.handle('quest-shot:state', () => questShot?.mode === 'stash' ? emptyShotSnapshot() : questShotSnapshot());
+  ipcMain.handle('quest-shot:remove', (_e, name) => removeCollectedShot(name, false));
+  ipcMain.handle('stash-shot:start', e => {
+    verifyStashShotSender(e);
+    if (questShotBusy) return emptyShotSnapshot();
+    if (questShot?.mode === 'stash' && stashShotOwner === e.sender) return questShotSnapshot();
+    const result = questShotStart('stash');
+    stashShotOwner = e.sender;
+    const sender = e.sender;
+    stashOwnerDestroyed = () => {
+      if (stashShotOwner === sender && questShot?.mode === 'stash') questShotStop();
+    };
+    sender.once('destroyed', stashOwnerDestroyed);
+    return result;
+  });
+  ipcMain.handle('stash-shot:stop', e => {
+    verifyStashShotSender(e);
+    return questShot?.mode === 'stash' && stashShotOwner === e.sender ? questShotStop() : emptyShotSnapshot();
+  });
+  ipcMain.handle('stash-shot:state', e => {
+    verifyStashShotSender(e);
+    return questShot?.mode === 'stash' && stashShotOwner === e.sender ? questShotSnapshot() : emptyShotSnapshot();
+  });
+  ipcMain.handle('stash-shot:remove', (e, name) => {
+    verifyStashShotSender(e);
+    return stashShotOwner === e.sender ? removeCollectedShot(name, true) : emptyShotSnapshot();
   });
   ipcMain.handle('quest-shot:ocr', async () => questShotRecognize());
+  ipcMain.handle('hideout-levels:get', () => hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode);
+  ipcMain.handle('hideout-levels:update', (_e, { mode, levels }) => hideoutLevelStore.update(mode, levels, settings?.hideoutLevelsByMode));
   // 「日志识别任务」按钮：立刻重扫一次并返回当前快照（渲染层也会收到广播）
+  ipcMain.handle('quest:log-diagnostic:get', (event) => {
+    return mainWin && event.sender === mainWin.webContents ? questLogDiagnostic : null;
+  });
   ipcMain.handle('quest:log-sync', () => {
     scanQuestLogHistory();
     return questLogProgress;
@@ -7745,6 +7858,7 @@ function setupIpc() {
     if (valid) {
       const beforeCount = questLogEvents.length;
       questLogEvents = questLogEvents.filter((ev) => {
+        if (ev.mode !== mode) return true;
         let t = Number(ev.dt) > 0 ? Number(ev.dt) : 0;
         if (!t && ev.session) {
           try {
@@ -7910,13 +8024,8 @@ function syncWatchers() {
   // （拖小地图、切图例、勾任务……任何一次 config:set）都会让"进图不切图"。
   // 反过来，重启还会重放回补窗口里的历史进图行，把地图抢回去（曾形成 700ms 死循环）。
   const logsChanged = Boolean(logWatcher && logWatcher.root !== settings.logsPath);
-  if (logsChanged) {
-    logWatcher.setRoot(settings.logsPath);
-    if (questLogWatcher) questLogWatcher.setRoot(settings.logsPath);
-    questLogEvents = [];
-    questLogSeen.clear();
-    setTimeout(() => scanQuestLogHistory(), 500);
-  }
+  if (logWatcher) syncQuestLogWatcher();
+  if (logsChanged) logWatcher.setRoot(settings.logsPath);
   if (shotWatcher && shotWatcher.dir !== settings.screenshotsPath) shotWatcher.setDir(settings.screenshotsPath);
   // **重判模式也只在日志目录变了时做**（用户点名要优化的第 1 条）。
   // 原来这里无条件 setTimeout(refreshGameMode)：而 detectGameMode() 要 readdir 日志根目录、
@@ -7987,27 +8096,15 @@ function startWatchers() {
   });
   logWatcher.start();
   shotWatcher.start();
-  // 任务日志：先扫一遍历史（同步完成/失败都在里面），之后实时跟最新会话的推送文件。
-  questLogWatcher = new QuestLogWatcher(settings.logsPath, (evs) => addQuestLogEvents(evs), (s) => {
-    if (s.state === 'watching') appLog(`[questlog] 监听 ${s.session}`);
-  }, (msg) => appLog(msg));
-  questLogWatcher.start();
-  setTimeout(() => {
-    const n = scanQuestLogHistory();
-    if (n) appLog(`[questlog] 历史同步 ${n} 条任务事件`);
-  }, 1200);
+  // 任务日志：先订阅实时诊断及增量事件，再回扫历史。
+  syncQuestLogWatcher(1200);
   refreshGameMode(); // 启动就判定一次 PVE/PVP（日志里 Session mode 那一行）
 }
 
 // ---------------------------------------------------------------------------
-// 定时自动截图（默认关）
-//
-// 定位只能来自"游戏写出的带坐标截图"，所以这个功能就是**按间隔替你按一次游戏截图键**。
-// 只在"局内 + 游戏窗口在最前面"时才按；连续 3 次没新定位会冷却 60 秒再试，不会永久停。
-// 实现见 src/auto-shot.js（纯 Node，可单测；按键注入在 Windows 上由常驻 PowerShell 助手完成）。
+// 旧界面订阅 runner 状态；执行端始终禁用。
 // ---------------------------------------------------------------------------
 let autoShotRunner = null;
-let autoShotHelper = null;
 let autoShotBroadcastTimer = null;
 let autoShotLastBroadcast = 0;
 let raidSeen = false;      // 当前日志会话里出现过"进图行"（局内）
@@ -8032,12 +8129,6 @@ const AUTOSHOT_START_DELAY_MS = 0;
 let enteredMap = false;
 const ENTERED_MAP_FALLBACK_MS = 45 * 1000;  // spawn 后最多等 45s，还没日志就当已进场
 let raidSession = null;    // 当前日志会话目录名（换会话 = 重新开游戏）
-// 游戏里的"交互/搜索"键（F）的虚拟键码：按住它的时候不要自动截图，会打断捡物/搜包。
-// 早先是靠全局键盘钩子实时跟踪按没按住 —— 那要求一个全系统的键盘低级钩子一直挂着，
-// 为了这一个判断不值（见 bindInputHook 的注释）。现在改成"要按之前问一句"，
-// 频率是每 intervalSec 一次，代价可以忽略。
-const HOLD_BLOCK_VK = 0x46; // 'F'
-
 /** 局内吗：认出过地图 + 当前会话里出现过进图行 */
 let inRaidWhyLogged = null;   // 上一次记过的"为什么不算局内"，只在变化时写日志
 
@@ -8062,25 +8153,7 @@ function ensureAutoShot() {
     dryRun: dryRunRequested(),
     log: (msg) => appLog(`[autoshot] ${msg}`),
     onStatus: () => scheduleAutoShotBroadcast(),
-    press: ({ key }) => {
-      // 助手死过就重建（被系统杀掉后 dead=true，不重建就永远按不出去）
-      if (autoShotHelper && !autoShotHelper.alive()) {
-        try { autoShotHelper.stop(); } catch {}
-        autoShotHelper = null;
-        appLog('[autoshot] 助手已失效，重建后再按');
-      }
-      if (!autoShotHelper) {
-        autoShotHelper = createKeyPressHelper({
-          log: (msg) => appLog(`[autoshot] ${msg}`),
-        });
-      }
-      // 按之前先问一句"F 现在按着吗"：按着就不按（游戏里正在捡物/搜包）。
-      // 问不到（助手没起来/超时）就当没按着 —— 宁可多按一次，也别把功能整个卡住。
-      return autoShotHelper.keyDown(HOLD_BLOCK_VK).then((down) => {
-        if (down === true) return 'skip:hold';
-        return autoShotHelper.press(key);
-      });
-    },
+    press: async () => 'skip:disabled',
   });
   return autoShotRunner;
 }
@@ -8105,7 +8178,7 @@ function scheduleAutoShotBroadcast(force = false) {
 
 /** 把配置/上下文推给 runner（配置变、换图、换会话、截图目录变化时都调） */
 function syncAutoShotContext() {
-  if (!autoShotRunner && !settings.autoShot.enabled) return;
+  if (!settings.autoShot.enabled) return;
   const runner = ensureAutoShot();
   runner.setContext({
     inRaid: inRaidNow(),
@@ -8128,17 +8201,7 @@ function syncAutoShotContext() {
 
 function syncAutoShot() {
   const runner = ensureAutoShot();
-  if (!settings.autoShot.enabled) {
-    runner.applyConfig(settings.autoShot);
-    if (autoShotHelper) {
-      autoShotHelper.stop();
-      autoShotHelper = null;
-    }
-    scheduleAutoShotBroadcast(true);
-    return runner;
-  }
-  runner.applyConfig(settings.autoShot);
-  syncAutoShotContext();
+  runner.applyConfig({ ...settings.autoShot, enabled: false });
   scheduleAutoShotBroadcast(true);
   return runner;
 }
@@ -8149,10 +8212,6 @@ function stopAutoShot() {
     autoShotBroadcastTimer = null;
   }
   if (autoShotRunner) autoShotRunner.stop();
-  if (autoShotHelper) {
-    autoShotHelper.stop();
-    autoShotHelper = null;
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -8241,7 +8300,7 @@ function pushPosition() {
  */
 function pushQuests() {
   if (!room || !settings) return;
-  room.sendQuests(questSlice(settings, currentGameMode()).checked);
+  room.sendQuests(customQuestProgress.sharedChecked(questSlice(settings, currentGameMode()).checked));
 }
 
 // ---------------------------------------------------------------------------
@@ -9044,6 +9103,8 @@ app.whenReady().then(async () => {
   // registerAppProtocol() 只是登记一个处理器、不碰磁盘，所以它不会推迟启动图出现。
   createSplashWindow();
   settings = loadSettings();
+  try { customQuestProgress.initialize(settings); }
+  catch (error) { appLog(`[custom-quests] 加载失败: ${error.message}`); }
   // 把 loadSettings 里的一次性迁移（尤其 quests.filtersRev）立刻落盘：
   // 否则老存档每次启动都被 migrateQuestFilters 当成"还没搬过"，任务筛选会被反复重置。
   saveSettings();
@@ -9092,7 +9153,6 @@ app.whenReady().then(async () => {
   }
 
   Menu.setApplicationMenu(null); // app:// 的协议处理器已在 whenReady 第一句注册（见上面的说明）
-  startKeyHelper(); // 常驻"Ctrl 是否按着"助手（雷达的 Ctrl 拖动用它判定）
   setupIpc();
   createMainWindow();
   __lap('createMainWindow');
@@ -9112,7 +9172,7 @@ app.whenReady().then(async () => {
 
   // OCR 查价（快捷键可在设置页改，默认 F3）：截取鼠标上方小区域识别物品名，查跳蚤价+商人价
   applyOcrHotkey(settings.ocrHotkey);
-  // 自动截图开关（默认 F4，可在设置页改）：按一下开/关定时自动截图
+  // 回报历史开关的禁用状态。
   applyAutoShotHotkey(settings.autoShotHotkey);
   // 小地图雷达开关（默认 F6）：按一下等同顶栏「小地图雷达」按钮
   applyMiniHotkey(settings.miniHotkey);
@@ -9120,16 +9180,13 @@ app.whenReady().then(async () => {
   // 大地图热键跟随游戏前台状态：前台才占用，切出去立刻释放（用户 2026-11-26）
   syncSystemHotkeysForForeground();
   if (!systemHotkeyTimer) {
-    systemHotkeyTimer = setInterval(syncSystemHotkeysForForeground, 2000);
+    systemHotkeyTimer = setInterval(syncSystemHotkeysForForeground, 100);
+    app.on('browser-window-focus', () => foregroundHotkeyGate?.releaseAll());
+    app.on('browser-window-blur', () => { void syncSystemHotkeysForForeground(); });
   }
-  // **启动就预热前台检测助手**（用户 2026-11-29：多人反馈"刚开始 F7 按不了、自动截图不生效，
-  // 打两局后自己好了"）。根因是 PowerShell 助手首次 spawn 要好几秒，这期间
-  // gameForegroundNow() 返回 null → 热键不注册、inRaidNow 判不了 —— 全是"等一下就好"的症状。
-  // 这里提前拉起来，用户进第一局时助手已经热了。
-  setTimeout(() => { gameForegroundNow().catch(() => {}); }, 1200);
   // 雷达大小快捷调节（用户 2026-11-23/24）：统一走 applyMiniSizeHotkeys（含开关）
   applyMiniSizeHotkeys();
-  // 自动健身宏（默认关，默认 F9 双击）
+  // 回报历史健身宏的禁用状态。
   applyFitnessMacroHotkey(settings.fitnessMacroHotkey);
 
   // 后台自动更新资料库/任务数据（延迟 5 秒，超 24h 才联网刷新，不阻塞启动）
@@ -9218,6 +9275,8 @@ app.on('before-quit', () => {
   // 闲置回收用的定时器全部停掉，否则退出后事件循环还会被它们拖着
   stopEconIdleWatch();
   cancelOverlayIdle();
+  if (systemHotkeyTimer) clearInterval(systemHotkeyTimer);
+  foregroundHotkeyGate?.stop();
   try { globalShortcut.unregisterAll(); } catch {}
   // 系统级键鼠钩子也要显式卸掉：留着的话进程退出阶段还可能回调进来，
   // 对着已经销毁的窗口发消息就是一条 "Object has been destroyed"（用户报的关闭报错之一）。

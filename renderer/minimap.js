@@ -3,6 +3,8 @@
 /**
  * 圆形小地图悬浮窗：跟随玩家 + 车头朝上 + 缩放
  */
+import { isEditableKeyEvent, wireLocalHotkeys } from './common/keyboard-input.js';
+wireLocalHotkeys(window, key => window.api.localHotkey(key));
 import { MapView, metersToScreen, panCenterAfterDrag, filterAnnosForMini, isNewLocation, rightPinSignature } from './common/map-view.js';
 import { taskLocation, questsFingerprint } from './common/quest-filter.js';
 import { checkedOf } from './common/quest-progress.js';
@@ -636,6 +638,7 @@ document.body.addEventListener('pointerenter', () => api.miniPing());
 
 // 键盘兜底：小地图窗口永远不响应 Tab/空格/回车
 window.addEventListener('keydown', (e) => {
+  if (isEditableKeyEvent(e)) return;
   if (e.key === 'Tab' || e.key === ' ' || e.key === 'Enter') e.preventDefault();
 }, true);
 

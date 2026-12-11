@@ -16,6 +16,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const { StringDecoder } = require('string_decoder');
+const { listSessionDirs } = require('./log-watcher');
 const { modeFromSessionToken, modeFromGatewayHost } = require('./game-mode');
 
 const QUEST_ID_RE = /^([0-9a-f]{24})\b/i;
@@ -143,41 +145,31 @@ function readLogHeadTail(file) {
 function scanLogTailChunked(file, opts = {}) {
   const maxBytes = Number(opts.maxBytes) > 0 ? Number(opts.maxBytes) : MAX_HISTORY_TAIL_BYTES;
   const chunk = Math.max(4096, Number(opts.chunkBytes) > 0 ? Number(opts.chunkBytes) : HISTORY_CHUNK_BYTES);
-  const overlap = Math.max(0, Number(opts.overlapBytes) >= 0 ? Number(opts.overlapBytes) : HISTORY_CHUNK_OVERLAP);
-
   let size = 0;
-  try { size = fs.statSync(file).size; } catch { return { events: [], size: 0, readBytes: 0, truncated: false }; }
-  const start = Math.max(0, size - maxBytes);
-  const events = [];
-  const seen = new Set();
   let readBytes = 0;
-
+  const events = [];
+  const stream = new QuestEventStream();
+  const seen = new Set();
   let fd = -1;
   try {
     fd = fs.openSync(file, 'r');
-    let end = size;
-    while (end > start) {
-      const from = Math.max(start, end - chunk);
-      // 往后再借一点重叠区，保证跨块的 JSON 完整
-      const readFrom = Math.max(start, from - overlap);
-      const want = end - readFrom;
-      if (want <= 0) break;
-      const buf = Buffer.alloc(want);
-      const got = fs.readSync(fd, buf, 0, want, readFrom);
-      if (got <= 0) break;
+    size = fs.fstatSync(fd).size;
+    let offset = Math.max(0, size - maxBytes);
+    while (offset < size) {
+      const buf = Buffer.alloc(Math.min(chunk, size - offset));
+      const got = fs.readSync(fd, buf, 0, buf.length, offset);
+      if (!got) break;
+      offset += got;
       readBytes += got;
-      const text = buf.toString('utf8', 0, got);
-      for (const ev of parseQuestEvents(text)) {
-        const key = ev.eventId || `${ev.questId}|${ev.status}|${ev.dt}`;
+      for (const ev of stream.push(buf.subarray(0, got))) {
+        const key = questEventKey(ev);
         if (seen.has(key)) continue;
         seen.add(key);
         events.push(ev);
       }
-      end = from;
     }
-  } catch { /* 读不了就当没读到，调用方按空处理 */ } finally {
-    if (fd >= 0) { try { fs.closeSync(fd); } catch {} }
-  }
+  } catch { /* unavailable history is retried by the live watcher for active sessions */ }
+  finally { if (fd >= 0) { try { fs.closeSync(fd); } catch {} } }
 
   // 从后往前扫出来的顺序是反的；按 dt 排回去，下游（mergeQuestProgress）也按 dt 归并
   events.sort((a, b) => (Number(a.dt) || 0) - (Number(b.dt) || 0));
@@ -261,6 +253,7 @@ function extractNewMessageObjects(text, stats) {
     }
     // 只许前进，不许后退 —— 退一格就是死循环
     needle.lastIndex = Math.max(needle.lastIndex, end);
+    if (stats) stats.consumedThrough = end;
   }
   return out;
 }
@@ -301,7 +294,7 @@ function questEventFromNotification(obj) {
 function parseQuestEvents(text, opts = {}) {
   const seen = new Set();
   const out = [];
-  const stats = { truncated: 0, badJson: 0 };
+  const stats = { truncated: 0, badJson: 0, consumedThrough: 0 };
   for (const obj of extractNewMessageObjects(String(text || ''), stats)) {
     const ev = questEventFromNotification(obj);
     if (!ev) continue;
@@ -314,6 +307,7 @@ function parseQuestEvents(text, opts = {}) {
   if (typeof opts.log === 'function' && (stats.truncated || stats.badJson)) {
     opts.log(`[questlog] 解析告警：半截 ${stats.truncated} 条 / 坏 JSON ${stats.badJson} 条（这段文本 ${String(text || '').length} 字节）`);
   }
+  if (opts.stats) Object.assign(opts.stats, stats);
   return out;
 }
 
@@ -353,13 +347,54 @@ function mergeQuestProgress(events) {
   return { checked, done, failed, lastAt, byId };
 }
 
+/** 同一通知在历史、轮转文件和实时读取中的稳定标识。 */
+function questEventKey(ev) {
+  return ev.eventId || (ev.messageId ? `message:${ev.messageId}` : `quest:${ev.questId}:${ev.status}:${ev.dt ?? ''}`);
+}
+
+function identifyQuestEvent(ev) {
+  return { ...ev, eventId: questEventKey(ev) };
+}
+
+// JSON 可跨多行且 type 可能在末尾。保留尚未消费的对象前缀，UTF-8 由 StringDecoder 续接。
+// 单条异常超长通知的缓冲有硬上限，避免日志损坏时内存无限增长。
+const MAX_PENDING_CHARS = 4 * 1024 * 1024;
+class QuestEventStream {
+  constructor(log) {
+    this.decoder = new StringDecoder('utf8');
+    this.pending = '';
+    this.log = log;
+  }
+
+  push(bytes) {
+    const text = this.pending + this.decoder.write(bytes);
+    const stats = {};
+    const events = parseQuestEvents(text, { stats });
+    const remaining = text.slice(stats.consumedThrough || 0);
+    const first = remaining.indexOf('{');
+    this.pending = first < 0 ? '' : remaining.slice(first);
+    if (this.pending.length > MAX_PENDING_CHARS) {
+      if (this.log) this.log('[questlog] 未闭合通知超过缓冲上限');
+      this.pending = this.pending.slice(-MAX_PENDING_CHARS);
+    }
+    if (stats.badJson && this.log) this.log(`[questlog] 坏 JSON ${stats.badJson} 条`);
+    return events;
+  }
+}
+
+/** 数字后缀通知文件；优先较新编号，历史无需重复扫描 output 副本。 */
+function pushNotificationFiles(sessionDir) {
+  return fs.readdirSync(sessionDir)
+    .filter((n) => /(?:^| )push-notifications_\d+\.log$/i.test(n))
+    .sort((a, b) => Number(b.match(/_(\d+)\.log$/i)[1]) - Number(a.match(/_(\d+)\.log$/i)[1]))
+    .map((n) => path.resolve(sessionDir, n));
+}
+
 /** 找会话目录里的通知日志（优先 push-notifications，避免 output 重复） */
 function notificationFiles(sessionDir) {
   try {
-    const files = fs.readdirSync(sessionDir)
-      .filter((n) => /push-notifications_\d+\.log$/i.test(n))
-      .sort();
-    if (files.length) return files.map((n) => path.join(sessionDir, n));
+    const files = pushNotificationFiles(sessionDir);
+    if (files.length) return files;
   } catch {}
   try {
     const files = fs.readdirSync(sessionDir)
@@ -394,7 +429,7 @@ function sessionModeCacheKey(sessionDir) {
   for (const prefix of ['application', 'backend']) {
     let list = [];
     try {
-      const re = new RegExp(`^${prefix}_\\d+\\.log$`, 'i');
+      const re = new RegExp(`(?:^| )${prefix}_\\d+\\.log$`, 'i');
       list = fs.readdirSync(sessionDir).filter((n) => re.test(n)).sort();
     } catch { list = []; }
     for (const n of list) {
@@ -491,15 +526,11 @@ function scanLogRoot(root, opts = {}) {
   const totalBytes = Number(opts.totalBytes) > 0 ? Number(opts.totalBytes) : MAX_HISTORY_TOTAL_BYTES;
   let dirs = [];
   try {
-    dirs = fs.readdirSync(root)
-      .filter((n) => /^log_/i.test(n))
-      .map((n) => ({ name: n, full: path.join(root, n) }))
-      .filter((d) => { try { return fs.statSync(d.full).isDirectory(); } catch { return false; } })
-      .sort((a, b) => b.name.localeCompare(a.name))
-      .slice(0, maxSessions);
+    dirs = listSessionDirs(root).slice(0, maxSessions);
   } catch { return { root, modes: {}, events: [] }; }
 
   const events = [];
+  const seen = new Set();
   // 总预算按"从新到旧"花：新的会话先拿额度，最老的那几个可能读不到，但那是可以接受的取舍
   let budget = totalBytes;
   let warnedBudget = false;
@@ -533,7 +564,10 @@ function scanLogRoot(root, opts = {}) {
       }
       for (const ev of r.events) {
         // 按事件发生时间取模式，不拿会话最后一条 Session mode 代表整段。
-        events.push({ ...ev, mode: normalizeMode(modeAt(timeline, ev.dt)), session: d.name });
+        const identified = identifyQuestEvent(ev);
+        if (seen.has(identified.eventId)) continue;
+        seen.add(identified.eventId);
+        events.push({ ...identified, mode: normalizeMode(modeAt(timeline, ev.dt)), session: d.name });
       }
     }
   }
@@ -556,6 +590,9 @@ function normalizeMode(raw) {
 
 module.exports = {
   parseQuestEvents,
+  QuestEventStream,
+  identifyQuestEvent,
+  pushNotificationFiles,
   mergeQuestProgress,
   extractNewMessageObjects,
   questEventFromNotification,

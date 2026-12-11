@@ -138,9 +138,12 @@ test('接线：主进程各消费口都按"当前模式"取进度', () => {
   // 只认 state.gameMode，别再各写一份兜底（三处不一致 = 三处不同步）
   assert.match(main, /function currentGameMode\(\) \{\s*return isMode\(state\.gameMode\) \? state\.gameMode : 'regular';/,
     '没有 currentGameMode()');
-  assert.match(main, /const ids = questSlice\(settings, currentGameMode\(\)\)\.done;/, 'doneTaskNames 没按模式取');
-  assert.match(main, /filterHideoutNeeds\(hideoutRaw, hideoutSlice\(settings, currentGameMode\(\)\)\)/, 'needsOfItem 没按模式取藏身处等级');
-  assert.match(main, /room\.sendQuests\(questSlice\(settings, currentGameMode\(\)\)\.checked\)/, 'pushQuests 没按模式取勾选');
+  // F3 复用识别结果时必须按本轮捕获的模式取所有需求，默认调用仍取当前模式。
+  assert.match(main, /function doneTaskNames\(mode = currentGameMode\(\)\) \{\s*const ids = questSlice\(settings, mode\)\.done;/,
+    'doneTaskNames 没按传入模式取，或丢了当前模式默认值');
+  assert.match(main, /filterTaskNeeds\(taskNeedsFor\(reqDump, mode, itemId\), doneTaskNames\(mode\)\)/, '任务需求的完成集合没有使用同一模式');
+  assert.match(main, /filterHideoutNeeds\(hideoutRaw, effectiveHideoutLevels\(mode\)\)/, 'needsOfItem 没按传入模式取藏身处等级');
+  assert.match(main, /room\.sendQuests\(customQuestProgress\.sharedChecked\(questSlice\(settings, currentGameMode\(\)\)\.checked\)\)/, 'pushQuests 没按模式取勾选');
   // 判定出模式之后要迁移老存档（不然老用户升级后进度全丢）
   assert.match(main, /if \(migrateLegacyProgress\(settings, r\.mode\)\)/, 'refreshGameMode 没有迁移老存档');
 });

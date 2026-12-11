@@ -4,6 +4,7 @@
  *
  * 数据源: member.kaedeori.com/api/tarkov/task/requirements?lang=zh&gameMode={pve|pvp}
  *   返回 { data: { data: { <itemId>: [{ name(任务中文名), traderName, count, foundInRaid }] } } }
+ *   整行保留上游字段（若提供真实 taskId / questId 也原样留存），禁止从任务名推造 ID。
  *   注意：**只有 pve / pvp 两种 gameMode**，传 regular 会返回空对象（踩过）。
  *   本应用内部把 pvp 记为 regular，所以这里做一次映射。
  *

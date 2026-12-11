@@ -69,15 +69,66 @@ test('旧存档里的 M 会被迁移成 F7（否则用户按 F7 没反应）', (
   assert.match(main, /merged\.bigMapHotkey = defaults\.bigMapHotkey;/, '迁移没生效');
 });
 
-test('快捷键：只在游戏是前台窗口时响应（复用自动截图的助手）', () => {
+test('快捷键使用只读窗口状态助手，并维持前台判断及未知状态的回退策略', async () => {
   const main = read('main.js');
-  const fn = main.slice(main.indexOf('function gameForegroundNow()'), main.indexOf('function createMiniWindow'));
-  assert.match(fn, /autoShotHelper.gameForeground()/, '没复用自动截图的助手');
-  assert.match(fn, /createKeyPressHelper/, '没兜底助手');
-  assert.match(fn, /GetForegroundWindow|gameForeground/, '没查前台进程');
-  const tb = main.slice(main.indexOf('async function toggleBigMap('), main.indexOf('function createMiniWindow'));
-  assert.match(tb, /const fg = await gameForegroundNow\(\);/, '没等前台判断');
-  assert.match(tb, /if \(fg === false\)/, '游戏不在前台还响应');
+  const vm = require('node:vm');
+  const extract = (name) => {
+    const at = main.indexOf(`function ${name}(`);
+    const start = main.lastIndexOf('\n', at) + 1;
+    const single = main.slice(start, main.indexOf('\n', start));
+    return single.endsWith('}') ? single : main.slice(start, main.indexOf('\n}', at) + 2);
+  };
+  // v2.6.7 使用 PowerShell 助手。历史禁用补丁已将该查询替换为独立只读窗口状态助手。
+  const reads = [], registrations = [], opens = [], closed = [];
+  let fg = false, focused = false, raid = false, alive = false, helpers = 0;
+  const ctx = vm.createContext({
+    process: { platform: 'win32' }, path, __dirname: ROOT, app: { isPackaged: false }, appLog() {},
+    require: (name) => {
+      assert.strictEqual(name, './src/window-state.local');
+      return { createWindowState: ({ executable }) => {
+        assert.strictEqual(path.basename(executable), 'AquamapWindowState.exe');
+        helpers++;
+        return { read: async command => { reads.push(command); return fg; } };
+      } };
+    },
+    bigmapAlive: () => alive, bigmapWin: { isVisible: () => true, getBounds: () => ({ x: 0, y: 0, width: 20, height: 20 }) },
+    screen: { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 100, height: 100 } }] },
+    dismissBigMap: reason => closed.push(reason), createBigMapWindow: () => opens.push(true), broadcast() {},
+    BrowserWindow: { getFocusedWindow: () => focused ? {} : null }, inRaidNow: () => raid,
+    HOTKEY_SLOTS: { bigMapHotkey: { now: 'F7', system: true, action() {} } },
+    createSystemHotkeyGate: require('../src/game-hotkey-gate').createSystemHotkeyGate,
+    aquamapFocused: () => focused,
+    globalShortcut: { register: key => { registrations.push(['register', key]); return true; }, unregister: key => registrations.push(['unregister', key]) },
+  });
+  const hotkeyState = main.slice(main.indexOf('let foregroundHotkeyGate ='), main.indexOf('async function syncSystemHotkeysForForeground()'));
+  vm.runInContext(['let localWindowState;', extract('readWindowState'), extract('gameForegroundNow'), hotkeyState,
+    extract('syncSystemHotkeysForForeground'), extract('toggleBigMap')].join('\n'), ctx);
+  assert.strictEqual(await ctx.toggleBigMap(true), false);
+  assert.strictEqual(opens.length, 0);
+  fg = true;
+  assert.strictEqual(await ctx.toggleBigMap(true), true);
+  assert.strictEqual(opens.length, 1);
+  await ctx.syncSystemHotkeysForForeground();
+  fg = null;
+  await ctx.syncSystemHotkeysForForeground();
+  assert.deepStrictEqual(registrations, [['register', 'F7'], ['register', 'Shift+F7'], ['unregister', 'F7'], ['unregister', 'Shift+F7']]);
+  assert.strictEqual(await ctx.toggleBigMap(true), false);
+  raid = true; focused = true;
+  assert.strictEqual(await ctx.toggleBigMap(true), false);
+  focused = false;
+  assert.strictEqual(await ctx.toggleBigMap(true), true);
+  fg = false;
+  await ctx.syncSystemHotkeysForForeground();
+  assert.deepStrictEqual(registrations, [['register', 'F7'], ['register', 'Shift+F7'], ['unregister', 'F7'], ['unregister', 'Shift+F7']]);
+  const count = reads.length;
+  assert.strictEqual(await ctx.toggleBigMap(false), true); // 顶栏按钮不受前台门控限制。
+  assert.strictEqual(await ctx.toggleBigMap(true, { mouseLockedTrusted: true }), true);
+  alive = true;
+  assert.strictEqual(await ctx.toggleBigMap(true), false);
+  assert.strictEqual(closed.length, 1);
+  assert.strictEqual(reads.length, count);
+  assert.ok(reads.length > 0 && reads.every(command => command === 'foreground'));
+  assert.strictEqual(helpers, 1);
 });
 
 test('关闭方式：Esc / Tab / F7 + 焦点回游戏自动关', () => {
