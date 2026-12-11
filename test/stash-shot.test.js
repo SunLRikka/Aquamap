@@ -590,3 +590,44 @@ test('任务专用 questItem 不进入仓库数量或同名候选', async () => 
   assert.deepEqual(result.matched.map(row => [row.itemId, row.count]), [[normal.id, 2]]);
   assert.deepEqual(result.unresolved, []);
 });
+
+for (const [label, id] of [
+  ['电路板', '590a3b0486f7743954552bdb'],
+  ['注射器', '5d1b3f2d86f774253763b735'],
+  ['U盘', null],
+]) {
+  test(`真实词库短名和本地图标回归 · ${label}`, async () => {
+    const { byText } = buildEconIndex(require('../data/economy-dump.json'));
+    const { itemsForLabel } = require('../src/stash-shot');
+    const { matchStashItemIcon } = require('../src/stash-shot-icons');
+    const candidates = itemsForLabel(byText, label);
+    assert.equal(candidates.length, 2);
+    assert.ok(candidates.every(item => item.w === 1 && item.h === 1));
+    const reference = loadStashItemIcon(candidates.find(item => item.id === id) || candidates[0]);
+    const slot = { x: 0, y: 0, w: reference.width, h: reference.height };
+    const matched = await matchStashItemIcon(reference, slot, candidates);
+    // 两种 U 盘的图案相同。词库没有专用库存证据时不能靠图标猜是哪一种。
+    assert.equal(matched?.id ?? null, id);
+  });
+}
+
+test('防撕布为横向 2×1，深色纹理不会生成中间分隔线', () => {
+  const { byText } = buildEconIndex(require('../data/economy-dump.json'));
+  const { itemsForLabel } = require('../src/stash-shot');
+  const [ripstop] = itemsForLabel(byText, '防撕布');
+  assert.equal(ripstop.id, '5e2af4a786f7746d3f3c3400');
+  assert.deepEqual([ripstop.w, ripstop.h], [2, 1]);
+  const image = gridImage();
+  const { x, y, cell, rows, cols, pixels, width } = image;
+  const divider = x + cell;
+  for (let dy = 1; dy < cell; dy++) {
+    const at = ((y + dy) * width + divider) * 4;
+    pixels.fill(0, at, at + 4);
+    const darkArt = ((y + dy) * width + divider + [-2, 0, 2][Math.floor(dy / 2) % 3]) * 4;
+    pixels.set([84, 81, 73, 255], darkArt);
+  }
+  const slots = detectStashSlots(image, { kind: 'stash', x, y, cell, cols, rows, viewTop: y, viewBottom: y + rows * cell });
+  const first = slots.find(slot => slot.x === x && slot.y === y);
+  assert.deepEqual([first.cols, first.rows], [ripstop.w, ripstop.h]);
+  assert.equal(slots.filter(slot => slot.y === y + cell && slot.x <= divider).length, 2);
+});
