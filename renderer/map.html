@@ -139,7 +139,21 @@
         <select id="route-faction" aria-label="撤离点阵营"><option value="pmc">PMC</option><option value="scav">Scav</option></select>
         <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动撤离点</option><option value="none">无撤离终点</option><option value="manual" hidden>手选撤离点</option></select>
         <button type="button" id="route-clear">清除路线 ×</button>
+        <div id="route-progress" hidden>
+          <button type="button" id="route-inspect">已排查</button>
+          <button type="button" id="route-skip">跳过当前点</button>
+          <button type="button" id="route-skip-task">跳过本任务剩余刷点</button>
+        </div>
+        <button type="button" id="route-reset-stops" hidden>重置排查</button>
       </div>
+      <div id="nearby-spawn-card" role="complementary" aria-label="附近刷点" hidden></div>
+      <dialog id="quest-wiki-item" class="quest-wiki-item" aria-labelledby="quest-wiki-item-title">
+        <h3 id="quest-wiki-item-title"></h3>
+        <img alt="" hidden />
+        <p hidden></p>
+        <button type="button" data-item-wiki>中文 Wiki</button>
+        <form method="dialog"><button>关闭</button></form>
+      </dialog>
       <dialog id="shot-viewer" class="shot-viewer hidden" aria-label="参考配图查看器">
         <img id="shot-viewer-img" alt="位置参考截图" />
         <div class="shot-viewer-bar">
@@ -211,6 +225,7 @@
         <div class="legend-actions">
           <button id="legend-all" title="所有大类全部显示">全开</button>
           <button id="legend-none" title="所有大类全部隐藏">全关</button>
+          <button type="button" id="reset-raid-extracts" title="复位本局缓存的撤离点识别结果" hidden>复位撤离点</button>
           <button id="legend-close">×</button>
         </div>
       </div>
@@ -278,6 +293,16 @@
         <label class="row"><input type="checkbox" id="set-ocr-enabled" /> 识物（含资料库刷新）</label>
         <label class="row"><input type="checkbox" id="set-backpack-value" /> 局内背包截图估值</label>
         <label class="row" for="set-backpack-threshold">低价值阈值（₽/格） <input type="number" id="set-backpack-threshold" min="0" max="1000000" step="1000" /></label>
+        <label class="row"><input type="checkbox" id="set-backpack-close-tab" /> 按 Tab 关闭估值 HUD</label>
+        <label class="row"><input type="checkbox" id="set-backpack-grid" /> 在背包格子上显示低价与保护标记</label>
+        <label class="row"><input type="checkbox" id="set-backpack-hud" /> 显示右下角估值 HUD</label>
+        <label class="row"><input type="checkbox" id="set-backpack-equipment" /> 估值包含主武器、枪套与刀鞘</label>
+        <label class="row">估值 HUD 缩放 <input type="range" id="set-backpack-scale" min="0.75" max="1.5" step="0.05" /></label>
+        <div class="hint">HUD 显示列</div>
+        <label class="row"><input type="checkbox" id="set-backpack-unit" /> 单格估值</label>
+        <label class="row"><input type="checkbox" id="set-backpack-total" /> 物品总价</label>
+        <label class="row"><input type="checkbox" id="set-backpack-source" /> 价格来源</label>
+        <label class="row"><input type="checkbox" id="set-backpack-needs" /> 任务与藏身处需求</label>
         <div class="hint">关掉省约 <b>300 MB 内存</b>（不再加载 OCR 模型）</div>
       </section>
       </div>
@@ -472,6 +497,9 @@
               <label class="row">雷达窗口大小 <input type="range" id="set-mini-size" min="180" max="560" step="10" /></label>
               <label class="row">雷达形状 <select id="set-mini-shape"><option value="circle">圆形</option><option value="square">方形</option></select></label>
               <label class="row"><input type="checkbox" id="set-mini-auto-center" /> 定位后自动居中到玩家（默认开）</label>
+              <label class="row"><input type="checkbox" id="set-mini-auto-zoom" /> 雷达自动缩放</label>
+              <label class="row">默认倍率 <input type="number" id="set-mini-default-zoom" min="0.5" max="4" step="0.05" /></label>
+              <label class="row">室内及刷点群倍率 <input type="number" id="set-mini-indoor-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row"><input type="checkbox" id="set-auto-show-map" /> 开始匹配自动打开小地图、一局结束自动关闭（开启后由软件接管开关）</label>
             </div>
           </div>

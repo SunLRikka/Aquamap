@@ -108,15 +108,14 @@ test('C2 OCR 快捷键 + 自动截图合并，且紧跟在「目录」模块后�
 });
 
 // ── D 任务多目标点 ──────────────────────────────────────────────────
-test('D1 同一目标多个地点：定位下方箭头循环切换', () => {
+test('D1 同一目标多个地点：直接点击同一行的点位按钮', () => {
   const objectiveUi = read('renderer/common/phase6-map-ui.js');
   assert.match(objectiveUi, /objective\.zones[\s\S]*?objective\.spots/, '没有把 zones + spots 全收起来');
   assert.match(mapJs, /entry\.points\.filter\(\(\{ point \}\) => point\.map === groupMap\)/, '默认点位没有按本图过滤');
   assert.match(mapJs, /for \(const entry of groups\.current\) renderEntry\(entry, mapId, list\);/);
   assert.match(mapJs, /if \(targets\.length > 1\)/, '单地点目标不该显示箭头');
-  assert.match(mapJs, /next\.textContent = '▶ ' \+ \(idx \+ 1\) \+ '\/' \+ targets\.length;/, '没显示第几个/共几个');
-  assert.match(mapJs, /navigateQuestObjective\(targets\[idx\]\.map, targets\[idx\], task, entry\);/, '切换时没有重新定位');
-  assert.match(css, /\.quest-obj-next/, '箭头没有样式');
+  assert.match(mapJs, /bindQuestLocation\(go, point\.map, point, task, entry\);/);
+  assert.match(css, /\.quest-obj-points \{ display: flex;[^}]*overflow-x: auto/);
 });
 
 test('D2 数据前提：油料快车同一个目标有 4 个可完成地点', () => {

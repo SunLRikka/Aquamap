@@ -1,0 +1,541 @@
+{
+  "source": "https://www.eftarkov.com/item/<id>",
+  "items": {
+    "590c62a386f77412b0130255": {
+      "name": "Sliderkey加密U盘",
+      "wikiUrl": "https://www.eftarkov.com/item/590c62a386f77412b0130255",
+      "icon": "590c62a386f77412b0130255.webp"
+    },
+    "590dde5786f77405e71908b2": {
+      "name": "银行手提箱",
+      "wikiUrl": "https://www.eftarkov.com/item/590dde5786f77405e71908b2",
+      "icon": "590dde5786f77405e71908b2.webp"
+    },
+    "5910922b86f7747d96753483": {
+      "name": "碳纤维保险箱",
+      "wikiUrl": "https://www.eftarkov.com/item/5910922b86f7747d96753483",
+      "icon": "5910922b86f7747d96753483.webp"
+    },
+    "591092ef86f7747bb8703422": {
+      "name": "0022号保险文件夹",
+      "wikiUrl": "https://www.eftarkov.com/item/591092ef86f7747bb8703422",
+      "icon": "591092ef86f7747bb8703422.webp"
+    },
+    "591093bb86f7747caa7bb2ee": {
+      "name": "封口信件",
+      "wikiUrl": "https://www.eftarkov.com/item/591093bb86f7747caa7bb2ee",
+      "icon": "591093bb86f7747caa7bb2ee.webp"
+    },
+    "5937fd0086f7742bf33fc198": {
+      "name": "带链青铜怀表",
+      "wikiUrl": "https://www.eftarkov.com/item/5937fd0086f7742bf33fc198",
+      "icon": "5937fd0086f7742bf33fc198.webp"
+    },
+    "5938188786f77474f723e87f": {
+      "name": "0031号保险文件夹",
+      "wikiUrl": "https://www.eftarkov.com/item/5938188786f77474f723e87f",
+      "icon": "5938188786f77474f723e87f.webp"
+    },
+    "5938878586f7741b797c562f": {
+      "name": "0052号保险文件夹",
+      "wikiUrl": "https://www.eftarkov.com/item/5938878586f7741b797c562f",
+      "icon": "5938878586f7741b797c562f.webp"
+    },
+    "593965cf86f774087a77e1b6": {
+      "name": "0048号保险文件夹",
+      "wikiUrl": "https://www.eftarkov.com/item/593965cf86f774087a77e1b6",
+      "icon": "593965cf86f774087a77e1b6.webp"
+    },
+    "5939a00786f7742fe8132936": {
+      "name": "金质 Zibbo 打火机",
+      "wikiUrl": "https://www.eftarkov.com/item/5939a00786f7742fe8132936",
+      "icon": "5939a00786f7742fe8132936.webp"
+    },
+    "5939e5a786f77461f11c0098": {
+      "name": "0013号保险文件夹",
+      "wikiUrl": "https://www.eftarkov.com/item/5939e5a786f77461f11c0098",
+      "icon": "5939e5a786f77461f11c0098.webp"
+    },
+    "5939e9b286f77462a709572c": {
+      "name": "带有 Terra Group 标志的封口信件",
+      "wikiUrl": "https://www.eftarkov.com/item/5939e9b286f77462a709572c",
+      "icon": "5939e9b286f77462a709572c.webp"
+    },
+    "593a87af86f774122f54a951": {
+      "name": "化学品注射器",
+      "wikiUrl": "https://www.eftarkov.com/item/593a87af86f774122f54a951",
+      "icon": "593a87af86f774122f54a951.webp"
+    },
+    "5a0448bc86f774736f14efa8": {
+      "name": "疗养院封闭房间的钥匙",
+      "wikiUrl": "https://www.eftarkov.com/item/5a0448bc86f774736f14efa8",
+      "icon": "5a0448bc86f774736f14efa8.webp"
+    },
+    "5a29276886f77435ed1b117c": {
+      "name": "完好的硬盘驱动器",
+      "wikiUrl": "https://www.eftarkov.com/item/5a29276886f77435ed1b117c",
+      "icon": "5a29276886f77435ed1b117c.webp"
+    },
+    "5a29284f86f77463ef3db363": {
+      "name": "Toughbook加固型笔记本电脑",
+      "wikiUrl": "https://www.eftarkov.com/item/5a29284f86f77463ef3db363",
+      "icon": "5a29284f86f77463ef3db363.webp"
+    },
+    "5a29357286f77409c705e025": {
+      "name": "Sliderkey U盘",
+      "wikiUrl": "https://www.eftarkov.com/item/5a29357286f77409c705e025",
+      "icon": "5a29357286f77409c705e025.webp"
+    },
+    "5a294d7c86f7740651337cf9": {
+      "name": "无人机串口硬盘1",
+      "wikiUrl": "https://www.eftarkov.com/item/5a294d7c86f7740651337cf9",
+      "icon": "5a294d7c86f7740651337cf9.webp"
+    },
+    "5a294d8486f774068638cd93": {
+      "name": "无人机串口硬盘2",
+      "wikiUrl": "https://www.eftarkov.com/item/5a294d8486f774068638cd93",
+      "icon": "5a294d8486f774068638cd93.webp"
+    },
+    "5a6860d886f77411cd3a9e47": {
+      "name": "0060号保险文件夹",
+      "wikiUrl": "https://www.eftarkov.com/item/5a6860d886f77411cd3a9e47",
+      "icon": "5a6860d886f77411cd3a9e47.webp"
+    },
+    "5a687e7886f7740c4a5133fb": {
+      "name": "血液样本",
+      "wikiUrl": "https://www.eftarkov.com/item/5a687e7886f7740c4a5133fb",
+      "icon": "5a687e7886f7740c4a5133fb.webp"
+    },
+    "5ac620eb86f7743a8e6e0da0": {
+      "name": "显卡包裹",
+      "wikiUrl": "https://www.eftarkov.com/item/5ac620eb86f7743a8e6e0da0",
+      "icon": "5ac620eb86f7743a8e6e0da0.webp"
+    },
+    "5ae9a0dd86f7742e5f454a05": {
+      "name": "Goshan货物清单",
+      "wikiUrl": "https://www.eftarkov.com/item/5ae9a0dd86f7742e5f454a05",
+      "icon": "5ae9a0dd86f7742e5f454a05.webp"
+    },
+    "5ae9a18586f7746e381e16a3": {
+      "name": "OLI货物清单",
+      "wikiUrl": "https://www.eftarkov.com/item/5ae9a18586f7746e381e16a3",
+      "icon": "5ae9a18586f7746e381e16a3.webp"
+    },
+    "5ae9a1b886f77404c8537c62": {
+      "name": "IDEA货物清单",
+      "wikiUrl": "https://www.eftarkov.com/item/5ae9a1b886f77404c8537c62",
+      "icon": "5ae9a1b886f77404c8537c62.webp"
+    },
+    "5ae9a25386f7746dd946e6d9": {
+      "name": "OLI货运路线文件",
+      "wikiUrl": "https://www.eftarkov.com/item/5ae9a25386f7746dd946e6d9",
+      "icon": "5ae9a25386f7746dd946e6d9.webp"
+    },
+    "5ae9a3f586f7740aab00e4e6": {
+      "name": "服装设计手册（一）",
+      "wikiUrl": "https://www.eftarkov.com/item/5ae9a3f586f7740aab00e4e6",
+      "icon": "5ae9a3f586f7740aab00e4e6.webp"
+    },
+    "5ae9a4fc86f7746e381e1753": {
+      "name": "服装设计手册（二）",
+      "wikiUrl": "https://www.eftarkov.com/item/5ae9a4fc86f7746e381e1753",
+      "icon": "5ae9a4fc86f7746e381e1753.webp"
+    },
+    "5af04c0b86f774138708f78e": {
+      "name": "电机控制器1",
+      "wikiUrl": "https://www.eftarkov.com/item/5af04c0b86f774138708f78e",
+      "icon": "5af04c0b86f774138708f78e.webp"
+    },
+    "5af04e0a86f7743a532b79e2": {
+      "name": "单轴光纤陀螺仪1",
+      "wikiUrl": "https://www.eftarkov.com/item/5af04e0a86f7743a532b79e2",
+      "icon": "5af04e0a86f7743a532b79e2.webp"
+    },
+    "5b43237186f7742f3a4ab252": {
+      "name": "化学品容器1",
+      "wikiUrl": "https://www.eftarkov.com/item/5b43237186f7742f3a4ab252",
+      "icon": "5b43237186f7742f3a4ab252.webp"
+    },
+    "5b4c81a086f77417d26be63f": {
+      "name": "化学品容器2",
+      "wikiUrl": "https://www.eftarkov.com/item/5b4c81a086f77417d26be63f",
+      "icon": "5b4c81a086f77417d26be63f.webp"
+    },
+    "5d357d6b86f7745b606e3508": {
+      "name": "相册",
+      "wikiUrl": "https://www.eftarkov.com/item/5d357d6b86f7745b606e3508",
+      "icon": "5d357d6b86f7745b606e3508.webp"
+    },
+    "5d3ec50586f774183a607442": {
+      "name": "秘密信息包裹",
+      "wikiUrl": "https://www.eftarkov.com/item/5d3ec50586f774183a607442",
+      "icon": "5d3ec50586f774183a607442.webp"
+    },
+    "5efdaf6de6a30218ed211a48": {
+      "name": "有记号的检眼镜",
+      "wikiUrl": "https://www.eftarkov.com/item/5efdaf6de6a30218ed211a48",
+      "icon": "5efdaf6de6a30218ed211a48.webp"
+    },
+    "5efdafc1e70b5e33f86de058": {
+      "name": "标有蓝色记号的手术套装",
+      "wikiUrl": "https://www.eftarkov.com/item/5efdafc1e70b5e33f86de058",
+      "icon": "5efdafc1e70b5e33f86de058.webp"
+    },
+    "5eff135be0d3331e9d282b7b": {
+      "name": "带有胶带记号的U盘",
+      "wikiUrl": "https://www.eftarkov.com/item/5eff135be0d3331e9d282b7b",
+      "icon": "5eff135be0d3331e9d282b7b.webp"
+    },
+    "608c22a003292f4ba43f8a1a": {
+      "name": "医学报告#1",
+      "wikiUrl": "https://www.eftarkov.com/item/608c22a003292f4ba43f8a1a",
+      "icon": "608c22a003292f4ba43f8a1a.webp"
+    },
+    "60915994c49cf53e4772cc38": {
+      "name": "军事机密#1",
+      "wikiUrl": "https://www.eftarkov.com/item/60915994c49cf53e4772cc38",
+      "icon": "60915994c49cf53e4772cc38.webp"
+    },
+    "609267a2bb3f46069c3e6c7d": {
+      "name": "T-90M 车长操控面板",
+      "wikiUrl": "https://www.eftarkov.com/item/609267a2bb3f46069c3e6c7d",
+      "icon": "609267a2bb3f46069c3e6c7d.webp"
+    },
+    "60a3b5b05f84d429b732e934": {
+      "name": "医学报告#2",
+      "wikiUrl": "https://www.eftarkov.com/item/60a3b5b05f84d429b732e934",
+      "icon": "60a3b5b05f84d429b732e934.webp"
+    },
+    "60a3b6359c427533db36cf84": {
+      "name": "军事机密#2",
+      "wikiUrl": "https://www.eftarkov.com/item/60a3b6359c427533db36cf84",
+      "icon": "60a3b6359c427533db36cf84.webp"
+    },
+    "60a3b65c27adf161da7b6e14": {
+      "name": "军事机密#3",
+      "wikiUrl": "https://www.eftarkov.com/item/60a3b65c27adf161da7b6e14",
+      "icon": "60a3b65c27adf161da7b6e14.webp"
+    },
+    "60c080eb991ac167ad1c3ad4": {
+      "name": "MBT导航模块",
+      "wikiUrl": "https://www.eftarkov.com/item/60c080eb991ac167ad1c3ad4",
+      "icon": "60c080eb991ac167ad1c3ad4.webp"
+    },
+    "61904c9df62c89219a56e034": {
+      "name": "密封的信件",
+      "wikiUrl": "https://www.eftarkov.com/item/61904c9df62c89219a56e034",
+      "icon": "61904c9df62c89219a56e034.webp"
+    },
+    "619252352be33f26043400a7": {
+      "name": "加固笔记本",
+      "wikiUrl": "https://www.eftarkov.com/item/619252352be33f26043400a7",
+      "icon": "619252352be33f26043400a7.webp"
+    },
+    "619268ad78f4fa33f173dbe5": {
+      "name": "泵站运行报告",
+      "wikiUrl": "https://www.eftarkov.com/item/619268ad78f4fa33f173dbe5",
+      "icon": "619268ad78f4fa33f173dbe5.webp"
+    },
+    "619268de2be33f2604340159": {
+      "name": "水泵数据",
+      "wikiUrl": "https://www.eftarkov.com/item/619268de2be33f2604340159",
+      "icon": "619268de2be33f2604340159.webp"
+    },
+    "61a00bcb177fb945751bbe6a": {
+      "name": "失窃的军事档案",
+      "wikiUrl": "https://www.eftarkov.com/item/61a00bcb177fb945751bbe6a",
+      "icon": "61a00bcb177fb945751bbe6a.webp"
+    },
+    "628393620d8524273e7eb028": {
+      "name": "完好的硬盘驱动器",
+      "wikiUrl": "https://www.eftarkov.com/item/628393620d8524273e7eb028",
+      "icon": "628393620d8524273e7eb028.webp"
+    },
+    "638cbb3ba63f1b49be6a300e": {
+      "name": "加密U盘",
+      "wikiUrl": "https://www.eftarkov.com/item/638cbb3ba63f1b49be6a300e",
+      "icon": "638cbb3ba63f1b49be6a300e.webp"
+    },
+    "638cbc68a63f1b49be6a3010": {
+      "name": "挂号信",
+      "wikiUrl": "https://www.eftarkov.com/item/638cbc68a63f1b49be6a3010",
+      "icon": "638cbc68a63f1b49be6a3010.webp"
+    },
+    "638df4cc7b560b03794a18d2": {
+      "name": "AG吉他拨片",
+      "wikiUrl": "https://www.eftarkov.com/item/638df4cc7b560b03794a18d2",
+      "icon": "638df4cc7b560b03794a18d2.webp"
+    },
+    "638dfc803083a019d447768e": {
+      "name": "完好的硬盘驱动器",
+      "wikiUrl": "https://www.eftarkov.com/item/638dfc803083a019d447768e",
+      "icon": "638dfc803083a019d447768e.webp"
+    },
+    "638e0057ab150a5f56238960": {
+      "name": "房管局办公室日志",
+      "wikiUrl": "https://www.eftarkov.com/item/638e0057ab150a5f56238960",
+      "icon": "638e0057ab150a5f56238960.webp"
+    },
+    "638e9d5536b3b72c944e2fc7": {
+      "name": "装有记录的U盘",
+      "wikiUrl": "https://www.eftarkov.com/item/638e9d5536b3b72c944e2fc7",
+      "icon": "638e9d5536b3b72c944e2fc7.webp"
+    },
+    "63927b29c115f907b14700b9": {
+      "name": "装有样本的化学品容器",
+      "wikiUrl": "https://www.eftarkov.com/item/63927b29c115f907b14700b9",
+      "icon": "63927b29c115f907b14700b9.webp"
+    },
+    "63989ced706b793c7d60cfef": {
+      "name": "线人的记录",
+      "wikiUrl": "https://www.eftarkov.com/item/63989ced706b793c7d60cfef",
+      "icon": "63989ced706b793c7d60cfef.webp"
+    },
+    "6398a072e301557ae24cec92": {
+      "name": "Lightkeeper的情报",
+      "wikiUrl": "https://www.eftarkov.com/item/6398a072e301557ae24cec92",
+      "icon": "6398a072e301557ae24cec92.webp"
+    },
+    "6398a0861c712b1e1d4dadf1": {
+      "name": "伪造的Lightkeeper情报",
+      "wikiUrl": "https://www.eftarkov.com/item/6398a0861c712b1e1d4dadf1",
+      "icon": "6398a0861c712b1e1d4dadf1.webp"
+    },
+    "6398a4cfb5992f573c6562b3": {
+      "name": "加密磁带",
+      "wikiUrl": "https://www.eftarkov.com/item/6398a4cfb5992f573c6562b3",
+      "icon": "6398a4cfb5992f573c6562b3.webp"
+    },
+    "63a943cead5cc12f22161ff7": {
+      "name": "会计的笔记本",
+      "wikiUrl": "https://www.eftarkov.com/item/63a943cead5cc12f22161ff7",
+      "icon": "63a943cead5cc12f22161ff7.webp"
+    },
+    "64f07f7726cfa02c506f8ac0": {
+      "name": "日记本",
+      "wikiUrl": "https://www.eftarkov.com/item/64f07f7726cfa02c506f8ac0",
+      "icon": "64f07f7726cfa02c506f8ac0.webp"
+    },
+    "64f09c02b63b74469b6c149f": {
+      "name": "急救员的GPhone X",
+      "wikiUrl": "https://www.eftarkov.com/item/64f09c02b63b74469b6c149f",
+      "icon": "64f09c02b63b74469b6c149f.webp"
+    },
+    "64f5b4f71a5f313cb144c06c": {
+      "name": "神秘物质",
+      "wikiUrl": "https://www.eftarkov.com/item/64f5b4f71a5f313cb144c06c",
+      "icon": "64f5b4f71a5f313cb144c06c.webp"
+    },
+    "64f69b4267e11a7c6206e010": {
+      "name": "主厨的日记本",
+      "wikiUrl": "https://www.eftarkov.com/item/64f69b4267e11a7c6206e010",
+      "icon": "64f69b4267e11a7c6206e010.webp"
+    },
+    "6575a6ca8778e96ded05a802": {
+      "name": "TerraGroup科学家的硬盘",
+      "wikiUrl": "https://www.eftarkov.com/item/6575a6ca8778e96ded05a802",
+      "icon": "6575a6ca8778e96ded05a802.webp"
+    },
+    "657acb2ac900be5902191ac9": {
+      "name": "土地登记记录",
+      "wikiUrl": "https://www.eftarkov.com/item/657acb2ac900be5902191ac9",
+      "icon": "657acb2ac900be5902191ac9.webp"
+    },
+    "6582bd252b50c61c565828e2": {
+      "name": "瓶装Le Jean酒",
+      "wikiUrl": "https://www.eftarkov.com/item/6582bd252b50c61c565828e2",
+      "icon": "6582bd252b50c61c565828e2.webp"
+    },
+    "664fce7a90294949fe2d81cb": {
+      "name": "裁判的黑料",
+      "wikiUrl": "https://www.eftarkov.com/item/664fce7a90294949fe2d81cb",
+      "icon": "664fce7a90294949fe2d81cb.webp"
+    },
+    "666073159916667083033cb9": {
+      "name": "破损的日记本",
+      "wikiUrl": "https://www.eftarkov.com/item/666073159916667083033cb9",
+      "icon": "666073159916667083033cb9.webp"
+    },
+    "666879d498b97e3a8f09f1ae": {
+      "name": "LEDX皮肤透照仪（美国版）",
+      "wikiUrl": "https://www.eftarkov.com/item/666879d498b97e3a8f09f1ae",
+      "icon": "666879d498b97e3a8f09f1ae.webp"
+    },
+    "66687bc89111279d600b5062": {
+      "name": "塔科夫纪念品钥匙",
+      "wikiUrl": "https://www.eftarkov.com/item/66687bc89111279d600b5062",
+      "icon": "66687bc89111279d600b5062.webp"
+    },
+    "66760b3deb51b08bd40c2b08": {
+      "name": "机械硬盘",
+      "wikiUrl": "https://www.eftarkov.com/item/66760b3deb51b08bd40c2b08",
+      "icon": "66760b3deb51b08bd40c2b08.webp"
+    },
+    "667a8ef464eea5fdef0db135": {
+      "name": "游戏杂志",
+      "wikiUrl": "https://www.eftarkov.com/item/667a8ef464eea5fdef0db135",
+      "icon": "667a8ef464eea5fdef0db135.webp"
+    },
+    "669fac549b0ce3feae01a137": {
+      "name": "化学药剂样品",
+      "wikiUrl": "https://www.eftarkov.com/item/669fac549b0ce3feae01a137",
+      "icon": "669fac549b0ce3feae01a137.webp"
+    },
+    "66a0e523e749756c920d02d0": {
+      "name": "化学药剂容器",
+      "wikiUrl": "https://www.eftarkov.com/item/66a0e523e749756c920d02d0",
+      "icon": "66a0e523e749756c920d02d0.webp"
+    },
+    "66a0f0926fee20fa70036da6": {
+      "name": "血液样本",
+      "wikiUrl": "https://www.eftarkov.com/item/66a0f0926fee20fa70036da6",
+      "icon": "66a0f0926fee20fa70036da6.webp"
+    },
+    "66b22630a6b4e5ec7c02cdb7": {
+      "name": "精密工具盒",
+      "wikiUrl": "https://www.eftarkov.com/item/66b22630a6b4e5ec7c02cdb7",
+      "icon": "66b22630a6b4e5ec7c02cdb7.webp"
+    },
+    "66c0b39ca1f68fcc1d0c0cc3": {
+      "name": "实验室日志",
+      "wikiUrl": "https://www.eftarkov.com/item/66c0b39ca1f68fcc1d0c0cc3",
+      "icon": "66c0b39ca1f68fcc1d0c0cc3.webp"
+    },
+    "66c0b90c8398582e4b0c2e27": {
+      "name": "飞行日志本",
+      "wikiUrl": "https://www.eftarkov.com/item/66c0b90c8398582e4b0c2e27",
+      "icon": "66c0b90c8398582e4b0c2e27.webp"
+    },
+    "671a406a6d315b526708f103": {
+      "name": "失窃的武器箱",
+      "wikiUrl": "https://www.eftarkov.com/item/671a406a6d315b526708f103",
+      "icon": "671a406a6d315b526708f103.webp"
+    },
+    "67499a9669a58fceba104a41": {
+      "name": "Prapor 的包裹",
+      "wikiUrl": "https://www.eftarkov.com/item/67499a9669a58fceba104a41",
+      "icon": "67499a9669a58fceba104a41.webp"
+    },
+    "67499adbeca8acb2d2061634": {
+      "name": "Prapor 的货物",
+      "wikiUrl": "https://www.eftarkov.com/item/67499adbeca8acb2d2061634",
+      "icon": "67499adbeca8acb2d2061634.webp"
+    },
+    "67499b3eeca8acb2d2061636": {
+      "name": "Lightkeeper 的箱子",
+      "wikiUrl": "https://www.eftarkov.com/item/67499b3eeca8acb2d2061636",
+      "icon": "67499b3eeca8acb2d2061636.webp"
+    },
+    "67499b9b909d2013670a5029": {
+      "name": "KOSA 无人机电子干扰设备",
+      "wikiUrl": "https://www.eftarkov.com/item/67499b9b909d2013670a5029",
+      "icon": "67499b9b909d2013670a5029.webp"
+    },
+    "67499d0eeca8acb2d2061639": {
+      "name": "控告信",
+      "wikiUrl": "https://www.eftarkov.com/item/67499d0eeca8acb2d2061639",
+      "icon": "67499d0eeca8acb2d2061639.webp"
+    },
+    "67499d2c69a58fceba104a43": {
+      "name": "Lightkeeper 的箱子",
+      "wikiUrl": "https://www.eftarkov.com/item/67499d2c69a58fceba104a43",
+      "icon": "67499d2c69a58fceba104a43.webp"
+    },
+    "67499d4deca8acb2d206163b": {
+      "name": "KOSA 无人机电子干扰设备",
+      "wikiUrl": "https://www.eftarkov.com/item/67499d4deca8acb2d206163b",
+      "icon": "67499d4deca8acb2d206163b.webp"
+    },
+    "675f7acc4076a741a3061566": {
+      "name": "TerraGroup货运报告",
+      "wikiUrl": "https://www.eftarkov.com/item/675f7acc4076a741a3061566",
+      "icon": "675f7acc4076a741a3061566.webp"
+    },
+    "675f7b168d28a25ec7007dbb": {
+      "name": "货运班组报告",
+      "wikiUrl": "https://www.eftarkov.com/item/675f7b168d28a25ec7007dbb",
+      "icon": "675f7b168d28a25ec7007dbb.webp"
+    },
+    "675f7f224076a741a3061568": {
+      "name": "Skier的钱包",
+      "wikiUrl": "https://www.eftarkov.com/item/675f7f224076a741a3061568",
+      "icon": "675f7f224076a741a3061568.webp"
+    },
+    "675f80d4fe1b59cf490d3527": {
+      "name": "升级工具箱",
+      "wikiUrl": "https://www.eftarkov.com/item/675f80d4fe1b59cf490d3527",
+      "icon": "675f80d4fe1b59cf490d3527.webp"
+    },
+    "679b98e429acd1f2f60985a3": {
+      "name": "装有可疑物质的容器",
+      "wikiUrl": "https://www.eftarkov.com/item/679b98e429acd1f2f60985a3",
+      "icon": "679b98e429acd1f2f60985a3.webp"
+    },
+    "679b998180a165f7a40b4c2c": {
+      "name": "“屠杀”录像带",
+      "wikiUrl": "https://www.eftarkov.com/item/679b998180a165f7a40b4c2c",
+      "icon": "679b998180a165f7a40b4c2c.webp"
+    },
+    "679b9a1a4e4ed4b3b40ae5c2": {
+      "name": "Knossos 高级经理日志",
+      "wikiUrl": "https://www.eftarkov.com/item/679b9a1a4e4ed4b3b40ae5c2",
+      "icon": "679b9a1a4e4ed4b3b40ae5c2.webp"
+    },
+    "679b9aa490622daf9708da73": {
+      "name": "标有 #3 组的 VPX 闪存模块",
+      "wikiUrl": "https://www.eftarkov.com/item/679b9aa490622daf9708da73",
+      "icon": "679b9aa490622daf9708da73.webp"
+    },
+    "683ed6aed885538c4102d8c8": {
+      "name": "AK-50 枪管",
+      "wikiUrl": "https://www.eftarkov.com/item/683ed6aed885538c4102d8c8",
+      "icon": "683ed6aed885538c4102d8c8.webp"
+    },
+    "683ed6c2e4b1dd7ec4069dc8": {
+      "name": "AK-50 防尘盖",
+      "wikiUrl": "https://www.eftarkov.com/item/683ed6c2e4b1dd7ec4069dc8",
+      "icon": "683ed6c2e4b1dd7ec4069dc8.webp"
+    },
+    "683ed6ccd9a096739b0c9228": {
+      "name": "AK-50 护木与导气管组合",
+      "wikiUrl": "https://www.eftarkov.com/item/683ed6ccd9a096739b0c9228",
+      "icon": "683ed6ccd9a096739b0c9228.webp"
+    },
+    "69bb42b9ce2b96840302b92b": {
+      "name": "核反应单元控制日志",
+      "wikiUrl": "https://www.eftarkov.com/item/69bb42b9ce2b96840302b92b",
+      "icon": "69bb42b9ce2b96840302b92b.webp"
+    },
+    "6a898d53c891636d94044435": {
+      "name": "游荡者补给物资箱",
+      "wikiUrl": "https://www.eftarkov.com/item/6a898d53c891636d94044435",
+      "icon": "6a898d53c891636d94044435.webp"
+    },
+    "6a898f9486c2a3db7e01ab25": {
+      "name": "走私者货运箱 #1",
+      "wikiUrl": "https://www.eftarkov.com/item/6a898f9486c2a3db7e01ab25",
+      "icon": "6a898f9486c2a3db7e01ab25.webp"
+    },
+    "6a899014c891636d94044439": {
+      "name": "走私者货运箱 #2",
+      "wikiUrl": "https://www.eftarkov.com/item/6a899014c891636d94044439",
+      "icon": "6a899014c891636d94044439.webp"
+    },
+    "6a8993cab2713c27d90e9bb7": {
+      "name": "装有假数据的硬盘",
+      "wikiUrl": "https://www.eftarkov.com/item/6a8993cab2713c27d90e9bb7",
+      "icon": "6a8993cab2713c27d90e9bb7.webp"
+    },
+    "6a89a01424707bdeef0c54d7": {
+      "name": "Lightkeeper 的护身符",
+      "wikiUrl": "https://www.eftarkov.com/item/6a89a01424707bdeef0c54d7",
+      "icon": "6a89a01424707bdeef0c54d7.webp"
+    },
+    "6acc4988059559342f0830d8": {
+      "name": "血液样本",
+      "wikiUrl": "https://www.eftarkov.com/item/6acc4988059559342f0830d8",
+      "description": "从第一批感染者身上取得的血样。",
+      "icon": "6acc4988059559342f0830d8.webp"
+    }
+  }
+}

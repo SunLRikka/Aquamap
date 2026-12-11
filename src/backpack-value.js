@@ -6,9 +6,12 @@ const { detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 const { itemsForLabel, slotBackground, beefCan, needsStackQuantity } = require('./stash-shot');
 const { buildEconIndex } = require('./econ-index');
 
+const yieldToRenderer = () => new Promise(resolve => setImmediate(resolve));
+
 const goodCount = value => Number.isSafeInteger(value) && value > 0;
 const isTaskItem = item => item?.questItem === true || item?.isQuestItem === true || item?.taskItem === true
   || item?.types?.some(type => /^(?:quest|task)(?:[-_ ]?item)?$/i.test(type));
+const croppedLabels = new Map([['pmagd-6', 'PMAG D-60'], ['#fireklea', '#FireKlean']]);
 const isMoney = item => ['Roubles', 'Dollars', 'Euros'].includes(item.nameEn);
 
 function bestBackpackPrice(item, mode) {
@@ -35,16 +38,24 @@ function protectionFor(context, getNeeds, protect) {
   if (isTaskItem(item)) reasons.add('任务物品');
   if (isMoney(item)) reasons.add('货币');
   let verified = false;
+  const requirements = [];
+  let firPending = false;
   if (typeof getNeeds === 'function') {
     try {
       const needs = getNeeds(itemId, mode);
       if (!Array.isArray(needs?.rows)) throw new Error('Invalid needs');
       verified = !needs.inventoryUnavailable;
       const noGap = verified && needs.inventory?.remaining === 0 && !(needs.inventory?.firRemaining > 0);
+      const { remaining, firRemaining } = needs.inventory || {};
+      const knowGapKinds = verified && Number.isSafeInteger(remaining) && Number.isSafeInteger(firRemaining);
       for (const row of noGap ? [] : needs.rows) {
         if (row?.kind !== 'task' && row?.kind !== 'hideout') { verified = false; continue; }
+        if (knowGapKinds && (row.fir ? firRemaining === 0 : remaining === firRemaining)) continue;
+        if (row.fir && fir === 'absent') continue;
         reasons.add(row.kind === 'task' ? '任务缺口' : '藏身处缺口');
-        if (row.fir && fir !== 'confirmed') reasons.add('需要战局中获取（√未确认）');
+        requirements.push({ kind: row.kind, text: row.text, count: row.count, fir: Boolean(row.fir) });
+        if (row.fir && fir === 'pending') firPending = true;
+        if (row.fir && fir === 'unknown') reasons.add('需要战局中获取（√未确认）');
       }
       if (!noGap && needs.more?.tasks > 0) reasons.add('任务缺口');
       if (!noGap && needs.more?.hideout > 0) reasons.add('藏身处缺口');
@@ -63,7 +74,7 @@ function protectionFor(context, getNeeds, protect) {
     } catch { verified = false; }
   }
   if (!verified) reasons.add('需求未确认');
-  return [...reasons];
+  return { reasons: [...reasons], requirements, firPending };
 }
 
 /** Price and advice for occurrences whose OCR identity and layout have already been checked. */
@@ -73,7 +84,9 @@ function valueBackpackRows({ occurrences = [], mode = 'regular', threshold = DEF
   const rows = occurrences.map(occurrence => {
     const { item, source, container, box, fir = 'unknown', count = null, reason = null } = occurrence;
     const width = box.cols, height = box.rows;
-    const base = { source, ...(container ? { container } : {}), width, height, count, fir };
+    const { x, y, w, h } = box;
+    const bounds = [x, y, w, h].every(Number.isFinite) ? { x, y, w, h } : null;
+    const base = { source, ...(container ? { container } : {}), width, height, count, fir, bounds };
     if (!item) {
       totals.unresolvedRows++;
       return { ...base, itemId: null, name: '未确认物品', iconUrl: null, unitPrice: null,
@@ -89,7 +102,7 @@ function valueBackpackRows({ occurrences = [], mode = 'regular', threshold = DEF
     const totalPrice = price.unitPrice !== null && quantity !== null && Number.isSafeInteger(gross) ? gross : null;
     const slots = goodCount(width) && goodCount(height) ? width * height : 0;
     const perSlot = totalPrice !== null && slots > 0 ? totalPrice / slots : null;
-    const reasons = protectionFor({ itemId, item, mode, fir, source, count: quantity }, getNeeds, protect);
+    const { reasons, requirements, firPending } = protectionFor({ itemId, item, mode, fir, source, count: quantity }, getNeeds, protect);
     const protectedItem = reasons.some(entry => entry !== '需求未确认');
     if (reason) reasons.push(reason);
     if (quantity === null && !reason) reasons.push('数量未确认');
@@ -103,7 +116,7 @@ function valueBackpackRows({ occurrences = [], mode = 'regular', threshold = DEF
     if (advice === 'low') totals.lowRows++;
     const { priceComplete, ...quotes } = price;
     return { ...base, count: quantity, itemId, name: item.name || item.nameEn || itemId,
-      iconUrl, ...quotes, totalPrice, perSlot, advice, reasons };
+      iconUrl, ...quotes, totalPrice, perSlot, advice, reasons, requirements, firPending };
   });
   return { rows, totals, threshold: cutoff };
 }
@@ -130,14 +143,25 @@ async function readText(ocrBox, box) {
     .map(text => String(text ?? '').trim()).filter(Boolean).join(' ');
 }
 
-function parseLabel(byText, text, slot, image, cell) {
+function parseLabel(byText, text, slot, image, cell, equipmentTypes = null) {
   let candidates = itemsForLabel(byText, text), count = null;
+  if (!candidates.length) {
+    const clipped = croppedLabels.get(text.toLowerCase().replace(/\s+/g, ''));
+    if (clipped) candidates = itemsForLabel(byText, clipped);
+  }
+  if (!candidates.length) {
+    const medical = text.match(/^(.+?)\s+(?:\d{1,4}(?:\/\d{1,4})?|[A-Za-z])$/u)?.[1];
+    // Nearby durability/status glyphs can enter the label crop. Only accept
+    // this fallback for an exact medical label; the glyph is not a stack count.
+    if (medical) candidates = itemsForLabel(byText, medical).filter(item => item.types?.includes('meds'));
+  }
   if (!candidates.length) {
     const suffix = text.match(/^(.+?)\s*[×xX]\s*(\d{1,6})$/u);
     if (suffix) { candidates = itemsForLabel(byText, suffix[1]); count = Number(suffix[2]); }
   }
-  let fits = candidates.filter(item => (item.w === slot.cols && item.h === slot.rows)
-    || (item.h === slot.cols && item.w === slot.rows));
+  let fits = candidates.filter(item => equipmentTypes
+    ? equipmentTypes.some(type => type === item.cat || type === item.category || item.types?.includes(type))
+    : ((item.w === slot.cols && item.h === slot.rows) || (item.h === slot.cols && item.w === slot.rows)));
   if (fits.length > 1 && fits.every(item => ['blue', 'green', 'red', 'black'].includes(item.bg))
     && new Set(fits.map(item => item.bg)).size === fits.length) {
     const bg = slotBackground(image, slot, cell);
@@ -160,23 +184,35 @@ function parseLabel(byText, text, slot, image, cell) {
  * The absence of a matching FIR badge is unknown. Both callbacks are synchronous.
  */
 async function analyzeBackpackImage({ width, height, pixels, detection, economyItems, byText,
-  mode = 'regular', threshold, ocrBox, getNeeds, protect }) {
+  mode = 'regular', threshold, ocrBox, getNeeds, protect, includeEquipment = false, onProvisional }) {
   const image = { width, height, pixels };
-  const { status, regions } = detection ?? detectBackpackRegions(image);
+  const { status, regions } = detection ?? detectBackpackRegions(image, { includeEquipment });
   const occurrences = [];
   if (status === 'inventory' && typeof ocrBox === 'function') {
     const index = byText ?? buildEconIndex(Array.isArray(economyItems) ? { items: economyItems } : economyItems).byText;
-    for (const region of regions) for (const box of detectStashSlots(image, region)) {
-      const crop = labelCrop(box, region.cell);
-      const extended = labelCrop(box, region.cell, true);
+    for (const region of regions) for (const box of region.equipmentTypes ? [region] : detectStashSlots(image, region)) {
+      const equipmentInset = region.equipmentTypes ? Math.round(box.w * .31) : 0;
+      const labelBox = { ...box, x: box.x + equipmentInset, w: box.w - equipmentInset };
+      const crop = labelCrop(labelBox, region.cell);
+      const extended = labelCrop(labelBox, region.cell, true);
       if (!showsLabel(image, extended)) continue;
-      const position = { source: region.source, container: region.container, box };
-      const fir = detectFoundInRaid(image, box, region.cell) ? 'confirmed' : 'unknown';
+      const position = { source: region.source, container: region.container, box, cell: region.cell };
       let label, count;
       try {
-        label = parseLabel(index, await readText(ocrBox, crop), box, image, region.cell);
+        const parse = text => parseLabel(index, text, box, image, region.cell, region.equipmentTypes);
+        const text = await readText(ocrBox, crop);
+        label = parse(text);
         if (!label.item) {
-          const retry = parseLabel(index, await readText(ocrBox, extended), box, image, region.cell);
+          // Widen the strip downwards to recover clipped descenders and secondary pieces of the name.
+          const retryCrop = { ...extended, h: Math.min(box.h, Math.max(extended.h, Math.round(region.cell * .24))) };
+          const retryText = await readText(ocrBox, retryCrop);
+          let retry = parse(retryText);
+          if (!retry.item && region.equipmentTypes?.includes('gun')) {
+            // Some custom weapon labels append a preset nickname after the base item.
+            // Recover the base only when its exact standalone short name is unique.
+            const lead = retryText.match(/^([\p{L}\d-]{3,})\s+\S/u)?.[1];
+            if (lead) retry = parse(lead);
+          }
           if (retry.item || label.reason === '物品未识别') label = retry;
         }
         count = label.count;
@@ -188,13 +224,34 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
           if (/^[1-9]\d{0,8}$/.test(counter)) count = Number(counter);
         } else if (label.item && count === null) { count = 1; }
       } catch {
-        occurrences.push({ ...position, fir, reason: 'OCR 暂不可用' });
+        occurrences.push({ ...position, fir: 'unknown', reason: 'OCR 暂不可用' });
         continue;
       }
-      occurrences.push({ ...position, fir, count, item: label.item, reason: label.item ? null : label.reason });
+      const footprint = region.equipmentTypes && label.item
+        ? { ...box, cols: label.item.w, rows: label.item.h } : box;
+      occurrences.push({ ...position, box: footprint, fir: 'pending', count, item: label.item,
+        reason: label.item ? null : label.reason });
     }
   }
-  return { status, mode, regions, ...valueBackpackRows({ occurrences, mode, threshold, getNeeds, protect }) };
+  const payloadFor = () => ({ status, mode, regions, imageSize: { width, height },
+    ...valueBackpackRows({ occurrences, mode, threshold, getNeeds: typeof getNeeds === 'function' ? cachedNeeds : undefined, protect }) });
+  const needsById = new Map();
+  function cachedNeeds(itemId, mode) {
+    if (!needsById.has(itemId)) needsById.set(itemId, getNeeds(itemId, mode));
+    return needsById.get(itemId);
+  }
+  if (onProvisional && occurrences.some(row => row.item)) {
+    onProvisional({ ...payloadFor(), phase: 'provisional' });
+    // Allow the main process to send/render the first result before the badge pass.
+    await yieldToRenderer();
+  }
+  for (const row of occurrences) {
+    const { box, cell } = row;
+    const visibleBadgeArea = box.w >= cell * .5 && box.h >= cell * .5
+      && box.x >= 0 && box.y >= 0 && box.x + box.w <= width && box.y + box.h <= height;
+    row.fir = detectFoundInRaid(image, box, cell) ? 'confirmed' : visibleBadgeArea ? 'absent' : 'unknown';
+  }
+  return { ...payloadFor(), phase: 'final' };
 }
 
 module.exports = { detectBackpackRegions, analyzeBackpackImage, recognizeBackpackImage: analyzeBackpackImage,

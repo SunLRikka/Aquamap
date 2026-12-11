@@ -65,3 +65,60 @@ test('在 HUD 加载前按 Esc 后旧分析与旧页面都无法重新弹出', (
   windows[1].webContents.emit('did-finish-load');
   assert.equal(windows[1].visible, true);
 });
+
+test('Tab 可独立禁用且不拦截 Alt+Tab，Esc 始终收起', () => {
+  const { backpackDismissKey } = require('../src/backpack-hud');
+  const keys = { Escape: 1, Tab: 15 };
+  assert.equal(backpackDismissKey(keys.Tab, keys, {}), true);
+  assert.equal(backpackDismissKey(keys.Tab, keys, { backpackCloseOnTab: false }), false);
+  assert.equal(backpackDismissKey(keys.Tab, keys, {}, true), false);
+  assert.equal(backpackDismissKey(keys.Escape, keys, { backpackCloseOnTab: false }), true);
+  assert.equal(backpackDismissKey(99, keys, {}), false);
+});
+
+test('格子层需要全屏截图大小与 DPI 一致', () => {
+  const { backpackGridBounds } = require('../src/backpack-hud');
+  const bounds = { x: -1280, y: 8, width: 1280, height: 720 };
+  const display = { bounds, scaleFactor: 1.5 };
+  assert.deepEqual(backpackGridBounds(display, { width: 1920, height: 1080 }), bounds);
+  assert.equal(backpackGridBounds(display, { width: 1910, height: 1080 }), null);
+  assert.equal(backpackGridBounds(display, { width: 1920, height: 900 }), null);
+  assert.deepEqual(backpackHudBounds(bounds, { width: 600, height: 400 }), {
+    x: -616, y: 312, width: 600, height: 400,
+  });
+});
+
+test('两种显示独立启用，格子层穿透，首屏加载较慢时仍按顺序交付两个阶段', () => {
+  const windows = [];
+  const create = kind => () => {
+    const win = new EventEmitter();
+    win.webContents = new EventEmitter();
+    win.sent = [];
+    win.webContents.send = (_, payload) => win.sent.push(payload.phase);
+    win.setAlwaysOnTop = () => {};
+    win.setIgnoreMouseEvents = ignored => { win.ignored = ignored; };
+    win.showInactive = () => {};
+    win.loadURL = async () => {};
+    win.isDestroyed = () => !!win.destroyed;
+    win.destroy = () => { win.destroyed = true; win.emit('closed'); };
+    windows.push({ kind, win });
+    return win;
+  };
+  const hud = createBackpackHud({ createWindow: create('hud'), createGridWindow: create('grid'),
+    eligible: () => true, pageUrl: url, gridUrl: 'app://renderer/backpack-value-grid.html', channel: 'bag' });
+  const context = {};
+  const display = { backpackHudEnabled: false, backpackGridEnabled: true };
+  hud.show({ context, payload: { phase: 'provisional', display } });
+  hud.show({ context, payload: { phase: 'final', display } });
+  assert.deepEqual(windows.map(entry => entry.kind), ['grid']);
+  const grid = windows[0].win;
+  assert.equal(grid.ignored, true);
+  grid.webContents.emit('did-finish-load');
+  assert.deepEqual(grid.sent, ['provisional', 'final']);
+  hud.refresh({ backpackHudEnabled: true, backpackGridEnabled: false });
+  assert.equal(grid.destroyed, true);
+  assert.deepEqual(windows.map(entry => entry.kind), ['grid', 'hud']);
+  hud.refresh({ backpackHudEnabled: true, backpackGridEnabled: true });
+  hud.close();
+  assert.equal(windows.every(({ win }) => win.destroyed), true);
+});

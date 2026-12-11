@@ -7,9 +7,13 @@
   const scroll = byId('scroll');
   const format = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 });
   const roubles = value => Number.isFinite(value) ? `₽${format.format(value)}` : '—';
-  const sources = { rig: '胸挂', pockets: '口袋', backpack: '背包', right: '右侧物资' };
+  const sources = { rig: '胸挂', pockets: '口袋', backpack: '背包', right: '右侧物资',
+    primary: '主武器（吊索）', secondary: '主武器（背部）', holster: '枪套', scabbard: '刀鞘' };
   const advice = { keep: '建议保留', low: '低单格价', review: '待确认', value: '—' };
-  const priceSources = { flea: '跳蚤', trader: '商人', currency: '货币' };
+  const priceSources = { flea: '跳蚤', trader: '商人' };
+  let phase;
+  let revision = 0;
+
   function cell(row, text, className = '') {
     const element = document.createElement('td');
     element.className = className;
@@ -17,9 +21,37 @@
     row.append(element);
     return element;
   }
+
+  function needIndicator(decision, recommendation, needs) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.className = 'recommendation';
+    summary.textContent = recommendation;
+    const list = document.createElement('ul');
+    for (const need of needs) {
+      const item = document.createElement('li');
+      item.textContent = `${need.text}${need.count > 0 ? ` ×${need.count}` : ''}${need.fir ? ' · 需√' : ''}`;
+      list.append(item);
+    }
+    summary.title = [...list.children].map(node => node.textContent).join('\n');
+    details.append(summary, list);
+    decision.append(details);
+  }
+
   function render(payload) {
+    const followUp = phase === 'provisional' && payload?.phase === 'final';
+    phase = payload?.phase;
     if (payload?.status !== 'inventory') { panel.hidden = true; return; }
-    const entries = Array.isArray(payload.rows) ? payload.rows : [];
+    const display = payload.display || {};
+    const showUnit = display.backpackHudShowUnitPrice !== false;
+    const showTotal = display.backpackHudShowTotalPrice !== false;
+    const showSource = display.backpackHudShowSource !== false;
+    const showNeeds = display.backpackHudShowNeeds !== false;
+    byId('unit-heading').hidden = !showUnit;
+    byId('total-heading').hidden = !showTotal;
+    panel.style.zoom = display.backpackHudScale || 1;
+    const entries = Array.isArray(payload.rows) ? [...payload.rows] : [];
+    entries.sort((a, b) => Number(!a.itemId) - Number(!b.itemId));
     const { knownValue = 0, unresolvedRows = 0, lowRows = 0, keepRows = 0 } = payload.totals || {};
     byId('summary').textContent = [
       `已估 ${roubles(knownValue)}`,
@@ -42,30 +74,43 @@
       const label = document.createElement('div');
       const title = document.createElement('strong');
       title.textContent = `${entry.name ?? '未确认物品'}${entry.count > 1 ? ` ×${entry.count}` : ''}`;
-      const source = document.createElement('small');
-      const origin = sources[entry.source] || '来源待确认';
-      source.textContent = `${origin}${entry.source === 'right' && sources[entry.container] ? ` · ${sources[entry.container]}` : ''}${entry.fir === 'confirmed' ? ' · √' : ''}`;
-      label.append(title, source);
+      label.append(title);
+      if (showSource || entry.fir === 'confirmed') {
+        const source = document.createElement('small');
+        const origin = sources[entry.source === 'equipment' ? entry.container : entry.source] || '来源待确认';
+        source.textContent = [showSource && origin, showSource && entry.source === 'right' && sources[entry.container],
+          entry.fir === 'confirmed' && '√'].filter(Boolean).join(' · ');
+        label.append(source);
+      }
       item.append(label);
-      cell(row, `${entry.width}×${entry.height}`, 'numeric');
-      const price = cell(row, roubles(entry.totalPrice), 'numeric');
-      if (priceSources[entry.priceSource]) {
-        const detail = document.createElement('small');
-        detail.textContent = priceSources[entry.priceSource];
-        price.append(detail);
+      cell(row, Number.isFinite(entry.width) && Number.isFinite(entry.height) ? `${entry.width}×${entry.height}` : '—', 'numeric');
+      if (showUnit) cell(row, roubles(entry.unitPrice), 'numeric');
+      if (showTotal) {
+        const price = cell(row, roubles(entry.totalPrice), 'numeric');
+        if (showSource && priceSources[entry.priceSource]) {
+          const detail = document.createElement('small');
+          detail.textContent = priceSources[entry.priceSource];
+          price.append(detail);
+        }
       }
       cell(row, roubles(entry.perSlot), 'numeric');
       const reasons = Array.isArray(entry.reasons) ? entry.reasons : [];
       const task = reasons.includes('任务缺口');
       const hideout = reasons.includes('藏身处缺口');
       const needLabel = task && hideout ? '任务/藏身处需求' : task ? '任务需求' : hideout ? '藏身处需求' : '';
-      const recommendation = row.dataset.advice === 'keep' && needLabel ? `${needLabel} · 建议保留` : advice[row.dataset.advice];
+      const recommendation = showNeeds && needLabel && row.dataset.advice === 'keep'
+        ? `${needLabel}${entry.firPending ? '（确认√中…）' : ' · 建议保留'}` : advice[row.dataset.advice];
       const decision = cell(row, '', 'advice');
-      const badge = document.createElement('span');
-      badge.className = 'recommendation';
-      badge.textContent = recommendation;
-      decision.append(badge);
-      const details = reasons.filter(reason => reason !== '任务缺口' && reason !== '藏身处缺口');
+      const needs = showNeeds && Array.isArray(entry.requirements) ? entry.requirements : [];
+      if (needs.length) needIndicator(decision, recommendation, needs);
+      else {
+        const badge = document.createElement('span');
+        badge.className = 'recommendation';
+        badge.textContent = recommendation;
+        decision.append(badge);
+      }
+      const details = reasons.filter(reason => reason !== '任务缺口' && reason !== '藏身处缺口'
+        && (showNeeds || !reason.includes('战局中获取')));
       if (details.length) {
         const detail = document.createElement('small');
         detail.textContent = details.join(' · ');
@@ -75,11 +120,21 @@
     }
     rows.replaceChildren(fragment);
     scroll.hidden = !entries.length;
-    scroll.scrollTop = 0;
+    if (!followUp) scroll.scrollTop = 0;
     byId('empty').hidden = Boolean(entries.length);
     panel.hidden = false;
   }
+
+  function receive(payload) {
+    const next = ++revision;
+    if (phase === 'provisional' && payload?.phase === 'final' && window.requestAnimationFrame) {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+        if (next === revision) render(payload);
+      }));
+    } else render(payload);
+  }
   function dismiss() {
+    revision++;
     panel.hidden = true;
     window.api?.dismissBackpackValue?.();
   }
@@ -87,6 +142,6 @@
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !panel.hidden) dismiss();
   });
-  const unsubscribe = window.api?.onBackpackValue?.(render);
+  const unsubscribe = window.api?.onBackpackValue?.(receive);
   if (typeof unsubscribe === 'function') window.addEventListener('unload', unsubscribe, { once: true });
 })();

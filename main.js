@@ -84,11 +84,11 @@ const { parseScreenshotFilename } = require('./src/parsers');
 const { createBackpackCropReader } = require('./src/backpack-value-crops');
 const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors, createDoublePress } = require('./src/raid-experience-state');
 const { getRaidExtractBox, recognizeRaidExtracts } = require('./src/raid-extracts');
-const { createBackpackHud, backpackHudBounds } = require('./src/backpack-hud');
+const { createBackpackHud, backpackHudBounds, backpackGridBounds, backpackDismissKey } = require('./src/backpack-hud');
 const { mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
 const { createRaidScreenshotJob, readRaidPng } = require('./src/raid-screenshot-job');
 const { detectBackpackRegions, analyzeBackpackImage } = require('./src/backpack-value');
-const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_VALUE_THRESHOLD, normalizeBackpackThreshold } = require('./src/backpack-value-contract');
+const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_SETTINGS, normalizeBackpackSettings } = require('./src/backpack-value-contract');
 const { AutoShotRunner, normalizeKeyCombo, keyDisplayName, clampIntervalSec, dryRunRequested } = require('./src/auto-shot');
 const { createRaidAlerts, MIN_LEAD_SEC, MAX_LEAD_SEC } = require('./src/raid-alerts');
 const { createWidthProbe, sliceOcrText, sliceIsSpecific, ocrLineCandidates, DEFAULT_W: OCR_DEFAULT_W } = require('./src/ocr-width-scan');
@@ -1623,7 +1623,7 @@ function currentGameMode() {
 }
 
 /** 某件物品的任务需求 + 藏身处需求（给浮窗用；没数据就返回空） */
-function needsOfItem(itemId, mode) {
+function needsOfItem(itemId, mode, { backpack = false } = {}) {
   const empty = { rows: [], more: { tasks: 0, hideout: 0 } };
   if (!itemId) return empty;
   ensureNeedsIndex();
@@ -1649,6 +1649,13 @@ function needsOfItem(itemId, mode) {
   const hideout = filterHideoutNeeds(hideoutRaw, effectiveHideoutLevels(mode))
     .map((h) => ({ ...h, module: hideoutName(h.module) }));
   const result = summarizeNeeds(tasks, hideout, 3);
+  if (backpack) {
+    result.rows = [
+      ...tasks.map(({ name, count, fir }) => ({ kind: 'task', text: name, count, fir })),
+      ...hideout.map(({ module, level, count, fir }) => ({ kind: 'hideout', text: `${module} Lv${level}`, count, fir })),
+    ];
+    result.more = { tasks: 0, hideout: 0 };
+  }
   if (taskSummary && (tasks.length || hideout.length)) {
     // FIR 需求优先占用带√库存，其余需求可使用任何剩余库存。
     const { total, fir } = taskSummary;
@@ -3146,8 +3153,7 @@ function loadSettings() {
     // ocrEnabled 关掉后：不初始化 PaddleOCR 常驻服务、F3 查价不工作、资料库后台刷新也停
     // （省约 300MB 内存）。
     ocrEnabled: true,
-    backpackValueEnabled: true,
-    backpackValueThreshold: DEFAULT_BACKPACK_VALUE_THRESHOLD,
+    ...DEFAULT_BACKPACK_SETTINGS,
     // 软件缩放倍率（用户 2026-11-26）：1 = 100%。只缩放主窗口，小地图不受影响
     uiScale: 1,
     // 开始匹配自动打开地图、一局结束自动最小化（默认关：会动窗口，交给用户自己决定）
@@ -3437,8 +3443,7 @@ function loadSettings() {
   merged.memberColor = normalizeTeamColor(merged.memberColor);
   merged.peerColors = normalizePeerColors(merged.peerColors);
   merged.hotkeyEnabled = mergeHotkeyEnabled({}, merged.hotkeyEnabled);
-  merged.backpackValueEnabled = merged.backpackValueEnabled !== false;
-  merged.backpackValueThreshold = normalizeBackpackThreshold(merged.backpackValueThreshold);
+  Object.assign(merged, normalizeBackpackSettings(merged));
   return merged;
 }
 
@@ -4946,7 +4951,8 @@ function bindInputHook() {
     // 健身宏：按住热键 500ms 触发；F9 在 KEEP_KEY 里，必须先判再 return
     onFitnessKeyDown(e.keycode);
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keydown(e);
-    if (e.keycode === UiohookKey.Escape) backpackHud.close();
+    if (backpackDismissKey(e.keycode, UiohookKey, settings, e.altKey)
+        && (e.keycode === UiohookKey.Escape || (inRaidNow() && !aquamapFocused()))) backpackHud.close();
     if (isCtrlKey(e.keycode)) ctrlDown = true;
     if (KEEP_KEY.has(e.keycode)) return;
     hideOcrPriceWin();
@@ -6471,24 +6477,48 @@ function hideOcrBox() {
 
 /** 浮窗高度按内容估算：多出来的透明区域会挡住游戏点击，所以不能一律按最大高度开 */
 const BACKPACK_OVERLAY_URL = 'app://renderer/backpack-value-overlay.html';
+const BACKPACK_GRID_URL = 'app://renderer/backpack-value-grid.html';
+let backpackHudSize;
+let backpackShotRevision = 0;
+function backpackDisplaySettings() { return normalizeBackpackSettings(settings); }
 function backpackSkipReason(context) {
-  if (settings.backpackValueEnabled === false || settings.ocrEnabled === false) return '背包估值或 OCR 已关闭';
+  if (settings.backpackValueEnabled === false || settings.ocrEnabled === false
+      || (!settings.backpackGridEnabled && !settings.backpackHudEnabled)) return '背包估值、显示模式或 OCR 已关闭';
   if (questShot || questShotBusy) return '任务或仓库截图正在处理';
   if (context.mode !== currentGameMode() || context.map !== state.mapId || context.session !== raidSession
       || context.startedAt !== raidSeenAt || context.directory !== settings.screenshotsPath) return '截图来源或战局已切换';
   if (context.hudRevision !== backpackHud.revision()) return '估值已收起';
+  if (context.shotRevision !== backpackShotRevision) return '已有更新截图';
   return inRaidNow() ? null : '尚未进入战局';
 }
 
 function canAnalyzeBackpack(context) { return !backpackSkipReason(context); }
 
 const backpackHud = createBackpackHud({
-  eligible: canAnalyzeBackpack, pageUrl: BACKPACK_OVERLAY_URL, channel: BACKPACK_RESULT_CHANNEL,
+  eligible: context => !backpackSkipReason({ ...context, shotRevision: backpackShotRevision }),
+  pageUrl: BACKPACK_OVERLAY_URL, gridUrl: BACKPACK_GRID_URL, channel: BACKPACK_RESULT_CHANNEL,
   log: message => appLog(`[backpack] ${message}`),
   createWindow: () => {
     const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    return new BrowserWindow({ ...backpackHudBounds(workArea),
-      show: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, frame: false, resizable: false,
+    const win = new BrowserWindow({ ...backpackHudBounds(workArea, backpackHudSize),
+      minWidth: Math.min(360, workArea.width), minHeight: Math.min(180, workArea.height),
+      show: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, frame: false, resizable: true,
+      backgroundColor: '#0f1010',
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    });
+    win.on('resize', () => {
+      const [width, height] = win.getSize();
+      backpackHudSize = { width, height };
+    });
+    return win;
+  },
+  createGridWindow: ({ imageSize }) => {
+    const displays = screen.getAllDisplays().filter(display => backpackGridBounds(display, imageSize));
+    const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const display = displays.length === 1 ? displays[0] : displays.find(item => item.id === cursorDisplay.id);
+    if (!display) { appLog('[backpack] 格子标记跳过：截图与显示器尺寸不匹配'); return null; }
+    return new BrowserWindow({ ...backpackGridBounds(display, imageSize), show: false, focusable: false,
+      skipTaskbar: true, alwaysOnTop: true, frame: false, resizable: false, movable: false, hasShadow: false,
       transparent: true, backgroundColor: '#00000000',
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
     });
@@ -6496,10 +6526,10 @@ const backpackHud = createBackpackHud({
 });
 
 function backpackNeeds(itemId, mode) {
-  const needs = needsOfItem(itemId, mode);
+  const needs = needsOfItem(itemId, mode, { backpack: true });
   // 缺少任一需求数据或库存读失败时，不能把这件物品推荐为低价可丢。
   if (!reqDump || !hideoutNeedIndex || needs.inventoryUnavailable) return null;
-  return needs.inventory?.remaining === 0 ? { rows: [] } : needs;
+  return needs;
 }
 
 async function runBackpackAnalysis(bytes, context) {
@@ -6507,7 +6537,7 @@ async function runBackpackAnalysis(bytes, context) {
   if (image.isEmpty()) return { reason: '图片解码失败' };
   const { width, height } = image.getSize();
   const pixels = image.toBitmap();
-  const detection = detectBackpackRegions({ width, height, pixels });
+  const detection = detectBackpackRegions({ width, height, pixels }, { includeEquipment: context.includeEquipment });
   if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true };
   if (!ensureEconIndex() || !econByText) return { reason: '物价索引不可用' };
   const io = fs.promises;
@@ -6519,12 +6549,15 @@ async function runBackpackAnalysis(bytes, context) {
     const deadline = Date.now() + 20_000;
     const payload = await analyzeBackpackImage({ width, height, pixels, detection, byText: econByText,
       mode: context.mode, threshold: context.threshold, getNeeds: backpackNeeds,
+      onProvisional: provisional => {
+        if (canAnalyzeBackpack(context)) backpackHud.show({ payload: { ...provisional, display: backpackDisplaySettings() }, context });
+      },
       ocrBox: async box => {
         if (!canAnalyzeBackpack(context) || Date.now() >= deadline) throw new Error('Backpack OCR expired');
         return readCrop(box);
       },
     });
-    return { payload, context };
+    return { payload: { ...payload, display: backpackDisplaySettings() }, context };
   } finally {
     await io.rmdir(scratch).catch(() => {});
   }
@@ -7676,8 +7709,7 @@ function setupIpc() {
       memberColor: normalizeTeamColor(Object.hasOwn(patch || {}, 'memberColor') ? patch.memberColor : settings.memberColor),
       peerColors: normalizePeerColors(Object.hasOwn(patch || {}, 'peerColors') ? patch.peerColors : settings.peerColors),
       hotkeyEnabled: mergeHotkeyEnabled(settings.hotkeyEnabled, hotkeyEnabledPatch(patch, settings)),
-      backpackValueEnabled: (patch?.backpackValueEnabled ?? settings.backpackValueEnabled) !== false,
-      backpackValueThreshold: normalizeBackpackThreshold(patch?.backpackValueThreshold ?? settings.backpackValueThreshold),
+      ...normalizeBackpackSettings(patch, settings),
       // 转生切点由 quest:log-cutoff 管理，普通任务进度保存不能覆盖它。
       quests: { ...settings.quests, ...((patch && patch.quests) || {}), logCutoff: settings.quests && settings.quests.logCutoff || {} },
       room: { ...settings.room, ...((patch && patch.room) || {}) },
@@ -7796,6 +7828,9 @@ function setupIpc() {
       restartLocalServer().catch(() => {});
     }
     backpackHud.closeIfIneligible();
+    if (Object.keys(DEFAULT_BACKPACK_SETTINGS).some(key => Object.hasOwn(patch || {}, key))) {
+      backpackHud.refresh(backpackDisplaySettings());
+    }
     const tMid = Date.now();
     broadcast({}); // 立刻把新配置推给所有窗口（雷达的透明度/方向/楼层/穿透等）
     const tEnd = Date.now();
@@ -8220,6 +8255,12 @@ function setupIpc() {
     }
   });
   ipcMain.handle('state:sync-mini', () => state);
+  ipcMain.handle('raid-extracts:reset', event => {
+    const sender = event.senderFrame;
+    if (!sender || sender.parent || !['app://renderer/map.html', 'app://renderer/map.html?bigmap=1'].includes(sender.url)) return false;
+    resetRaidExtracts();
+    return true;
+  });
   ipcMain.handle('route:local', (event, route) => {
     const sender = event.senderFrame;
     const url = sender?.url;
@@ -8314,7 +8355,9 @@ function startWatchers() {
     questShotTakeFile(info.file);
     if (!collecting) queueRaidExtractScreenshot(info);
     const context = { mode: currentGameMode(), map: state.mapId, session: raidSession, startedAt: raidSeenAt,
-      directory: info.dir, threshold: settings.backpackValueThreshold, hudRevision: backpackHud.revision() };
+      directory: info.dir, threshold: settings.backpackValueThreshold, hudRevision: backpackHud.revision(),
+      includeEquipment: settings.backpackIncludeEquipment, shotRevision: backpackShotRevision };
+    if (/\.png$/i.test(info.file) && canAnalyzeBackpack(context)) context.shotRevision = ++backpackShotRevision;
     if (!raidScreenshotJob.enqueue(context.directory, info.file, context) && (raidSeen || collecting)) {
       appLog(`[backpack] 跳过：${backpackSkipReason(context) || '截图不适用或上一张仍在处理'}`);
     }

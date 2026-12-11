@@ -1,0 +1,15 @@
+:root { background: transparent; }
+body { margin: 0; overflow: hidden; pointer-events: none; }
+.mark {
+  position: fixed;
+  transform: translate(-100%, 0);
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 16px;
+  background: #0f1010e6;
+  border: 1px solid #3b3f39;
+  font: 700 14px/1 "Segoe UI Symbol", sans-serif;
+}
+.mark[data-advice="keep"] { color: #e5c474; }
+.mark[data-advice="low"] { color: #e8847b; }

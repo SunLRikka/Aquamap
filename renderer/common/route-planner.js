@@ -9,7 +9,7 @@ const locationKey = ({ x, z, y, floor }) => JSON.stringify([
 function uniquePoints(points, seen = new Set()) {
   return points.filter(point => {
     if (!isRoutePoint(point)) return false;
-    const key = locationKey(point);
+    const key = typeof point.spawnKey === 'string' && point.spawnKey ? `spawn:${point.spawnKey}` : locationKey(point);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -156,6 +156,7 @@ export function planRoute({ start, tasks = [], extracts = [], faction = 'pmc', e
   const points = [start, ...ordered];
   if (lastExit) {
     if (locationKey(lastExit) !== locationKey(points.at(-1))) points.push(lastExit);
+    else if (points.at(-1).spawnKey) points.push(lastExit);
     else if (points.length > 1) points[points.length - 1] = lastExit;
   }
   const legs = points.slice(1).map((to, i) => {

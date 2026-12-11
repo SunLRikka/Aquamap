@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarScreenPoint, routeFloorKey } = require('../renderer/common/radar-navigation.js');
+const { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarScreenPoint, routeFloorKey, radarZoomMultiplier } = require('../renderer/common/radar-navigation.js');
 
 const detail = { id: 'map', svgLayer: 'Ground', layers: [{ name: 'Second Level', svgLayer: 'Upper', extents: [{ height: [4, 8] }] }] };
 const p = (x, y = 0) => ({ x, z: 0, y });
@@ -67,4 +67,27 @@ test('late map load cannot repaint superseded radar positions and rotation input
   await receive({ gameMode: 'Training', mapId: 'new', position: p(78), headingDeg: 275 });
   assert.equal(applied.at(-1).position.x, 78);
   assert.equal(applied.at(-1).headingDeg, 275);
+});
+
+
+test('手动路线抵达不消点，雷达只跟随大地图指定的下一站', () => {
+  const tracker = createRadarRouteTracker({ manual: true });
+  const route = { mapId: 'map', points: [p(0), p(7), p(70)] };
+  const update = (route, position) => tracker.update({ mapId: 'map', route, position, detail });
+  assert.equal(update(route, p(6)).point.x, 7);
+  assert.equal(update(route, p(7)).point.x, 7);
+  assert.equal(update({ ...route, points: [p(7), p(70)] }, p(7)).point.x, 70);
+  assert.equal(update(null, p(7)), null);
+});
+
+test('自动缩放支持用户倍率、当前楼层和附近刷点群', () => {
+  const base = { enabled: true, defaultZoom: '1.2', indoorZoom: 1.8, detail, position: p(10) };
+  assert.equal(radarZoomMultiplier({ ...base, enabled: false }), null);
+  assert.equal(radarZoomMultiplier(base), 1.2);
+  assert.equal(radarZoomMultiplier({ ...base, position: p(10, 6) }), 1.8);
+  assert.equal(radarZoomMultiplier({ ...base, nearbyPoints: [p(15), p(20)] }), 1.8);
+  assert.equal(radarZoomMultiplier({ ...base, nearbyPoints: [p(15), p(15), p(20, 6)] }), 1.2);
+  assert.equal(radarZoomMultiplier({ ...base, next: { meters: 18, vertical: 0 } }), 1.8);
+  assert.equal(radarZoomMultiplier({ ...base, next: { meters: 18, vertical: 1 } }), 1.2);
+  assert.equal(radarZoomMultiplier({ ...base, next: { meters: 18 }, indoorZoom: 400 }), 4);
 });

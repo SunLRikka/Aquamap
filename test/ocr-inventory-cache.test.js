@@ -197,7 +197,7 @@ test('日志历史恢复、实时完成和手动完成经 config:set 写回，�
   for (const mode of ['pvps', 'regular', 'pve']) store.applyDelta({ mode, itemId: 'a', delta: 4, basis: 'fir' });
   f.ctx.questInventoryStore = store;
   Object.assign(f.ctx, require('../src/hotkey-enabled'));
-  f.ctx.normalizeBackpackThreshold = require('../src/backpack-value-contract').normalizeBackpackThreshold;
+  f.ctx.normalizeBackpackSettings = require('../src/backpack-value-contract').normalizeBackpackSettings;
   const body = segment('    const previousQuests = settings.quests;', '    // 图例单独倍率');
   vm.runInContext('function configSet(patch) { const markerToggles = {}, labelToggles = {}; ' + body + ' }', f.ctx);
   const renderer = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'map.js'), 'utf8').replace(/\r\n/g, '\n');
@@ -235,7 +235,7 @@ test('背包配置落盘并在重建设置页后恢复，热键独立启用不�
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'settings.json');
   Object.assign(f.ctx, require('../src/hotkey-enabled'), {
-    normalizeBackpackThreshold: require('../src/backpack-value-contract').normalizeBackpackThreshold,
+    normalizeBackpackSettings: require('../src/backpack-value-contract').normalizeBackpackSettings,
     fs, SETTINGS_FILE: file, configDirty: false,
     customQuestProgress: { forDisk: value => value },
     clearTimeout() {}, setTimeout: () => ({ unref() {} }),
@@ -243,20 +243,23 @@ test('背包配置落盘并在重建设置页后恢复，热键独立启用不�
   const body = segment('    const previousQuests = settings.quests;', '    // 图例单独倍率');
   vm.runInContext('function configSet(patch) { const markerToggles = {}, labelToggles = {}; ' + body + ' }', f.ctx);
   vm.runInContext(segment('let settingsSaveTimer = null;', '// ---- 卡顿探针'), f.ctx);
-  for (const checked of [false, true]) {
-    f.ctx.configSet({ backpackValueEnabled: checked, hotkeyEnabled: { bigMapHotkey: false } });
+  for (const [checked, threshold] of [[false, 0], [true, 23500]]) {
+    f.ctx.configSet({ backpackValueEnabled: checked, backpackValueThreshold: threshold, hotkeyEnabled: { bigMapHotkey: false } });
     f.ctx.configSet({ hotkeyEnabled: { miniHotkey: true } });
     f.ctx.saveSettings();
     f.ctx.flushSettingsSync();
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.equal(saved.backpackValueEnabled, checked);
+    assert.equal(saved.backpackValueThreshold, threshold);
     assert.deepEqual(saved.hotkeyEnabled, { miniHotkey: true, bigMapHotkey: false });
-    const { bindHotkeyEnableControls, fieldOf, patchFor } = await import('../renderer/common/settings-live.js');
+    const { bindHotkeyEnableControls, fieldOf, paintBackpackSettings, patchFor } = await import('../renderer/common/settings-live.js');
     const backpack = { checked: !checked };
+    const thresholdInput = { value: '', type: 'number' };
     const rows = new Map();
     const doc = {
       querySelector(selector) {
         if (selector === '#set-backpack-value') return backpack;
+        if (selector === '#set-backpack-threshold') return thresholdInput;
         if (selector === '#set-mini-size-keys') return null;
         return { closest: () => ({ after: label => rows.set(selector, label.children[0]) }) };
       },
@@ -264,7 +267,10 @@ test('背包配置落盘并在重建设置页后恢复，热键独立启用不�
     };
     bindHotkeyEnableControls(doc, { getConfig: async () => saved });
     await new Promise(resolve => setImmediate(resolve));
+    paintBackpackSettings(doc, saved);
     assert.equal(backpack.checked, checked);
+    assert.equal(Number(thresholdInput.value), threshold);
+    assert.deepEqual(patchFor(fieldOf('#set-backpack-threshold'), thresholdInput), { backpackValueThreshold: threshold });
     assert.deepEqual(patchFor(fieldOf('#set-backpack-value'), backpack), { backpackValueEnabled: checked });
     assert.equal(rows.get('#set-bigmap-hotkey').checked, false);
     assert.equal(rows.get('#set-mini-hotkey').checked, true);

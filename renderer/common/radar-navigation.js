@@ -27,7 +27,27 @@ function describeFloor(detail, point, targetFloor, heightDelta) {
   return `${heightDelta > 0 ? '上' : '下'}${Math.round(Math.abs(heightDelta))} 米`;
 }
 
-export function createRadarRouteTracker() {
+export function radarZoomMultiplier({ enabled, defaultZoom, indoorZoom, detail, position, next, nearbyPoints = [] } = {}) {
+  if (enabled !== true || !isRoutePoint(position)) return null;
+  const valid = (value, fallback) => {
+    const parsed = value === '' || value == null ? NaN : Number(value);
+    return Number.isFinite(parsed) ? Math.min(4, Math.max(0.5, parsed)) : fallback;
+  };
+  const floor = routeFloorKey(detail, position);
+  const closeToTarget = next?.meters <= 22 && (!next.vertical || next.meters <= 8);
+  const closeSpots = new Set();
+  for (const point of nearbyPoints) {
+    if (!isRoutePoint(point) || Math.hypot(point.x - position.x, point.z - position.z) > 24) continue;
+    const pointFloor = routeFloorKey(detail, point);
+    if (floor != null && pointFloor != null && floor !== pointFloor) continue;
+    closeSpots.add(JSON.stringify([point.x, point.z, point.y]));
+    if (closeSpots.size >= 2) break;
+  }
+  return (floor != null && floor !== BASE_FLOOR) || closeToTarget || closeSpots.size >= 2
+    ? valid(indoorZoom, 1.65) : valid(defaultZoom, 1);
+}
+
+export function createRadarRouteTracker({ manual = false } = {}) {
   let key = null;
   let index = 0;
   return {
@@ -41,13 +61,14 @@ export function createRadarRouteTracker() {
       }
       if (!active || !isRoutePoint(position)) return null;
       const playerFloor = routeFloorKey(detail, position);
+      if (manual) index = 1;
       while (index < route.points.length) {
         const point = route.points[index];
         const meters = Math.hypot(point.x - position.x, point.z - position.z);
         const heightDelta = Number.isFinite(point.y) && Number.isFinite(position.y) ? point.y - position.y : null;
         const targetFloor = routeFloorKey(detail, point);
         const differentFloor = playerFloor != null && targetFloor != null && playerFloor !== targetFloor;
-        if (meters <= ARRIVAL_METERS && !differentFloor && (heightDelta == null || Math.abs(heightDelta) <= ARRIVAL_HEIGHT)) {
+        if (!manual && meters <= ARRIVAL_METERS && !differentFloor && (heightDelta == null || Math.abs(heightDelta) <= ARRIVAL_HEIGHT)) {
           index++;
           continue;
         }

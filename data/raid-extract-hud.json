@@ -1,0 +1,7 @@
+{
+  "_note": "海关游戏撤离列表别名。铁路同点通过中文 Wiki 海关图与本地图标交叉核对。相同 HUD 名称分阵营时，阵营未知默认 PMC；显式阵营优先。",
+  "eed82bd27cacd23d8a82d7d72525d6fa55ced535": { "aliases": ["ZB-1013"] },
+  "5deca07c61a4ba88f0b41bf337546099126f9139": { "aliases": ["通往储备站的铁路"] },
+  "ebe790f5d5718b4635e3b323002e3b9de1acc189": { "preferWhenFactionUnknown": true },
+  "c7ab47fb02c34de3b44843b2ac4ba2502d82c056": { "preferWhenFactionUnknown": true }
+}

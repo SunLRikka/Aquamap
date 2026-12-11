@@ -146,3 +146,67 @@ test('背包估值只在当前模式比较有效跳蚤和玩家卖给商人的�
   }
   assert.equal(price(unrelated, { nameEn: 'Roubles' }).unitPrice, null);
 });
+
+test('背包开关与阈值共享保存和恢复规则，保留零、旧版字符串数值和独立显示选项', () => {
+  const { normalizeBackpackSettings, DEFAULT_BACKPACK_SETTINGS } = require('../src/backpack-value-contract');
+  assert.deepEqual(normalizeBackpackSettings(), DEFAULT_BACKPACK_SETTINGS);
+  const initial = normalizeBackpackSettings({ backpackValueThreshold: '12543', backpackValueEnabled: false });
+  const saved = normalizeBackpackSettings({ backpackCloseOnTab: false, backpackHudEnabled: false, backpackGridEnabled: true,
+    backpackHudShowUnitPrice: false, backpackHudScale: '1.25', backpackIncludeEquipment: true }, initial);
+  const restored = normalizeBackpackSettings(JSON.parse(JSON.stringify(saved)));
+  assert.deepEqual(restored, saved);
+  assert.equal(restored.backpackValueThreshold, 12543);
+  assert.equal(restored.backpackValueEnabled, false);
+  assert.equal(restored.backpackHudScale, 1.25);
+  for (const bad of ['', '   ', null, false, 'bad', Infinity]) {
+    assert.equal(normalizeBackpackSettings({ backpackValueThreshold: bad }, restored).backpackValueThreshold, 12543);
+  }
+  assert.equal(normalizeBackpackSettings({ backpackValueThreshold: 0 }, restored).backpackValueThreshold, 0);
+});
+
+test('先交付价格和带数量的任务需求，再根据 √ 释放或保持保护', async () => {
+  const { image, rect, pockets, label } = gameFrame();
+  pockets(875, 645);
+  rect(1051, 875, 170, 84);
+  label(1051, 875);
+  const calls = [];
+  const final = await analyzeBackpackImage({ ...image, economyItems: [plainItem], mode: 'pve',
+    getNeeds: () => ({ rows: [{ kind: 'task', text: '需要带出', count: 2, fir: true },
+      { kind: 'hideout', text: '不缺的模块', count: 1, fir: false }], inventory: { remaining: 2, firRemaining: 2 } }),
+    ocrBox: () => '拾取物品', onProvisional: payload => calls.push(payload) });
+  assert.equal(calls.length, 1);
+  const [before] = calls[0].rows;
+  const [after] = final.rows;
+  assert.equal(calls[0].phase, 'provisional');
+  assert.equal(final.phase, 'final');
+  assert.equal(before.totalPrice, after.totalPrice);
+  assert.deepEqual(before.bounds, after.bounds);
+  assert.equal(before.advice, 'keep');
+  assert.equal(before.firPending, true);
+  assert.deepEqual(before.requirements, [{ kind: 'task', text: '需要带出', count: 2, fir: true }]);
+  assert.equal(after.advice, 'low');
+  assert.equal(after.fir, 'absent');
+  assert.deepEqual(after.requirements, []);
+  const confirmed = rowOf({ getNeeds: () => ({ rows: before.requirements }) }, { fir: 'confirmed' });
+  assert.equal(confirmed.advice, 'keep');
+  assert.deepEqual(confirmed.requirements, before.requirements);
+});
+
+test('弹层画面可选估值装备，医疗耐久尾字与截断短名单独处理', async () => {
+  const { image, rect, pockets, label, pixel } = gameFrame();
+  pockets(875, 645);
+  rect(1051, 875, 170, 84);
+  label(875, 645);
+  label(1051, 875);
+  for (let x = 404; x < 470; x++) pixel(x, 678, [222, 222, 222]);
+  const gun = { ...plainItem, id: 'gun', name: '步枪', short: 'M4A1', w: 5, h: 2, types: ['gun'] };
+  const med = { ...plainItem, id: 'med', name: '止血剂', w: 1, h: 1, types: ['meds'] };
+  const mag = { ...plainItem, id: 'mag', name: '弹鼓', short: 'PMAG D-60', w: 1, h: 2 };
+  assert.equal(detectBackpackRegions(image).regions.filter(r => r.source === 'equipment').length, 0);
+  const result = await analyzeBackpackImage({ ...image, includeEquipment: true, economyItems: [gun, med, mag],
+    getNeeds: emptyNeeds, ocrBox: box => box.x < 875 ? 'M4A1 Custom' : box.y < 700 ? '止血剂 5' : 'PMAG D-6' });
+  assert.deepEqual(result.rows.map(r => [r.itemId, r.count]), [['med', 1], ['mag', 1], ['gun', 1]]);
+  assert.deepEqual(result.rows[2].bounds, { x: 87, y: 668, w: 421, h: 167 });
+  assert.equal(result.rows[2].container, 'primary');
+  assert.equal(result.rows[2].width, 5);
+});

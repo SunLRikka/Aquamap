@@ -3,11 +3,15 @@
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature } from './common/map-view.js';
 import { filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
-import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf } from './common/settings-live.js';
+import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
 import { floorLabel } from './common/floor-names.js';
 import { planRoute } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
+import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
+import { dollCategoryForObjective } from './common/doll-categories.js';
+import { applyTaskWikiData, loadTaskWikiData, taskWikiItemIcon } from './common/task-wiki-data.js';
+import { createNearbySpawnCard, nearbyTaskSpawns } from './common/nearby-spawn.js';
 import { routeFloorKey } from './common/radar-navigation.js';
 import { mergeExtractFactions } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
@@ -395,6 +399,21 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   $('#btn-route').addEventListener('click', () => routeActive ? clearTaskRoute() : startTaskRoute());
   $('#quest-focus-route').addEventListener('click', startTaskRoute);
   $('#route-clear').addEventListener('click', clearTaskRoute);
+  $('#reset-raid-extracts').addEventListener('click', () => api.resetRaidExtracts().catch(() => {}));
+  $('#route-inspect').addEventListener('click', () => handleRouteStop(nextRouteStop, 'inspect'));
+  $('#route-skip').addEventListener('click', () => handleRouteStop(nextRouteStop, 'skip'));
+  $('#route-skip-task').addEventListener('click', () => handleRouteStop(nextRouteStop, 'task'));
+  $('#route-reset-stops').addEventListener('click', () => {
+    routeStopDecisions.clear();
+    skippedRouteTasks.clear();
+    renderTaskRoute();
+  });
+  nearbySpawnCard = createNearbySpawnCard($('#nearby-spawn-card'), {
+    openImage: openReferenceImage,
+    onInspect: point => handleRouteStop(point, 'inspect'),
+    onSkip: point => handleRouteStop(point, 'skip'),
+    onSkipTask: point => handleRouteStop(point, 'task'),
+  });
   $('#route-faction').addEventListener('change', () => {
     $('#route-end').value = 'auto';
     routeEnd = undefined;
@@ -521,6 +540,19 @@ function openMarkerCard(m) {
   if (!m) return;
   if (m.questItem && m.questZone) showQuestCard(m.questItem, m.questZone);
   else showInfoCard(m);
+}
+
+let dollCategory = null;
+function setDollCategory(category) {
+  dollCategory = DOLL_CATEGORIES.includes(category) ? category : null;
+  if (dollCategory) {
+    view.setMarkerToggles({ wikiDoll: true });
+    state.cfg.markerToggles = { ...state.cfg.markerToggles, wikiDoll: true };
+    api.setConfig({ markerToggles: { wikiDoll: true } }).catch(() => {});
+    $('#legend-panel').classList.remove('collapsed');
+  }
+  view.setDollCategory(dollCategory);
+  renderLegend();
 }
 
 function renderLegend() {
@@ -697,6 +729,20 @@ function renderLegend() {
       });
       itemsWrap.appendChild(row);
     }
+    if (group.id === 'g-wiki-doll') {
+      const picker = document.createElement('select');
+      picker.className = 'legend-doll-category';
+      picker.setAttribute('aria-label', '玩偶刷点类别');
+      for (const category of ['', ...DOLL_CATEGORIES]) {
+        const option = document.createElement('option');
+        option.value = category;
+        option.textContent = category ? `${category}玩偶` : '全部玩偶';
+        picker.append(option);
+      }
+      picker.value = dollCategory || '';
+      picker.addEventListener('change', () => setDollCategory(picker.value));
+      sec.append(picker);
+    }
     sec.appendChild(itemsWrap);
 
     legendFrag.appendChild(sec);
@@ -818,6 +864,7 @@ function openSettings() {
   // 功能开关（用户 2026-11-26）：不回填的话 checkbox 永远停在 HTML 默认（未勾选），
   // 用户看到的就是"每次打开设置识物都是取消状态"—— 配置其实没变，只是界面没同步。
   $('#set-ocr-enabled').checked = c.ocrEnabled !== false;
+  paintBackpackSettings(document, c);
   const offFloorStyle = offFloorOf(c);
   $('#set-offfloor').value = offFloorStyle;
   $('#set-auto-floor').checked = c.autoFloor !== false;
@@ -842,6 +889,9 @@ function openSettings() {
   $('#set-map-opacity').value = c.mapOpacity ?? 1;
   $('#set-mini-opacity').value = c.miniOpacity ?? 0.9;
   $('#set-mini-auto-center').checked = c.miniAutoCenter !== false;
+  $('#set-mini-auto-zoom').checked = c.miniMapAutoZoom === true;
+  $('#set-mini-default-zoom').value = c.miniMapDefaultZoom ?? 1;
+  $('#set-mini-indoor-zoom').value = c.miniMapIndoorZoom ?? 1.65;
   $('#set-mini-size').value = c.miniSize ?? 300;
   $('#set-mini-shape').value = c.miniShape === 'square' ? 'square' : 'circle';
   // 「雷达随车头旋转」已下线（minimap.js 恒为固定地图方向，老存档的 miniRotate 也忽略），
@@ -1800,9 +1850,18 @@ async function applyMainState(s) {
       try { s = { ...s, config: await api.getConfig() }; } catch { s = { ...s, config: {} }; }
     }
   }
-  if (routeActive && lastMainState?.position && s.position === null) clearTaskRoute();
+  if (lastMainState?.position && s.position === null) {
+    routeStopDecisions.clear();
+    skippedRouteTasks.clear();
+    if (routeActive) clearTaskRoute();
+  }
   lastMainState = s;
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;
+  if (hasConfig) {
+    const backpackPatch = Object.fromEntries(LIVE_FIELDS.filter(field => field.path.startsWith('backpack'))
+      .flatMap(({ path }) => Object.hasOwn(s.config || {}, path) ? [[path, s.config[path]]] : []));
+    Object.assign(state.cfg, backpackPatch);
+  }
   if (hasConfig && Object.hasOwn(s.config || {}, 'memberColor')) {
     state.cfg.memberColor = s.config.memberColor;
     renderRoomColors();
@@ -1883,6 +1942,7 @@ async function applyMainState(s) {
   state.roomStatusPrev = statusNow;
   renderRoomStatus(state.room);
   applyRoomView(state.room);
+  $('#reset-raid-extracts').hidden = !state.raidExtracts;
   const extractSig = JSON.stringify(state.raidExtracts);
   if (extractSig !== state.raidExtractsSig) {
     state.raidExtractsSig = extractSig;
@@ -2018,6 +2078,17 @@ async function applyMainState(s) {
     view.clearPlayer();
     $('#st-exfil').textContent = '最近撤离: -';
     lastPosAt = null; // 下一张截图是新一轮的「第一次定位」
+  }
+
+  // 只以定位坐标驱动路线，不能用回写路线触发的状态广播再次计算。
+  const routePositionKey = view.player && JSON.stringify([currentMapId(), view.player.x, view.player.y, view.player.z]);
+  if (routePositionKey !== lastRoutePositionKey) {
+    lastRoutePositionKey = routePositionKey;
+    if (routeActive && isRoutePoint(view.player)) {
+      view.cancelRouteStartPick('position');
+      routeStart = routePoint(view.player, '当前位置');
+    }
+    renderTaskRoute();
   }
 
   // 3) 楼层（默认"自动"：按玩家高度自己切；手动选过就一直是那个层，直到你说自动）
@@ -2333,9 +2404,10 @@ function showInfoCard(m, preInfo) {
       ${m.seasonType.description ? `<div class="row desc">${escapeHtml(m.seasonType.description).replace(/\n/g, '<br>')}</div>` : ''}
       ${shot}`;
   }
+  const keyIcon = view.keyMarkerIcon?.(m.group);
   card.innerHTML = `
     <button class="close" id="info-close">×</button>
-    <h4>${escapeHtml(m.shortLabel || m.label)}</h4>
+    <h4>${keyIcon ? `<img class="info-key-icon" src="app://data/icons/${escapeHtml(keyIcon)}" alt="">` : ''}${escapeHtml(m.shortLabel || m.label)}</h4>
     ${m.keyId ? '' : `<div class="row">类型: ${groupLabel(m.group)}</div>`}
     ${(m.condition || m.isRandomExtract) ? `<div class="row"><b>撤离条件</b>：
       ${m.isRandomExtract ? '<span class="tag-random" title="不保证每局都能用">随机</span>' : ''}
@@ -2674,6 +2746,24 @@ function questItemName(id) {
   return n || `未收录物品(${String(id).slice(0, 6)}…)`;
 }
 
+function openQuestCatalogItem(id) {
+  const item = quest.dump?.wikiItems?.[id];
+  const dialog = $('#quest-wiki-item');
+  if (!item || !dialog) { api.openLibrary?.({ tab: 'items', id }); return; }
+  dialog.querySelector('h3').textContent = item.name;
+  const desc = dialog.querySelector('p');
+  desc.textContent = item.description || '';
+  desc.hidden = !desc.textContent;
+  const img = dialog.querySelector('img');
+  const icon = taskWikiItemIcon(item);
+  img.hidden = !icon;
+  if (icon) { img.src = icon; img.alt = item.name; } else img.removeAttribute('src');
+  dialog.querySelector('[data-item-wiki]').onclick = () => {
+    if (/^[a-f0-9]{24}$/.test(id)) api.openExternal(`https://www.eftarkov.com/item/${id}`);
+  };
+  if (!dialog.open) dialog.showModal();
+}
+
 /** 点地图上的任务点 -> 详情卡 */
 function showQuestCard(item, zone) {
   const card = $('#info-card');
@@ -2688,15 +2778,11 @@ function showQuestCard(item, zone) {
   const hit = zone && resolveQuestPoint(questObjectiveModel(task, mapId), mapId, zone, kind);
   if (hit) zone = hit.point;
   const obj = hit?.entry.objective || null;
-  const isSpot = hit?.kind === '刷新点';
 
   const rows = [];
   // 商人等级：灯塔商人这类没有等级（level = 0）的不写「Lv0」—— 0 级不是"0 级解锁"，是"没有等级"
   const lvText = task.level > 0 ? ` · Lv${task.level}` : '';
   rows.push(`<div class="row">${escapeHtml(trader ? `${trader.name}${trader.nickname ? ` · ${trader.nickname}` : ''}` : '未知商人')}${lvText}${task.stage ? ` · 前置链 ${task.stage}` : ''}${task.kappa ? ' · <b>Kappa</b>' : ''}${task.lightkeeper ? ' · <b>灯塔</b>' : ''}</div>`);
-  if (obj) {
-    rows.push(`<div class="row">${isSpot ? '刷新点' : '区域'}属于目标: <b>${escapeHtml(typeLabel(obj.type))}</b>${obj.optional ? '（可选）' : ''} ${escapeHtml(obj.text || '')}${obj.count > 1 ? ` ×${obj.count}` : ''}</div>`);
-  }
   if (zone) {
     const y = Number.isFinite(zone.y) ? zone.y : 0;
     const floor = zone.top != null && zone.bottom != null ? ` · 高度 ${zone.bottom.toFixed(1)}~${zone.top.toFixed(1)}m` : '';
@@ -4036,8 +4122,8 @@ function ensureQuestData() {
   quest.loading = (async () => {
     const res = await fetch('app://data/quests-dump.json');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const dump = await res.json();
-    quest.dump = normalizeQuestMaps(dump, state.maps);
+    const [dump, wiki] = await Promise.all([res.json(), loadTaskWikiData()]);
+    quest.dump = normalizeQuestMaps(applyTaskWikiData(dump, wiki), state.maps);
     // fence 上游叫「商人」，按用户要求显示成「黑商」（复制一份，别改原 dump）
     quest.tradersById = new Map((dump.traders || []).map((t) => [
       t.id, t.slug === 'fence' ? { ...t, name: '黑商' } : t,
@@ -6983,6 +7069,7 @@ function ensureGuideData() {
       console.warn('任务攻略数据缺失', e);
       quest.guides = {};
     }
+    renderTaskRoute();
     return quest.guides;
   })();
   return quest.guidesLoading;
@@ -7113,6 +7200,8 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
   for (const img of card.querySelectorAll('.qg-rich img')) {
     wireLightboxImage(img, openReferenceImage, img.alt || '任务攻略配图');
   }
+  const seenGuideHeadings = new WeakMap();
+  const headingText = value => String(value || '').replace(/[\s\p{P}\p{S}]/gu, '');
   for (const a of card.querySelectorAll('.qg-rich a[data-map]')) {
     const targetMap = resolver.resolve(a.getAttribute('data-map'));
     const block = a.closest('p, li, div') || a;
@@ -7123,6 +7212,17 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
       a.removeAttribute('href');
       a.textContent = '地图未收录';
       continue;
+    }
+    const parent = block.parentElement;
+    const objectivePoints = target.entry?.points.filter(({ point }) => point.map === targetMap);
+    // 正文仍保留每张配图与说明，只合并链接前后没有额外内容的重复目标标题。
+    if (parent && block !== a && objectivePoints?.length > 1 && block.querySelectorAll('a, img').length === 1 &&
+        headingText(block.textContent.replace(a.textContent, '')) === headingText(target.entry.objective.text)) {
+      const key = `${targetMap}:${target.entry.index}`;
+      let seen = seenGuideHeadings.get(parent);
+      if (!seen) seenGuideHeadings.set(parent, seen = new Set());
+      if (seen.has(key)) { block.remove(); continue; }
+      seen.add(key);
     }
     // Wiki 的标记 ID 并非总能对应任务坐标。没有可靠点位时只切图，并保留关联目标。
     a.textContent = target.point ? '定位到地图' : target.entry ? '查看目标' : '查看地图';
@@ -7149,7 +7249,7 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
     a.addEventListener('click', (e) => {
       e.preventDefault();
       const id = a.getAttribute('data-item') || a.getAttribute('data-quest-item');
-      if (api.openLibrary) api.openLibrary({ tab: 'items', id });
+      if (api.openLibrary) openQuestCatalogItem(id);
       else api.openExternal(`https://www.eftarkov.com/item/${id}`);
     });
   }
@@ -7211,6 +7311,52 @@ let routeActive = false;
 let routeStart = null;
 let localRouteSignature = null;
 let routeEnd;
+let lastRoutePositionKey = null;
+let nextRouteStop = null;
+let nearbySpawnCard = null;
+const routeStopDecisions = new Map();
+const skippedRouteTasks = new Set();
+
+function handleRouteStop(point, action) {
+  if (!point?.spawnKey || point.mapId !== currentMapId()) return;
+  if (action === 'task') skippedRouteTasks.add(point.taskId);
+  else routeStopDecisions.set(point.spawnKey, action);
+  renderTaskRoute();
+}
+
+function remainingRouteTaskPoints(mapId) {
+  const hidden = questSuppressedObjectives();
+  const points = new Map();
+  for (const task of quest.dump?.tasks || []) {
+    if (questLine.done.has(task.id) || skippedRouteTasks.has(task.id)) continue;
+    const checked = quest.checked.has(task.id);
+    const selected = selectedQuestTarget?.mapId === mapId && selectedQuestTarget.taskId === task.id
+      ? selectedQuestTarget : null;
+    if (!checked && !selected) continue;
+    const add = (point, objective, index, isSpawn, ordinal = null) => {
+      if (!isRoutePoint(point)) return;
+      const spawnKey = taskSpawnKey(mapId, task.id, objective?.id || index, point);
+      if (routeStopDecisions.has(spawnKey) || points.has(spawnKey)) return;
+      const label = objective?.text || task.name;
+      points.set(spawnKey, { ...routePoint(point, ordinal == null ? label : `${label} · 点位${ordinal}`),
+        spawnKey, taskId: task.id, objectiveId: objective?.id, mapId, isSpawn,
+        imageUrl: isSpawn ? point.imageUrl : null });
+    };
+    (task.objectives || []).forEach((objective, index) => {
+      if (!objective || hidden.has(objective.id)) return;
+      if (checked || selected?.index === index) {
+        const { zones, spots } = taskLocation({ objectives: [objective] }, mapId, { showKill: quest.ui.showKill });
+        for (const point of zones) add(point, objective, index, false);
+        spots.forEach((point, ordinal) => add(point, objective, index, true, ordinal + 1));
+      }
+      if (selected?.index === index) {
+        const spot = objective.spots?.find(candidate => candidate === selected.point);
+        add(selected.point, objective, index, Boolean(spot));
+      }
+    });
+  }
+  return [...points.values()];
+}
 
 function setTaskRouteVisible(active) {
   routeActive = active;
@@ -7223,6 +7369,7 @@ function setTaskRouteVisible(active) {
 function clearTaskRoute() {
   routeStart = null;
   routeEnd = undefined;
+  nextRouteStop = null;
   const endSelect = $('#route-end');
   endSelect.value = 'auto';
   endSelect.options[2].hidden = true;
@@ -7263,34 +7410,20 @@ function startTaskRoute() {
     if (!view.beginRouteStartPick(point => {
       routeStart = routePoint(point, '手选起点');
       renderTaskRoute();
-    }, clearTaskRoute)) clearTaskRoute();
+    }, reason => { if (reason !== 'position') clearTaskRoute(); })) clearTaskRoute();
   } else {
     renderTaskRoute();
   }
 }
 
 function renderTaskRoute() {
-  if (!routeActive || !routeStart || !state.detail) return;
+  if (!state.detail) return;
   const mapId = currentMapId();
-  const hidden = questSuppressedObjectives();
-  const tasks = [];
-  for (const task of quest.dump?.tasks || []) {
-    if (questLine.done.has(task.id)) continue;
-    const checked = quest.checked.has(task.id);
-    const selected = selectedQuestTarget?.mapId === mapId && selectedQuestTarget?.taskId === task.id ? selectedQuestTarget : null;
-    if (!checked && !selected) continue;
-    for (const objective of task.objectives || []) {
-      if (hidden.has(objective.id)) continue;
-      const loc = checked ? taskLocation({ objectives: [objective] }, mapId, { showKill: quest.ui.showKill }) : null;
-      const label = objective.text || task.name;
-      if (loc) for (const point of [...loc.zones, ...loc.spots]) {
-        if (isRoutePoint(point)) tasks.push(routePoint(point, label));
-      }
-    }
-    if (selected && !hidden.has(task.objectives?.[selected.index]?.id) && isRoutePoint(selected.point)) {
-      tasks.push(routePoint(selected.point, task.objectives?.[selected.index]?.text || task.name));
-    }
-  }
+  const tasks = (nearbySpawnCard && view.player) || routeActive ? remainingRouteTaskPoints(mapId) : [];
+  if (nearbySpawnCard) nearbySpawnCard.update(nearbyTaskSpawns({
+    position: view.player, detail: state.detail, points: tasks.filter(point => point.isSpawn),
+  }));
+  if (!routeActive || !routeStart) return;
   const rawExtracts = (state.detail.extracts || []).filter(Boolean);
   const statuses = raidExtractStatuses(state.raidExtracts, mapId);
   const extracts = mergeExtractFactions(rawExtracts).filter(e => isRoutePoint(e.position)).map(e => {
@@ -7310,9 +7443,12 @@ function renderTaskRoute() {
   endSelect.options[2].hidden = !routeEnd;
   if (routeEnd) endSelect.options[2].textContent = `终点 · ${routeEnd.label}`;
   const next = plan.points[1];
+  nextRouteStop = next?.spawnKey ? next : null;
+  $('#route-progress').hidden = !nextRouteStop;
+  $('#route-reset-stops').hidden = !routeStopDecisions.size && !skippedRouteTasks.size;
   const status = $('#route-status');
   status.textContent = next
-    ? `直线 ${Math.round(plan.totalDistance)} 米 · 下一站 ${next.label}`
+    ? `下一站 ${next.label} · ${Math.round(plan.legs[0].distance)} 米 · 剩余直线 ${Math.round(plan.totalDistance)} 米`
     : '本图暂无可规划的任务点或撤离终点';
   status.title = `${status.textContent}。撤离条件以游戏内列表为准。`;
   if (view.setRoute(plan, { onCancel: clearTaskRoute })) {
@@ -8000,6 +8136,10 @@ function questObjectives(task, mapId, focus = null) {
     const targets = entry.points.filter(({ point }) => point.map === groupMap).map(({ point }) => point);
     const target = preferredPoint || targets[0] || null;
     if (preferredPoint) line.classList.add('quest-obj-target');
+    const content = document.createElement('div');
+    content.className = 'quest-obj-content';
+    const actions = document.createElement('div');
+    actions.className = 'quest-obj-actions';
     // 原有隐藏勾选语义：目标全局标记开关，跨图时也保留设置。
     if (target && o.id) {
       const box = document.createElement('input');
@@ -8033,7 +8173,18 @@ function questObjectives(task, mapId, focus = null) {
     const txt = document.createElement('span');
     txt.className = 'quest-obj-text';
     txt.textContent = o.text || '（无描述）';
-    line.append(tag, txt);
+    content.append(tag, txt);
+    line.append(content);
+    content.append(actions);
+    const category = typeof dollCategoryForObjective === 'function' && dollCategoryForObjective(o);
+    if (category) {
+      const filter = document.createElement('button');
+      filter.type = 'button';
+      filter.className = 'quest-obj-go quest-doll-filter';
+      filter.textContent = `查看${category}玩偶刷点`;
+      filter.addEventListener('click', event => { event.stopPropagation(); setDollCategory(category); });
+      actions.append(filter);
+    }
     if (['giveItem', 'giveQuestItem'].includes(o.type) && o.id && !questLine.done?.has(task.id)) {
       const doneBox = document.createElement('input');
       doneBox.type = 'checkbox';
@@ -8063,7 +8214,7 @@ function questObjectives(task, mapId, focus = null) {
           showQuestNotice('任务目标状态保存失败，请重试');
         });
       });
-      line.appendChild(label);
+      actions.appendChild(label);
     }
     for (const id of [...new Set([o.item, ...(o.itemIds || [])].filter(Boolean))].slice(0, 24)) {
       const item = document.createElement('button');
@@ -8071,17 +8222,17 @@ function questObjectives(task, mapId, focus = null) {
       item.className = 'quest-item-link';
       item.textContent = questItemName(id);
       item.title = '在物品资料库打开';
-      item.addEventListener('click', e => { e.stopPropagation(); api.openLibrary?.({ tab: 'items', id }); });
-      line.appendChild(item);
+      item.addEventListener('click', e => { e.stopPropagation(); openQuestCatalogItem(id); });
+      actions.appendChild(item);
     }
-    if (target) {
+    if (target && targets.length <= 1) {
       const go = document.createElement('button');
       go.type = 'button';
       go.className = 'quest-obj-go';
       go.textContent = preferredPoint ? '定位到地图' : target.map === mapId ? '定位' : '切图定位';
       go.title = mapNameOf(target.map);
       bindQuestLocation(go, target.map, target, task, entry);
-      line.appendChild(go);
+      actions.appendChild(go);
     }
     if (!target && groupMap) {
       const go = document.createElement('button');
@@ -8090,7 +8241,7 @@ function questObjectives(task, mapId, focus = null) {
       go.textContent = groupMap === mapId ? '查看目标' : '切图查看';
       go.title = '此目标没有收录坐标';
       bindQuestLocation(go, groupMap, null, task, entry);
-      line.append(go);
+      actions.append(go);
     }
     if (!preferredPoint && guideOf(task.id)?.guideHtml) {
       const guideGo = document.createElement('button');
@@ -8098,28 +8249,25 @@ function questObjectives(task, mapId, focus = null) {
       guideGo.className = 'quest-obj-go quest-guide-go';
       guideGo.textContent = '攻略';
       guideGo.addEventListener('click', e => { e.stopPropagation(); revealQuestGuide(task, entry, groupMap); });
-      line.append(guideGo);
+      actions.append(guideGo);
     }
     if (complete(entry) || quest.hiddenObjectives.has(o.id)) line.classList.add('obj-hidden');
     container.appendChild(line);
-    // 保留旧的多点循环定位。完整菜单也可直达任意单点。
     if (targets.length > 1) {
-      const alt = document.createElement('div');
-      alt.className = 'quest-obj-alt';
-      let idx = Math.max(0, targets.indexOf(target));
-      const next = document.createElement('button');
-      next.type = 'button';
-      next.className = 'quest-obj-next';
-      next.textContent = '▶ ' + (idx + 1) + '/' + targets.length;
-      next.title = '这个目标有多个可完成地点，点一下换下一个';
-      next.addEventListener('click', (e) => {
-        e.stopPropagation();
-        idx = (idx + 1) % targets.length;
-        next.textContent = '▶ ' + (idx + 1) + '/' + targets.length;
-        navigateQuestObjective(targets[idx].map, targets[idx], task, entry);
+      const points = document.createElement('div');
+      points.className = 'quest-obj-points';
+      points.setAttribute('aria-label', '目标点位');
+      targets.forEach((point, index) => {
+        const go = document.createElement('button');
+        go.type = 'button';
+        go.className = 'quest-obj-go quest-obj-point';
+        go.textContent = `点位${index + 1}`;
+        go.title = `${mapNameOf(point.map)} · ${point.x.toFixed(1)}, ${point.z.toFixed(1)}`;
+        if (preferredPoint === point) go.classList.add('current');
+        bindQuestLocation(go, point.map, point, task, entry);
+        points.append(go);
       });
-      alt.appendChild(next);
-      container.appendChild(alt);
+      content.append(points);
     }
   }
   function render() {
@@ -8221,14 +8369,18 @@ function questObjectives(task, mapId, focus = null) {
         });
         group.appendChild(go);
       }
+      const pointRow = document.createElement('div');
+      pointRow.className = 'quest-obj-points';
       points.forEach(({ point, kind }, index) => {
         const go = document.createElement('button');
         go.type = 'button';
         go.className = 'quest-obj-go quest-objective-point-go';
-        go.textContent = `${kind} ${index + 1} · ${point.x.toFixed(1)}, ${point.z.toFixed(1)}`;
+        go.textContent = `点位${index + 1}`;
+        go.title = `${kind} · ${point.x.toFixed(1)}, ${point.z.toFixed(1)}`;
         bindQuestLocation(go, map.id, point, task, entry);
-        group.appendChild(go);
+        pointRow.appendChild(go);
       });
+      if (points.length) group.appendChild(pointRow);
     }
     menu.appendChild(group);
   }

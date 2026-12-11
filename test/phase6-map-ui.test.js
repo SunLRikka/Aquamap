@@ -260,7 +260,7 @@ async function objectiveHarness(guide = null) {
   vm.runInContext(source.slice(guideStart, guideEnd), ctx);
   const cardStart = source.indexOf('function showQuestCard(');
   const nextStart = source.indexOf('\nfunction ', cardStart + 1);
-  vm.runInContext(source.slice(cardStart, nextStart), ctx);
+  vm.runInContext(source.slice(source.indexOf('function openQuestCatalogItem('), nextStart), ctx);
   const actualWireEnd = source.indexOf('\nfunction saveQuestCfg', guideEnd);
   const useRealGuideWire = () => vm.runInContext(source.slice(guideEnd, actualWireEnd), ctx);
   vm.runInContext(source.match(/view\.onQuestClick = [^;]+;/)[0], ctx);
@@ -278,21 +278,22 @@ test('列表详情和地图任务卡的实际入口均默认仅展示本图目�
   const detail = ctx.questDetail(task, 'mapA'); doc.root.appendChild(detail);
   ctx.showQuestCard({ id: task.id }, null);
   for (const view of [detail, doc.card]) {
+    ctx.clearQuestLocation();
     const panel = view.querySelector('.quest-objectives');
     assert.ok(panel);
     assert.deepEqual(objectiveLabels(panel), ['本图与两张外图的混合目标', '本图文字目标']);
     const toggle = panel.querySelector('.quest-objectives-toggle');
     assert.equal(toggle.textContent, '展开全部目标');
     assert.equal(toggle.attributes['aria-expanded'], 'false');
-    const next = panel.querySelector('.quest-obj-next');
-    assert.equal(next.textContent, '▶ 1/2');
-    next.click();
+    const points = panel.querySelector('.quest-obj-points').querySelectorAll('.quest-obj-point');
+    assert.deepEqual(points.map(point => point.textContent), ['点位1', '点位2']);
+    points[1].click();
     assert.deepEqual(calls.at(-1), ['focus', 2, 3]);
     toggle.click();
     assert.equal(toggle.attributes['aria-expanded'], 'true');
     assert.equal(objectiveLabels(panel).length, 7);
     assert.ok(objectiveLabels(panel).some(text => text.includes('通用目标')));
-    assert.equal(panel.querySelector('.quest-obj-next').textContent, '▶ 2/2');
+    assert.equal(panel.querySelector('.quest-obj-points').querySelectorAll('.quest-obj-point').length, 2);
     const maps = panel.querySelectorAll('.quest-objective-map-group');
     assert.deepEqual(maps.map(group => group.dataset.mapId), ['mapB', 'mapC', 'mapD', 'mapE', '']);
     assert.ok(maps.every(group => group.open));
@@ -318,9 +319,10 @@ test('地图点位卡在元数据下置顶命中目标，定位到实际点击�
   assert.match(doc.card.html, /坐标: 2\.0, 0\.0, 3\.0[\s\S]*?id="qc-focus"[\s\S]*?class="qg-wrap"/);
   assert.equal(doc.card.scrollTop, 0);
   assert.equal(focus.querySelector('.quest-obj-text').textContent, task.objectives[0].text);
-  assert.equal(focus.querySelector('.quest-obj-go').textContent, '定位到地图');
-  assert.equal(focus.querySelector('.quest-obj-next').textContent, '▶ 2/2');
-  focus.querySelector('.quest-obj-go').click();
+  const points = focus.querySelectorAll('.quest-obj-point');
+  assert.deepEqual(points.map(button => button.textContent), ['点位1', '点位2']);
+  assert.equal(points[1].classList.contains('current'), true);
+  points[1].click();
   assert.deepEqual(calls.at(-1), ['focus', 2, 3]);
   assert.equal(doc.card.guideFocus.point, point);
   assert.equal(doc.card.guideFocus.index, 0);
@@ -359,7 +361,7 @@ test('实际地图点击入口支持复用原始点位或克隆坐标回退，�
   view.onQuestClick({ ...item, spots: [copied] }, copied);
   assert.equal(doc.card.questZone, item.spots[0]);
   assert.equal(doc.card.guideFocus.point, item.spots[0]);
-  assert.match(doc.card.html, /刷新点属于目标/);
+  assert.equal(doc.card.querySelector('.quest-point-focus').querySelector('.quest-obj-text').textContent, task.objectives[0].text);
   // 点位几何相同且归属于不同目标时，坐标回退不能猜测。
   task.objectives.push({ id: 'ambiguous', text: '重叠目标', spots: [{ ...copied }] });
   view.onQuestClick({ id: task.id }, copied);
@@ -423,9 +425,9 @@ test('完整地图/目标菜单覆盖地图超过三张、每个点位、纯文�
   assert.deepEqual(calls.at(-1), ['select', 'mapE']);
   const points = menu.querySelectorAll('.quest-objective-point-go');
   assert.equal(points.length, 5);
-  points.find(button => button.textContent.includes('7.0, 8.0')).click();
+  points.find(button => button.title.includes('7.0, 8.0')).click();
   assert.deepEqual(calls.at(-1), ['goto', 'mapC', 7, 8]);
-  points.find(button => button.textContent.includes('2.0, 3.0')).click();
+  points.find(button => button.title.includes('2.0, 3.0')).click();
   assert.deepEqual(calls.at(-1), ['focus', 2, 3]);
   const general = menu.querySelectorAll('.quest-objective-text-go').find(button => button.textContent.includes('通用目标'));
   general.click();

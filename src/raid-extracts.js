@@ -12,32 +12,39 @@ const TITLE = /^(?:(?:找到|寻找|查看|前往|定位)?撤离点(?:列表)?|(
 const SLOT = /^(?:exfil|exit|撤离点?)\s*#?\s*(?:\d{2}|\d(?=\D|$))\s*[:：.\-]?\s*/i;
 const TRANSIT = /^(?:(?:转移点?|转场点?)\s*#?\s*\d+|transit\b)/i;
 const TIMER = /\s+[\d?]{1,2}:[\d?]{2}:[\d?]{2}$/;
-// 海关 Scav 基地地下室的地图标签是 ZB-013，游戏撤离列表写 ZB-1013。
-const HUD_ALIASES_BY_EXTRACT = { eed82bd27cacd23d8a82d7d72525d6fa55ced535: ['ZB-1013'] };
+const HUD_BY_EXTRACT = require('../data/raid-extract-hud.json');
 const LABELS = [
   ['unavailable', /(?:不可用|不可撤离|不能撤离|未开放|已关闭|已撤离|未激活|unavailable|closed|inactive)$/i],
-  ['conditional', /(?:[?？]{2,}|条件未满足|需要条件|有条件|conditional|requirements?)$/i],
+  ['conditional', /(?:[?？]{2,}|[?]{1,2}:[?]{2}:[?]{2}|条件未满足|需要条件|有条件|conditional|requirements?)$/i],
   ['available', /(?:可通行|可撤离|已开放|已激活|available|open|active)$/i],
 ];
 const NAME_ANNOTATION = /\s*[（(](?:合作撤离点?|信号弹|载具撤离点?|交互撤离点?)[）)]\s*$/;
 const trimSeparators = text => text.trim().replace(/[\s:：|\[\]【】]+$/g, '');
 const nameKey = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[\s‐‑–—·]+/g, '').replace(/-/g, '');
 
-function nameIndex(extracts) {
+function nameIndex(extracts, faction) {
   const names = new Map();
   for (const extract of extracts) {
     if (typeof extract?.id !== 'string' || !extract.id) continue;
     const aliases = Array.isArray(extract.aliases) ? extract.aliases : [];
-    for (const value of [extract.name, extract.nameEn, ...aliases, ...(Object.hasOwn(HUD_ALIASES_BY_EXTRACT, extract.id) ? HUD_ALIASES_BY_EXTRACT[extract.id] : [])]) {
+    const hud = Object.hasOwn(HUD_BY_EXTRACT, extract.id) ? HUD_BY_EXTRACT[extract.id] : null;
+    for (const value of [extract.name, extract.nameEn, ...aliases, ...(hud?.aliases || [])]) {
       if (typeof value !== 'string') continue;
       for (const key of [nameKey(value), nameKey(value.replace(NAME_ANNOTATION, ''))]) {
         if (!key) continue;
-        if (!names.has(key)) names.set(key, extract);
-        else if (names.get(key)?.id !== extract.id) names.set(key, null);
+        if (!names.has(key)) names.set(key, new Map());
+        names.get(key).set(extract.id, { extract, hud });
       }
     }
   }
-  return names;
+  const side = String(faction || '').toLowerCase();
+  return new Map([...names].map(([key, values]) => {
+    const matches = [...values.values()];
+    if (matches.length === 1) return [key, matches[0].extract];
+    const preferred = matches.filter(({ extract, hud }) => side === 'pmc' || side === 'scav'
+      ? extract.faction === side : hud?.preferWhenFactionUnknown);
+    return [key, preferred.length === 1 ? preferred[0].extract : null];
+  }));
 }
 
 function lineBox(line, roi) {
@@ -46,15 +53,19 @@ function lineBox(line, roi) {
   ))) return null;
   const xs = line.box.map(p => p[0]);
   const ys = line.box.map(p => p[1]);
-  const left = Math.floor(Math.min(...xs)), right = Math.ceil(Math.max(...xs));
-  const top = Math.floor(Math.min(...ys)), bottom = Math.ceil(Math.max(...ys));
-  if (left < roi.x || right > roi.x + roi.w || top < roi.y || bottom > roi.y + roi.h || right - left < 3 || bottom - top < 4) return null;
+  const roiRight = roi.x + roi.w, roiBottom = roi.y + roi.h;
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  // Rescaling OCR boxes can put a rounded corner just outside the captured region.
+  const tolerance = 2;
+  if (minX < roi.x - tolerance || maxX > roiRight + tolerance || minY < roi.y - tolerance || maxY > roiBottom + tolerance) return null;
+  const left = Math.max(roi.x, Math.floor(minX)), right = Math.min(roiRight, Math.ceil(maxX));
+  const top = Math.max(roi.y, Math.floor(minY)), bottom = Math.min(roiBottom, Math.ceil(maxY));
+  if (right - left < 3 || bottom - top < 4) return null;
   return { left, right, top, bottom, cy: (top + bottom) / 2 };
 }
 
 function matchName(text, names) {
   const lookup = value => names.get(nameKey(value)) || names.get(nameKey(value.replace(NAME_ANNOTATION, '')));
-  text = text.replace(TIMER, '');
   const exact = lookup(text);
   if (exact) return { extract: exact };
   for (const [status, pattern] of LABELS) {
@@ -66,7 +77,8 @@ function matchName(text, names) {
     const extract = lookup(trimSeparators(before));
     if (extract) return { extract, status };
   }
-  return null;
+  const withoutTimer = lookup(text.replace(TIMER, ''));
+  return withoutTimer ? { extract: withoutTimer } : null;
 }
 
 function colorStatus(box, pixels, width) {
@@ -97,12 +109,12 @@ function nearbyRow(a, b) {
  * and both its boxes and BGRA pixels use crop-local coordinates.
  * [] means there was no trustworthy result. The caller keeps the last good list.
  */
-async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, ocrBox } = {}) {
+async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, faction, ocrBox } = {}) {
   const fullRoi = getRaidExtractBox(width, height);
   if (!fullRoi || !Array.isArray(extracts) || typeof ocrBox !== 'function') return [];
   if (origin != null && (!Number.isFinite(origin.x) || !Number.isFinite(origin.y))) return [];
   const roi = origin ? { x: 0, y: 0, w: width, h: height } : fullRoi;
-  const names = nameIndex(extracts);
+  const names = nameIndex(extracts, faction);
   if (!names.size) return [];
   const hasPixels = ArrayBuffer.isView(pixels) && pixels.length === width * height * 4;
   const result = await ocrBox(roi);
@@ -130,12 +142,20 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
     const text = trimSeparators(line.text.replace(SLOT, ''));
     const match = matchName(text, names);
     if (!match) continue;
-    const label = lines.find(other => other.left >= line.right && other.left - line.right <= roi.w * 0.28 && nearbyRow(line, other) && LABELS.some(([, pattern]) => pattern.test(other.text) && other.text.match(pattern)[0] === other.text));
-    const explicit = match.status || (label && LABELS.find(([, pattern]) => pattern.test(label.text))[0]);
+    const heading = titles.some(title => title.cy < line.cy && line.cy - title.cy <= roi.h * 0.93);
+    const statusColumns = lines.flatMap(other => {
+      if (other.left < line.right || !nearbyRow(line, other)) return [];
+      const label = LABELS.find(([, pattern]) => other.text.match(pattern)?.[0] === other.text);
+      if (!label) return [];
+      // The right-aligned timer can be over half the crop width from a short name.
+      if (other.left - line.right > roi.w * 0.28 && !((slot || heading) && other.left >= roi.x + roi.w * 0.7)) return [];
+      return [{ left: other.left, status: label[0] }];
+    });
+    statusColumns.sort((a, b) => a.left - b.left);
+    const explicit = match.status || statusColumns[0]?.status;
     const color = !explicit && hasPixels
       ? colorStatus(line, pixels, width) || (prefix && colorStatus(prefix, pixels, width))
       : null;
-    const heading = titles.some(title => title.cy < line.cy && line.cy - title.cy <= roi.h * 0.93);
     const extract = match.extract;
     const annotated = NAME_ANNOTATION.test(extract.name || '');
     const conditional = extract.conditions || extract.condition || extract.transferItem || extract.switches?.length || annotated;

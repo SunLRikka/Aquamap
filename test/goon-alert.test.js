@@ -140,7 +140,8 @@ test('界面：温和提示音 + 弹窗列 7 条 + 不再提示能关掉功能',
   assert.match(js, /goon: \{ notes: \[523, 659\]/, '没有三狗提示音');
   assert.match(js, /function showGoonAlert\(a\)/, '没有弹窗函数');
   // 必须挂在 applyMainState（状态推送的唯一入口）上，放进 applyPatchToViews 就只有改设置时才会走到
-  const st = js.slice(js.indexOf('async function applyMainState'), js.indexOf('async function applyMainState') + 4000);
+  const start = js.indexOf('async function applyMainState');
+  const st = js.slice(start, js.indexOf('function onPlayerSettled', start));
   assert.match(st, /s\.goonAlert && s\.goonAlert\.at/, '状态推送里没处理 goonAlert（弹窗永远不会出现）');
   assert.match(js, /beep\('goon'\)/, '弹窗没响');
   assert.match(html, /三狗可能在此处/, '标题文案不对');

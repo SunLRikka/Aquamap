@@ -2,7 +2,7 @@
 
 const { isStashDivider } = require('./stash-shot-roi');
 
-function detectBackpackRegions({ width, height, pixels }) {
+function detectBackpackRegions({ width, height, pixels }, { includeEquipment = false } = {}) {
   const result = (status, regions = []) => ({ status, regions });
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 640 || height < 480
     || !pixels || pixels.length !== width * height * 4) return result('none');
@@ -104,6 +104,22 @@ function detectBackpackRegions({ width, height, pixels }) {
     pockets.y - at(32), 'rig');
   if (!rightLoot && !rig.length && !backpack.length) return result('none');
   const regions = [...rig, ...pocketRegions(pockets, 'pockets'), ...backpack];
+  if (includeEquipment) {
+    // Equipment stays fixed when the middle inventory column scrolls. The
+    // equipment card's screen footprint does not encode the item's grid size.
+    const slots = [
+      ['primary', -788, 668, 421, ['gun']],
+      ['secondary', -788, 894, 421, ['gun']],
+      ['holster', -297, 668, 170, ['5447b5cf4bdc2d65278b4567']],
+      ['scabbard', -297, 894, 170, ['5447e1d04bdc2dff2f8b4567', '6ae864612cb831a2b808632e', '6ae86461a9a43f9f0608632f']],
+    ];
+    for (const [container, dx, y, w, equipmentTypes] of slots) {
+      const box = { x: own + at(dx), y: at(y), w: at(w), h: at(167) };
+      if (box.x < 0 || box.x + box.w > own || box.y + box.h > viewBottom) continue;
+      regions.push({ ...box, source: 'equipment', container, cell, equipmentTypes });
+    }
+  }
+
 
   if (rightLoot) {
     const other = findPockets(right, at(360), viewBottom - at(190));

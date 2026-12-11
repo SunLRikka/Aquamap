@@ -11,7 +11,7 @@ import { checkedOf, progressOf, suppressedObjectives } from './common/quest-prog
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
-import { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarScreenPoint } from './common/radar-navigation.js';
+import { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarScreenPoint, radarZoomMultiplier } from './common/radar-navigation.js';
 
 const api = window.api;
 
@@ -20,7 +20,7 @@ const api = window.api;
 const miniScales = createScaleStore(window.localStorage, 'mapScales.mini.v1');
 
 const view = new MapView(document.getElementById('mini-root'), { mini: true, scaleStore: miniScales });
-const radarRoute = createRadarRouteTracker();
+const radarRoute = createRadarRouteTracker({ manual: true });
 const nav = document.getElementById('mini-nav');
 const navLine = document.getElementById('mini-nav-line');
 const navTarget = document.getElementById('mini-nav-target');
@@ -28,18 +28,25 @@ const navArrow = document.getElementById('mini-nav-arrow');
 const navCaption = document.getElementById('mini-nav-caption');
 let navState = null;
 let navNext = null;
-let displayedRouteKey = null;
+let autoZoom = {};
+let autoZoomApplied = false;
+let nearbyRadarSpots = [];
 
 function syncRadarRoute(state) {
   navState = state;
   const route = state.mapId && state.localRoute?.mapId === view.detail?.id && state.mapId === view.detail.id ? state.localRoute : null;
-  const key = route ? JSON.stringify(route) : null;
-  if (key !== displayedRouteKey) {
-    displayedRouteKey = key;
-    if (route) view.setRoute(route);
-    else view.clearRoute();
-  }
   navNext = radarRoute.update({ mapId: state.mapId, route, position: state.position, detail: view.detail });
+  const scale = radarZoomMultiplier({ ...autoZoom, detail, position: state.position, next: navNext, nearbyPoints: nearbyRadarSpots });
+  if (view.player && detail && state.mapId === detail.id && (scale != null || autoZoomApplied)) {
+    const base = radiusScale(view.player.x, view.player.z);
+    const viewportScale = scale != null ? base * scale : savedMiniScale() ?? base;
+    autoZoomApplied = scale != null;
+    if (view.view.scale !== viewportScale) {
+      view.view.scale = viewportScale;
+      view.refScale = base;
+      view.setViewport(view.getViewport());
+    }
+  } else if (scale == null) autoZoomApplied = false;
   drawRadarRoute();
 }
 
@@ -227,7 +234,11 @@ async function syncQuestLayer(mapId, key, cfg) {
     console.warn('雷达读取任务数据失败（不影响使用）', e);
   }
   // 取数据期间又换图了：这份结果作废（否则会把上一张图的任务画到新图上）
-  if (detail?.id === mapId && questKey === key) view.setQuests(items);
+  if (detail?.id === mapId && questKey === key) {
+    nearbyRadarSpots = items.filter(item => item.mine).flatMap(item => item.spots);
+    view.setQuests(items);
+    if (navState?.mapId === mapId && autoZoom.enabled) syncRadarRoute(navState);
+  }
 }
 
 /**
@@ -334,6 +345,8 @@ async function applyState(s, superseded) {
   const room = pruneRoomToOnline(s.room);
   // 配置先落地（RADIUS_M 影响标准视野的缩放）
   if (s.config) {
+    autoZoom = { enabled: s.config.miniMapAutoZoom, defaultZoom: s.config.miniMapDefaultZoom,
+      indoorZoom: s.config.miniMapIndoorZoom };
     view.setMarkerToggles(s.config.markerToggles);
     // 图例大类里"关掉文字"的：雷达上这一类只留图标（与主窗口共用同一份开关）
     view.setLabelToggles(s.config.labelToggles);
@@ -391,7 +404,8 @@ async function applyState(s, superseded) {
     detail = nextDetail;
     panOffset.x = panOffset.y = 0;
     lastPositionAt = null;
-    displayedRouteKey = null;
+    autoZoomApplied = false;
+    nearbyRadarSpots = [];
     questKey = null;
     myAnnosMapId = null;
     pendingAnnos = null;

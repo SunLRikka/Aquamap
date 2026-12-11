@@ -241,14 +241,19 @@ test('radar renderer tracks Training and PVP before auxiliary loads finish, and 
   assert.equal(view.heading.yawDeg, 90);
   assert.equal(view.getViewport().scale, 2);
   assert.equal(view.getViewport().cx, view.proj.project(20, 0).x);
-  assert.equal(overlay('.route-planner-leg')?.tag, 'line');
-  assert.equal(overlay('.route-planner-step').querySelector('text').textContent, '1');
+  assert.equal(overlay('.route-planner-layer'), null);
+  assert.equal(document.getElementById('mini-nav-line').style.display, '');
   assert.equal(nav.hidden, false);
   assert.equal(document.getElementById('mini-nav-arrow').style.display, 'none');
   push('Training', 'training-map', 38, { headingDeg: 180, localRoute: route });
   await tick();
   assert.equal(view.getViewport().cx, view.proj.project(38, 0).x);
   assert.equal(view.heading.yawDeg, 180);
+  assert.equal(document.getElementById('mini-nav-arrow').style.display, 'none');
+  assert.match(document.getElementById('mini-nav-caption').textContent, /^0m/);
+  const nextRoute = { ...route, points: route.points.slice(1) };
+  push('Training', 'training-map', 38, { headingDeg: 180, localRoute: nextRoute });
+  await tick();
   assert.equal(document.getElementById('mini-nav-arrow').style.display, '');
   assert.match(document.getElementById('mini-nav-caption').textContent, /^102m · ↑/);
   startup.resolve({ mapId: 'training-map', position: position(3) });
@@ -268,6 +273,26 @@ test('radar renderer tracks Training and PVP before auxiliary loads finish, and 
   assert.equal(view.getViewport().cx, before.cx);
   questsFetch.resolve({ tasks: [] });
   await tick();
+  const auto = { miniMapAutoZoom: true, miniMapDefaultZoom: 1, miniMapIndoorZoom: 1.8 };
+  push('PVP', 'pvp-map', 75, { config: auto });
+  await tick();
+  const baseScale = view.getViewport().scale;
+  push('PVP', 'pvp-map', 75, { position: position(75, 8), config: auto });
+  await tick();
+  assert.ok(Math.abs(view.getViewport().scale / baseScale - 1.8) < 1e-8);
+  push('PVP', 'pvp-map', 75, { position: position(75, 8), config: { ...auto, miniMapAutoZoom: false } });
+  await tick();
+  assert.equal(view.getViewport().scale, 3);
+});
+
+test('门锁与钥匙刷点在信息卡和图例共用正确的资源', async t => {
+  const { view } = await fixture(t);
+  view.iconSet = new Set(['key', 'lock', 'wiki_key']);
+  assert.equal(view.keyMarkerIcon('lock'), 'lock.png');
+  assert.equal(view.keyMarkerIcon('wikiKey'), 'key.png');
+  assert.equal(view.keyMarkerIcon('extract_pmc'), null);
+  view.iconSet.delete('lock');
+  assert.equal(view.keyMarkerIcon('lock'), null);
 });
 
 test('map and radar annotations use each author’s live color, including drafts and saved paths', async t => {

@@ -52,11 +52,23 @@ export const LIVE_FIELDS = [
   { sel: '#set-ocr-enabled', path: 'ocrEnabled', kind: 'bool' },
   { sel: '#set-backpack-value', path: 'backpackValueEnabled', kind: 'bool' },
   { sel: '#set-backpack-threshold', path: 'backpackValueThreshold', kind: 'int', min: 0, max: 1000000, fallback: 10000 },
+  { sel: '#set-backpack-close-tab', path: 'backpackCloseOnTab', kind: 'bool' },
+  { sel: '#set-backpack-grid', path: 'backpackGridEnabled', kind: 'bool' },
+  { sel: '#set-backpack-hud', path: 'backpackHudEnabled', kind: 'bool' },
+  { sel: '#set-backpack-equipment', path: 'backpackIncludeEquipment', kind: 'bool' },
+  { sel: '#set-backpack-scale', path: 'backpackHudScale', kind: 'num', min: 0.75, max: 1.5, fallback: 1 },
+  { sel: '#set-backpack-unit', path: 'backpackHudShowUnitPrice', kind: 'bool' },
+  { sel: '#set-backpack-total', path: 'backpackHudShowTotalPrice', kind: 'bool' },
+  { sel: '#set-backpack-source', path: 'backpackHudShowSource', kind: 'bool' },
+  { sel: '#set-backpack-needs', path: 'backpackHudShowNeeds', kind: 'bool' },
   { sel: '#set-mini', path: 'miniVisible', kind: 'bool' },
   // 小地图固定显示器（用户 2026-11-26）：空 = 跟随窗口位置
   { sel: '#set-mini-display', path: 'miniDisplayId', kind: 'str' },
   { sel: '#set-mini-opacity', path: 'miniOpacity', kind: 'num', min: 0.2, max: 1, fallback: 0.9 },
   { sel: '#set-mini-auto-center', path: 'miniAutoCenter', kind: 'bool' },
+  { sel: '#set-mini-auto-zoom', path: 'miniMapAutoZoom', kind: 'bool' },
+  { sel: '#set-mini-default-zoom', path: 'miniMapDefaultZoom', kind: 'num', min: 0.5, max: 4, fallback: 1 },
+  { sel: '#set-mini-indoor-zoom', path: 'miniMapIndoorZoom', kind: 'num', min: 0.5, max: 4, fallback: 1.65 },
   { sel: '#set-mini-size-keys', path: 'miniSizeHotkeys', kind: 'bool' },
   // 大地图「仅在操作人物时打开」（用户 2026-11-25，默认关）
   // 2026-12-01 移除「仅在操作人物时打开大地图」：判定不可靠，用户要求去掉。
@@ -168,6 +180,15 @@ export function patchFor(field, el) {
 export function fieldOf(sel) {
   return LIVE_FIELDS.find((f) => f.sel === sel) || null;
 }
+export function paintBackpackSettings(doc, config) {
+  for (const field of LIVE_FIELDS.filter(field => field.path.startsWith('backpack'))) {
+    const input = doc.querySelector(field.sel);
+    if (!input) continue;
+    if (typeof config[field.path] === 'boolean') input.checked = config[field.path];
+    else if (field.kind !== 'bool') input.value = String(config[field.path] ?? field.fallback);
+  }
+}
+
 const HOTKEY_CONTROLS = [
   ['#set-ocr-hotkey', 'ocrHotkey', 'OCR 查价'],
   ['#set-autoshot-hotkey', 'autoShotHotkey', '自动截图', true],
@@ -208,7 +229,6 @@ export function bindHotkeyEnableControls(doc, api) {
     });
   }
   function paint(config) {
-    if (typeof config?.backpackValueEnabled === 'boolean') backpack.checked = config.backpackValueEnabled;
     for (const { key, input, locked } of controls) {
       const enabled = config?.hotkeyEnabled?.[key];
       const defaultEnabled = key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey' ? config?.miniSizeHotkeys === true : true;

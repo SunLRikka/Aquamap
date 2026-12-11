@@ -1,3 +1,4 @@
+import { dollCategoriesForPoint } from './doll-categories.js';
 import { isEditableKeyEvent } from './keyboard-input.js';
 import { isRoutePoint } from './route-planner-contract.js';
 import { routeFloorKey } from './radar-navigation.js';
@@ -2337,6 +2338,11 @@ export class MapView {
     this.questMarkLayer.appendChild(markFrag);
   }
 
+  setDollCategory(category) {
+    this.dollCategory = category;
+    this.#renderOverlay();
+  }
+
   setMarkerToggles(toggles) {
     if (!this.markerToggles) {
       const defaults = {};
@@ -2407,6 +2413,16 @@ export class MapView {
     }
   }
 
+  /** 地图标记、图例和信息卡共用的钥匙/门锁图标。 */
+  keyMarkerIcon(group) {
+    if (group === 'lock') return this.iconSet?.has('lock') ? 'lock.png' : null;
+    if (group === 'wikiKey') {
+      if (this.iconSet?.has('key')) return 'key.png';
+      if (this.iconSet?.has('wiki_key')) return 'wiki_key.png';
+    }
+    return null;
+  }
+
   /** 标记 -> 图标文件名（无则 null） */
   #iconFor(m) {
     if (!this.iconSet) return null;
@@ -2420,7 +2436,7 @@ export class MapView {
       if (boss && has('boss_' + boss)) return 'boss_' + boss + '.png';
       return has('spawn_boss') ? 'spawn_boss.png' : null;
     }
-    if (m.group === 'lock') return has('key') ? 'key.png' : has('lock') ? 'lock.png' : null;
+    if (m.group === 'lock') return this.keyMarkerIcon(m.group);
     if (m.group === 'switch') return has('switch') ? 'switch.png' : null;
     if (m.group === 'hazard') return has('hazard') ? 'hazard.png' : null;
     if (m.group === 'weapon') return has('stationarygun') ? 'stationarygun.png' : null;
@@ -2445,7 +2461,7 @@ export class MapView {
       if (has('spawn_bot_pmc')) return 'spawn_bot_pmc.png';
       return null;
     }
-    if (m.group === 'wikiKey') return has('wiki_key') ? 'wiki_key.png' : null;
+    if (m.group === 'wikiKey') return this.keyMarkerIcon(m.group);
     if (m.group === 'wikiDoll') return has('wiki_doll') ? 'wiki_doll.webp' : null;
     if (m.group === 'loose') {
       if (m.highValue && has('loose_loot_high')) return 'loose_loot_high.png';
@@ -2482,12 +2498,13 @@ export class MapView {
       case 'spawn_scav': return has('spawn_scav') ? 'spawn_scav.png' : null;
       case 'spawn_all': return has('spawn_bot_pmc') ? 'spawn_bot_pmc.png' : (has('spawn_pmc') ? 'spawn_pmc.png' : null);
       case 'spawn': return has('spawn_pmc') ? 'spawn_pmc.png' : (has('spawn_scav') ? 'spawn_scav.png' : null);
-      case 'lock': return has('key') ? 'key.png' : (has('lock') ? 'lock.png' : null);
+      case 'lock': return has('lock') ? 'lock.png' : null;
       case 'switch': return has('switch') ? 'switch.png' : null;
       case 'hazard': return has('hazard') ? 'hazard.png' : null;
       case 'weapon': return has('stationarygun') ? 'stationarygun.png' : null;
       case 'btrStop': return has('btr_stop') ? 'btr_stop.png' : (has('switch') ? 'switch.png' : null);
-      case 'wikiKey': return has('wiki_key') ? 'wiki_key.png' : null;
+      case 'lock':
+      case 'wikiKey': return this.keyMarkerIcon(key);
       case 'wikiDoll': return has('wiki_doll') ? 'wiki_doll.webp' : null;
       case 'loose': return has('loose_loot_favorite') ? 'loose_loot_favorite.png' : null;
       default:
@@ -3643,6 +3660,7 @@ export class MapView {
     for (const m of this.markerCache) {
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
       if (this.#off(m.group)) continue;
+      if (m.group === 'wikiDoll' && this.dollCategory && !m.dollCategories?.includes(this.dollCategory)) continue;
       // 楼层：先判定"在不在当前层"，再决定藏起来还是虚线淡显（cache 里的对象是复用的，先清标记）
       // 只有撤离点/转移点/BTR 豁免（见 FLOOR_ALWAYS_GROUPS 的注释）；
       // **Boss 跟着楼层走**：不在当前层就淡显（offFloorStyle='ghost'）或隐藏（'hide'）。
@@ -3859,7 +3877,8 @@ export class MapView {
       const q = p(lc.position);
       if (!q) continue;
       const group = lc.source === 'eftarkov.com' && String(lc.id).startsWith('wiki:') ? (lc.name === '玩偶刷新点' ? 'wikiDoll' : 'wikiKey') : 'loose';
-      push(group, q.x, q.z, q.y, lc.name || `散落物资${lc.highValue ? ' ★高价值' : ''}`, { color: group === 'loose' ? (lc.highValue ? '#fde047' : '#facc15') : MARKER_GROUPS[group].color, highValue: !!lc.highValue, wikiFloorLayer: lc.wikiFloorLayer, wikiDetails: lc.wikiDetails, shortLabel: lc.name });
+      push(group, q.x, q.z, q.y, lc.name || `散落物资${lc.highValue ? ' ★高价值' : ''}`, { color: group === 'loose' ? (lc.highValue ? '#fde047' : '#facc15') : MARKER_GROUPS[group].color, highValue: !!lc.highValue, wikiFloorLayer: lc.wikiFloorLayer, wikiDetails: lc.wikiDetails, shortLabel: lc.name,
+        dollCategories: group === 'wikiDoll' ? dollCategoriesForPoint(lc) : undefined });
     }
     for (const w of detail.stationaryWeapons || []) push('weapon', w.position.x, w.position.z, w.position.y, `固定武器: ${w.stationaryWeapon?.name}`, { shortLabel: w.stationaryWeapon?.name });
     // BTR 站点（1.1.5.0 灯塔/森林/街区新增；字段为扁平的 x/y/z）

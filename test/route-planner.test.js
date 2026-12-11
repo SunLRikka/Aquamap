@@ -105,3 +105,19 @@ test('filters conditional and unavailable live extracts even when nearer', async
     point(8, 0, { group: 'extract_shared', status: 'available' })];
   assert.equal(planRoute({ start, extracts }).points.at(-1), extracts[2]);
 });
+
+
+test('手动排查点以稳定键去重，脚下、多目标共坐标和终点重叠均保留', async () => {
+  const { planRoute } = await planner;
+  const { taskSpawnKey } = await import('../renderer/common/fieldfix-contract.js');
+  const start = { x: 20, y: 8, z: 14 };
+  const end = { x: 75, y: 8, z: 14 };
+  const spot = (taskId, objectiveId, point) => ({ ...point, spawnKey: taskSpawnKey('a', taskId, objectiveId, point) });
+  const distinct = [spot('t1', 'o1', start), spot('t1', 'o1', end), spot('t2', 'o2', end)];
+  const plan = planRoute({ start, tasks: [...distinct, distinct[0]], end });
+  assert.deepEqual(new Set(plan.tasks.map(point => point.spawnKey)), new Set(distinct.map(point => point.spawnKey)));
+  assert.equal(plan.points.length, 5);
+  const moved = planRoute({ start: { ...start, x: 32 }, tasks: distinct.filter(p => p !== distinct[0]), end });
+  assert.equal(moved.totalDistance, 43);
+  assert.equal(moved.tasks.length, 2);
+});

@@ -49,6 +49,16 @@ test('裁剪小图按本地像素和坐标判色，独立的 EXFIL 编号可以�
   } }), [{ id: 'gate', status: 'unavailable' }]);
 });
 
+test('略微越过裁剪边界的 OCR 四点框在判色前截回像素范围', async () => {
+  const width = 1000, height = 600;
+  const pixels = Buffer.alloc(width * height * 4);
+  paint(pixels, width, 680, 20, [34, 213, 35]);
+  const read = x => recognizeRaidExtracts({ width, height, pixels, extracts,
+    ocrBox: async () => ({ lines: [line('撤离点01 3号门', x, 20, 125)] }) });
+  assert.deepEqual(await read(679), [{ id: 'gate', status: 'available' }]);
+  assert.deepEqual(await read(677), []);
+});
+
 test('拒绝单个裸名称、低置信行、名字子串、重复歧义与越界行', async () => {
   const width = 420, height = 180;
   const pixels = Buffer.alloc(width * height * 4);
@@ -87,4 +97,69 @@ test('海关中文列表允许分开的编号和点名，弱色有条件项保�
     { id: 'rail', status: 'conditional' }, { id: 'coop', status: 'conditional' },
   ]);
   assert.deepEqual(await recognizeRaidExtracts({ ...input, extracts: [{ id: 'other-map', name: 'ZB-013' }] }), []);
+});
+
+
+test('海关七点含同名阵营点、储备站铁路别名与远侧状态列，普通截图不生成替换结果', async () => {
+  const maps = require('../src/maps-data');
+  maps.load(require.resolve('../data/maps-dump.json'));
+  const { extracts } = maps.getByKey('customs');
+  const width = 2560, height = 1440;
+  const pixels = Buffer.alloc(width * height * 4);
+  const rows = [line('找到撤离点', 1861, 20), line('撤离点01 宿舍载具撤离点', 1810, 96, 260), line('??:??:??', 2398, 101),
+    line('撤离点02 ZB-1013', 1810, 167, 220), line('撤离点03 ZB-1011', 1811, 237, 210),
+    line('撤离点04 老加油站', 1809, 305, 210), line('??:??:??', 2396, 306),
+    line('撤离点05', 1811, 374), line('通往储备站的铁路', 1961, 380, 200),
+    line('撤离点06', 1811, 446), line('铁路通道（信号弹）', 1961, 448, 220),
+    line('撤离点07地下室锅炉房（合作撤离）', 1809, 513, 400), line('转移点01 前往储备站', 1809, 585),
+    line('转移点02', 1811, 664), line('老加油站 已关闭', 1944, 664, 200)];
+  for (const row of [rows[3], rows[4], rows[8]]) paint(pixels, width, ...row.box[0], [224, 225, 224]);
+  const input = { width, height, pixels, extracts, ocrBox: async () => ({ lines: rows }) };
+  const resolve = result => result.map(({ id, status }) => {
+    const { name, faction } = extracts.find(point => point.id === id);
+    return [name, faction, status];
+  });
+  const entries = await recognizeRaidExtracts(input);
+  assert.deepEqual(resolve(entries).map(([name, , status]) => [name, status]), [
+    ['宿舍载具撤离点', 'conditional'], ['ZB-013', 'conditional'], ['ZB-1011', 'available'],
+    ['老加油站', 'conditional'], ['通往军事基地的铁路', 'available'], ['铁路通道（信号弹）', 'conditional'],
+    ['地下室锅炉房（合作撤离）', 'conditional'],
+  ]);
+  assert.deepEqual(resolve(entries).slice(2, 4).map(row => row[1]), ['pmc', 'pmc']);
+  assert.deepEqual(resolve(await recognizeRaidExtracts({ ...input, faction: 'scav' })).slice(2, 4).map(row => row[1]), ['scav', 'scav']);
+  assert.deepEqual(await recognizeRaidExtracts({ ...input, ocrBox: async () => ({ lines: [{ ...rows[4], text: 'ZB-1011' }] }) }), []);
+});
+
+// Exercise the real main-process capture entry point without Electron or game files.
+test('主进程收到 0 个点时保留上一帧撤离列表', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const main = fs.readFileSync(require.resolve('../main.js'), 'utf8');
+  const source = main.match(/^async function processRaidExtractCapture\(.*\) \{[\s\S]+?^\}/m)?.[0];
+  assert.ok(source);
+
+  let raidExtracts;
+  let rows;
+  let broadcasts = 0;
+  const width = 1000, height = 600;
+  const image = { isEmpty: () => false, toBitmap: () => null, getSize: () => ({ width, height }) };
+  const capture = vm.runInNewContext(`(${source})`, {
+    fs: { promises: { mkdir: async () => {}, mkdtemp: async () => 'temp', writeFile: async () => {}, unlink: async () => {}, rmdir: async () => {} } },
+    path, nativeImage: { createFromBuffer: () => image },
+    mapsData: { getById: () => ({ extracts }) }, QUEST_SHOT_TMP_ROOT: 'temp', paddleReady: true,
+    paddleRequest: async () => JSON.stringify({ lines: rows }), gameForegroundNow: async () => true,
+    isCurrentRaidExtractCapture: () => true, recognizeRaidExtracts, appLog: () => {}, raidExtractCapture: null,
+    broadcast: patch => { raidExtracts = patch.raidExtracts; broadcasts++; },
+  });
+  const input = Buffer.from('fake screenshot');
+  const job = { mapId: 'map', at: Date.now() };
+  rows = [line('撤离点01 3号门 已开放', 725, 20, 225)];
+  await capture(job, Promise.resolve(input));
+  assert.equal(raidExtracts.entries[0].id, 'gate');
+  const lastGood = raidExtracts;
+  rows = [line('普通截图', 725, 20)];
+  await capture({ ...job }, Promise.resolve(input));
+  assert.equal(broadcasts, 1);
+  assert.equal(raidExtracts, lastGood);
 });
