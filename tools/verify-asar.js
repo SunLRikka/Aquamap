@@ -6,12 +6,14 @@
 //   2) 源码字符串（直接搜 asar 字节）—— 功能代码在不在
 // 注意：注释里的词也会被搜到（比如解释历史的"纯本地"），所以负面清单只查**用户可见**的形态。
 import fs from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const p = process.argv[2];
 const buf = fs.readFileSync(p);
-const has = (s) => buf.includes(Buffer.from(s, 'utf8'));
+const unpackedDir = p.replace(/app\.asar$/, 'app.asar.unpacked');
+const { isPrivateReleasePath } = require('./make-release-zip.js');
 
 let fail = 0;
 const ok = (cond, label) => {
@@ -21,11 +23,12 @@ const ok = (cond, label) => {
 
 // ---- 1) 文件清单 ----
 let files = [];
+let asar;
 try {
-  const asar = require('@electron/asar');
+  asar = require('@electron/asar');
   files = asar.listPackage(p).map((f) => f.replace(/\\/g, '/'));
 } catch (e) {
-  console.log(`WARN  @electron/asar 不可用（${e.message}），跳过清单检查`);
+  ok(false, `读取 ASAR 清单（${e.message}）`);
 }
 const hasFile = (suffix) => files.some((f) => f === suffix || f.endsWith(`/${suffix}`));
 if (files.length) {
@@ -38,6 +41,26 @@ if (files.length) {
   ok(hasFile('server/server.js'), '清单含 server/server.js（设置页「启动服务端」内嵌跑它）');
   ok(hasFile('server/package.json'), '清单含 server/package.json（server.js 要读它的版本号）');
   ok(!hasFile('server/Dockerfile'), '不应含 server/Dockerfile');
+  const forbidden = /(?:^|\/)(?:\.git|\.env(?:\.[^/]+)?|backpack-samples|samples|\.npmrc)(?:\/|$)/i;
+  const privateEntry = name => forbidden.test(name) || isPrivateReleasePath(name);
+  function countPrivateUnpacked(dir, base = dir) {
+    if (!fs.existsSync(dir)) return 0;
+    return fs.readdirSync(dir, { withFileTypes: true }).reduce((count, entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink() || privateEntry(path.relative(base, full).replace(/\\/g, '/'))) return count + 1;
+      return count + (entry.isDirectory() ? countPrivateUnpacked(full, base) : 0);
+    }, 0);
+  }
+  ok(!files.some(privateEntry), 'ASAR 无本机日志、配置、库存、截图样本或迁移备份路径');
+  ok(countPrivateUnpacked(unpackedDir) === 0, 'ASAR 解包目录无私人路径或符号链接');
+  for (const entry of ['renderer/library.js', 'renderer/backpack-value-overlay.html', 'renderer/common/route-planner.js',
+    'src/backpack-value.js', 'src/backpack-value-roi.js', 'src/raid-screenshot-job.js']) {
+    ok(hasFile(entry), `清单含 ${entry}`);
+  }
+  const resources = path.dirname(p);
+  for (const entry of ['AquamapWindowState.exe', 'paddle_ocr/paddle_ocr.exe', 'updater/aquamap-updater.exe']) {
+    ok(fs.existsSync(path.join(resources, entry)), `资源含 ${entry}`);
+  }
   // 无 SVG 的地图（实验室/迷宫/破冰船）的瓦片底图必须一起打进包，否则那三张图又变成"只有标记没有地面"
   ok(files.some((f) => f.startsWith('/data/tiles/') && f.endsWith('.png')), '清单含 data/tiles 瓦片底图（实验室/迷宫/破冰船）');
   // 2.7.0 起跳蚤价格每 10 分钟后台刷新：抓取脚本要进包，而且必须解到 app.asar.unpacked
@@ -47,6 +70,15 @@ if (files.length) {
   const unpacked = fs.existsSync(p.replace(/app\.asar$/, 'app.asar.unpacked/tools/fetch-economy.js'));
   ok(unpacked, 'tools 解包在 app.asar.unpacked（node 子进程能执行）');
 }
+
+const source = files.filter(name => /^\/src\/.*\.js$/.test(name)).map(name => {
+  try { return asar.extractFile(p, name.slice(1)); }
+  catch { ok(false, `无法读取打包源码 ${name}`); return Buffer.alloc(0); }
+});
+const has = token => {
+  const needle = Buffer.from(token, 'utf8');
+  return buf.includes(needle) || source.some(bytes => bytes.includes(needle));
+};
 
 // ---- 2) 源码字符串 ----
 const need = [
@@ -58,8 +90,8 @@ const need = [
   'room:test', 'room:anno', 'pushMyAnnosToRoom', 'syncAnnosToRoom', 'makeAnnoId',
   // 2.1：队友位置/轨迹/绘图三个图例分组 + 新局清队友残留（newraid/peer-reset）
   '队友位置', '队友轨迹', '队友绘图', 'peer:pos:', 'peer:trail:', 'peer:anno:', 'newraid', 'peer-reset',
-  // 雷达上显示标注（三档）+ 定时自动截图（模拟截图键）
-  'miniAnnos', 'set-mini-annos', 'autoShot', 'set-autoshot', 'AutoShotRunner', 'auto-shot', 'PrintScreen',
+  // 雷达标注与历史保留的自动截图组件
+  'filterAnnosForMini', 'autoShot', 'set-autoshot', 'AutoShotRunner', 'auto-shot', 'PrintScreen',
   // 椭圆工具（椭圆取代了老"圆心+半径"的圆）
   'ellipse', 'annoEllipseFromCorners', 'squareCorner',
   // 雷达出范围贴边方位指示
@@ -96,8 +128,7 @@ const bad = [
 ];
 for (const n of bad) ok(!has(n), `不应含 ${n}`);
 
-const i = buf.indexOf(Buffer.from('"version"', 'utf8'));
-if (i >= 0) console.log('package.json 片段: ' + JSON.stringify(buf.subarray(i, i + 32).toString('utf8')));
+
 console.log(`asar 文件条目数: ${files.length}`);
 
 console.log(fail === 0 ? '\nASAR-CHECK PASS' : `\nASAR-CHECK FAIL (${fail})`);

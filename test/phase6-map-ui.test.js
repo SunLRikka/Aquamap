@@ -250,7 +250,7 @@ async function objectiveHarness(guide = null) {
     questCarryForTask: () => ({ empty: true }), questInventory: { create: () => { const panel = doc.createElement('div'); panel.className = 'test-inventory-panel'; return panel; } },
     guideOf: () => guide, zhWikiUrl: () => 'https://example.test/', escapeHtml: String,
     questBringHtml: () => '', questValueHtml: () => '', wireGuideContent(card, task, mapId, guide, focus) { card.guideFocus = focus; },
-    syncQuestLayer() {}, renderQuestCarry() {}, saveQuestCfg() { calls.push(['save']); return Promise.resolve(); }, refreshQuests() { calls.push(['refresh']); },
+    syncQuestLayer() {}, renderTaskRoute() {}, renderQuestCarry() {}, saveQuestCfg() { calls.push(['save']); return Promise.resolve(); }, refreshQuests() { calls.push(['refresh']); },
   });
   const start = source.indexOf('let pendingQuestTarget = null;');
   const end = source.indexOf('/** 状态栏临时说一句话', start);

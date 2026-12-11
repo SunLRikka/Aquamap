@@ -128,6 +128,7 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
 .workarea { flex: 1; position: relative; display: flex; min-height: 0; }
 #map-root { flex: 1; position: relative; overflow: hidden; min-width: 0; }
 .mapstage { position: absolute; inset: 0; cursor: grab; }
+.mapstage.route-start-pick { cursor: crosshair; }
 .mapstage.dragging { cursor: grabbing; }
 .mapstage-svg { width: 100%; height: 100%; display: block; }
 .mapstage-overlay { position: absolute; inset: 0; pointer-events: none; }
@@ -192,6 +193,15 @@ body.quest-open .info-card { left: 332px; }
   border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; background: #0a0d12;
 }
 .info-card .ref-shot-hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+/* 路线层使用屏幕像素，缩放时虚线与站点编号仍可辨认。 */
+.route-planner-layer { pointer-events: none; }
+.route-planner-leg { stroke: #60e8ed; stroke-width: 2.5; stroke-dasharray: 7 5; stroke-linecap: round; }
+.route-planner-step circle { fill: #0b1f29; stroke: #60e8ed; stroke-width: 1.6; }
+.route-planner-step text {
+  fill: #e8ffff; font-size: 10px; font-weight: 700;
+  text-anchor: middle; dominant-baseline: central;
+}
 
 /* ---------- 钥匙连线（门 -> 本图刷新点，点开钥匙锁卡片时出现） ---------- */
 /* 覆盖层是屏幕坐标系，所以线宽/虚线间距直接按像素写，不随缩放变 */
@@ -340,10 +350,59 @@ body.quest-open .info-card { left: 332px; }
   color: #fbbf24; padding: 5px 12px; border-radius: 999px; font-size: 12px;
 }
 .measure-tip.hidden { display: none; }
-.quest-focus-clear { position: absolute; bottom: 12px; right: 12px; z-index: 31;
-  color: #fde68a; background: #292318; border: 1px solid #b45309; border-radius: 999px;
-  padding: 5px 12px; font-size: 12px; cursor: pointer; }
-.quest-focus-clear[hidden] { display: none; }
+/* Keep the route status above map overlays, with the location actions below. */
+body.quest-open #map-root,
+body.bigmap #map-root { --route-quest-gutter: 310px; }
+#workarea:has(> #legend-panel:not(.collapsed)) #map-root,
+body.bigmap #map-root { --route-legend-gutter: 244px; }
+#map-root:has(> #route-summary:not([hidden])) {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+/* Leave the map stage at its original full size. The status row only offsets the floating cards. */
+#map-root:has(> #route-summary:not([hidden])) > :is(.info-card, .measure-tip) { grid-area: 2 / 1; }
+#route-summary {
+  grid-area: 1 / 1; justify-self: center; align-self: start;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  position: relative; z-index: 201;
+  width: min(680px, calc(100% - 24px - var(--route-quest-gutter, 0px) - var(--route-legend-gutter, 0px)));
+  margin: 10px var(--route-legend-gutter, 0px) 0 var(--route-quest-gutter, 0px);
+  padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); box-shadow: 0 4px 14px rgba(0,0,0,.38);
+}
+body.bigmap #route-summary { margin-top: 68px; }
+#route-status { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+#route-end { min-width: 0; max-width: min(16rem, 48%); text-overflow: ellipsis; }
+#btn-route[aria-pressed="true"], #quest-focus-route {
+  color: var(--accent); background: #0e2a30; border-color: var(--accent);
+}
+#quest-focus-route:hover { color: #e8ffff; }
+.quest-focus-actions {
+  position: absolute; bottom: 12px; right: calc(12px + var(--route-legend-gutter, 0px)); z-index: 31;
+  display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px;
+  max-width: calc(100% - 24px);
+}
+.quest-focus-actions > button { padding: 5px 12px; border-radius: 999px; }
+.quest-focus-clear { color: #fde68a; background: #292318; border-color: #b45309; }
+#btn-route[hidden], #route-summary[hidden], #route-summary > [hidden],
+.quest-focus-actions[hidden], .quest-focus-actions > [hidden] { display: none; }
+#map-root:has(> .quest-focus-actions:not([hidden])) > .info-card {
+  max-height: calc(100% - 58px); overflow-y: auto;
+}
+@media (max-width: 1000px) {
+  #route-summary, .quest-focus-actions { --route-quest-gutter: 0px; --route-legend-gutter: 0px; }
+}
+@media (max-width: 640px) {
+  .topbar .controls:has(> #btn-route) { flex: 1 1 100%; justify-content: flex-start; }
+  #route-summary {
+    width: calc(100% - 16px); margin-top: 8px;
+    gap: 5px; padding: 5px 6px;
+  }
+  #route-status { flex-basis: 100%; }
+  body.bigmap #route-summary { margin-top: 84px; }
+  .quest-focus-actions { bottom: 8px; right: 8px; z-index: 201; }
+  #map-root:has(> #route-summary:not([hidden])) > .info-card { left: 12px; right: 12px; min-width: 0; }
+}
 [data-quest-location][aria-pressed="true"] { color: #fde68a; border-color: #b45309; }
 .exfil-ring { animation: exfilPulse 1.4s ease-out infinite; transform-origin: center; transform-box: fill-box; }
 @keyframes exfilPulse { 0% { transform: scale(0.7); opacity: 1; } 100% { transform: scale(1.8); opacity: 0; } }

@@ -115,7 +115,7 @@ function detectStashRegions({ width, height, pixels, roiMode = 'auto' }) {
 // it is absent inside a multi-slot item. Empty/unproven cells stay unmatched.
 function detectStashSlots(image, region) {
   const { width, height, pixels } = image;
-  const { x, y, cell, cols, rows } = region;
+  const { x, y, cell, cols, rows, strictEdges } = region;
   const color = (xx, yy) => {
     const pos = (yy * width + xx) * 4;
     if (xx < 0 || yy < 0 || xx >= width || yy >= height) return false;
@@ -139,22 +139,22 @@ function detectStashSlots(image, region) {
   // bounded by observed dividers (outer image edges and cropped rows excluded).
   const seen = new Set(), out = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    if (seen.has(r * cols + c) || !edge(c, r, false) || (c > 0 && !edge(c, r, true))) continue;
+    if (seen.has(r * cols + c) || !edge(c, r, false) || ((strictEdges || c > 0) && !edge(c, r, true))) continue;
     let right = c + 1;
     while (right < cols && !edge(right, r, true)) right++;
     let bottom = r + 1;
     while (bottom < rows && !edge(c, bottom, false)) bottom++;
-    if (region.kind === 'stash' && bottom === rows && !edge(c, bottom, false)) continue;
+    if ((strictEdges || region.kind === 'stash') && bottom === rows && !edge(c, bottom, false)) continue;
     let valid = true;
     for (let rr = r; rr < bottom; rr++) {
-      if (c > 0 && !edge(c, rr, true)) valid = false;
-      if (right < cols && !edge(right, rr, true)) valid = false;
+      if ((strictEdges || c > 0) && !edge(c, rr, true)) valid = false;
+      if ((strictEdges || right < cols) && !edge(right, rr, true)) valid = false;
       for (let cc = c; cc < right; cc++) {
         if (seen.has(rr * cols + cc) || (rr > r && edge(cc, rr, false)) || (cc > c && edge(cc, rr, true))) valid = false;
       }
     }
     for (let cc = c; cc < right; cc++) {
-      if (!edge(cc, r, false) || ((bottom < rows || region.kind === 'stash') && !edge(cc, bottom, false))) valid = false;
+      if (!edge(cc, r, false) || ((strictEdges || bottom < rows || region.kind === 'stash') && !edge(cc, bottom, false))) valid = false;
     }
     if (!valid) continue;
     for (let rr = r; rr < bottom; rr++) for (let cc = c; cc < right; cc++) seen.add(rr * cols + cc);
@@ -220,4 +220,4 @@ function detectFoundInRaid(image, slot, cell) {
   return false;
 }
 
-module.exports = { detectStashRegions, detectStashSlots, detectFoundInRaid };
+module.exports = { isStashDivider: divider, detectStashRegions, detectStashSlots, detectFoundInRaid };

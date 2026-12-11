@@ -50,6 +50,7 @@
       <button id="btn-legend" class="toggle active" title="标记点图例，可配置图钉显示">图例</button>
       <button id="btn-quests" class="toggle active" title="任务栏：搜索/勾选任务，勾选的任务地点会画在地图上">任务栏</button>
       <button id="btn-measure" class="toggle" title="尺子：在地图上点两点测距（Esc 取消）">尺子</button>
+      <button id="btn-route" class="toggle" aria-pressed="false" title="按直线距离排序本图任务点">规划顺路路线</button>
       <button id="btn-import" title="从本地截图文件导入位置">导入截图</button>
       <button id="btn-library" title="离线资料：物品与价格、弹药、藏身处、BOSS">资料库</button>
       <button id="btn-settings" title="高级设置">设置</button>
@@ -128,7 +129,16 @@
         <p class="sub">启动游戏后会自动识别你所在的图；局内按 <b id="hint-shot-key">你绑定的键</b> 即可在图上定位</p>
       </div>
       <div id="info-card" class="info-card hidden"></div>
-      <button type="button" id="quest-focus-clear" class="quest-focus-clear" hidden title="按 Esc 清除任务定位">清除定位 ×</button>
+      <div class="quest-focus-actions" id="quest-focus-actions" hidden>
+        <button type="button" id="quest-focus-route">规划顺路路线</button>
+        <button type="button" id="quest-focus-clear" class="quest-focus-clear" hidden title="按 Esc 清除任务定位">清除定位 ×</button>
+      </div>
+      <div class="route-summary" id="route-summary" hidden>
+        <span id="route-status" role="status"></span>
+        <select id="route-faction" aria-label="撤离点阵营"><option value="pmc">PMC</option><option value="scav">Scav</option></select>
+        <select id="route-end" aria-label="撤离点终点" title="也可点击地图上的撤离点指定终点"><option value="auto">自动撤离点</option><option value="none">无撤离终点</option><option value="manual" hidden>手选撤离点</option></select>
+        <button type="button" id="route-clear">清除路线 ×</button>
+      </div>
       <dialog id="shot-viewer" class="shot-viewer hidden" aria-label="参考配图查看器">
         <img id="shot-viewer-img" alt="位置参考截图" />
         <div class="shot-viewer-bar">
@@ -264,6 +274,8 @@
         <div class="hint" id="set-mini-radar-off" hidden>雷达已停用：小地图窗口、F6 开关、定位自动居中、匹配自动打开都不会生效。</div>
 
         <label class="row"><input type="checkbox" id="set-ocr-enabled" /> 识物（含资料库刷新）</label>
+        <label class="row"><input type="checkbox" id="set-backpack-value" /> 局内背包截图估值</label>
+        <label class="row" for="set-backpack-threshold">低价值阈值（₽/格） <input type="number" id="set-backpack-threshold" min="0" max="1000000" step="1000" /></label>
         <div class="hint">关掉省约 <b>300 MB 内存</b>（不再加载 OCR 模型）</div>
       </section>
       </div>

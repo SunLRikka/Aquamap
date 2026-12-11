@@ -51,7 +51,7 @@ function recognizeStashText(text, byText, taskItems) {
   }
   return { matched: [...matched.values()], unresolved };
 }
-module.exports = { recognizeStashText };
+module.exports = { recognizeStashText, itemsForLabel, slotBackground, beefCan, needsStackQuantity };
 
 const { detectStashRegions, detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 

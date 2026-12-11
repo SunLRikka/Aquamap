@@ -50,6 +50,8 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-radar', path: 'miniRadar', kind: 'bool' },
   // 功能开关（用户 2026-11-26）：识物（含资料库刷新）、低性能模式
   { sel: '#set-ocr-enabled', path: 'ocrEnabled', kind: 'bool' },
+  { sel: '#set-backpack-value', path: 'backpackValueEnabled', kind: 'bool' },
+  { sel: '#set-backpack-threshold', path: 'backpackValueThreshold', kind: 'int', min: 0, max: 1000000, fallback: 10000 },
   { sel: '#set-mini', path: 'miniVisible', kind: 'bool' },
   // 小地图固定显示器（用户 2026-11-26）：空 = 跟随窗口位置
   { sel: '#set-mini-display', path: 'miniDisplayId', kind: 'str' },

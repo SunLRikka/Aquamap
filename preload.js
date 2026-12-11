@@ -109,6 +109,12 @@ contextBridge.exposeInMainWorld('api', {
   // 资料库窗口（物品/价格/弹药/藏身处/制作/交换/BOSS…）：tab/id 用来直接跳转
   openLibrary: (opts) => ipcRenderer.invoke('library:open', opts),
   libraryCollectionState: () => ipcRenderer.invoke('library:collection-state'),
+  onBackpackValue: (cb) => {
+    const h = (_event, result) => cb(result);
+    ipcRenderer.on('backpack-value:result', h);
+    return () => ipcRenderer.removeListener('backpack-value:result', h);
+  },
+  dismissBackpackValue: () => ipcRenderer.send('backpack-value:dismiss'),
   libraryCollectionAdjust: (request) => ipcRenderer.invoke('library:collection-adjust', request),
   onLibraryCollectionChanged: (cb) => {
     const h = () => cb();

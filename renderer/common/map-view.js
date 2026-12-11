@@ -1,4 +1,5 @@
 import { isEditableKeyEvent } from './keyboard-input.js';
+import { isRoutePoint } from './route-planner-contract.js';
 'use strict';
 
 /**
@@ -722,6 +723,10 @@ export function inFloorExtent(ext, x, z) {
 }
 
 export class MapView {
+  #route = null;
+  #routeLayer = null;
+  #routeStartPick = null;
+
   constructor(container, { mini = false, scaleStore = null } = {}) {
     this.container = container;
     this.mini = mini;
@@ -859,6 +864,7 @@ export class MapView {
     this.overlaySvg.setAttribute('width', '100%');
     this.overlaySvg.setAttribute('height', '100%');
     this.overlay.appendChild(this.overlaySvg);
+    this.#routeLayer = null;
     // 换了一张 svg，缓存里的层/节点都跟着失效：不清掉的话 #renderRightPin 会以为
     // "key 没变"、只去改一个已经不在文档里的旧节点的 transform（右键点就不见了）。
     this.rightPinLayer = null;
@@ -936,7 +942,10 @@ export class MapView {
         const onMarker = e.target instanceof Element && e.target.closest('.map-marker, .right-pin');
         const peerEl = e.target instanceof Element ? e.target.closest('.peer-mark') : null;
         if (moved < 5 && peerEl) { this.#peerClick(peerEl.getAttribute('data-peer')); return; }
-        if (moved < 5 && !onMarker) this.#mapClick(e.clientX, e.clientY);
+        if (moved < 5 && !onMarker) {
+          if (this.#routeStartPick && (e.button !== 0 || !this.el.contains(e.target))) return;
+          this.#mapClick(e.clientX, e.clientY);
+        }
       });
       // 右键（用户 2026-11-14）：**按住 1 秒**才标点；短按（单击）取消已标的点。
       // contextmenu 只在松开后触发、拿不到"按了多久"，所以计时走 mousedown/mouseup，
@@ -999,11 +1008,18 @@ export class MapView {
       if (isEditableKeyEvent(e)) return;
       if (e.key === 'Escape') {
         const drawing = Boolean(this.drawMode);
-        const handled = drawing || this.questFocus || this.measurePoints.length || this.measurePending;
+        const routeActive = !drawing && (this.#routeStartPick || this.#route);
+        const handled = drawing || routeActive || this.questFocus || this.measurePoints.length || this.measurePending;
         this.measurePoints = [];
         this.measurePending = false;
         if (drawing) this.cancelDraw();
-        else this.clearQuestFocus();
+        else {
+          this.clearQuestFocus();
+          if (routeActive) {
+            this.cancelRouteStartPick('escape');
+            this.clearRoute('escape');
+          }
+        }
         if (handled) e.preventDefault();
         this.#renderOverlay();
       } else if (e.key === 'Enter' && this.drawMode) {
@@ -1060,8 +1076,21 @@ export class MapView {
     });
   }
 
-  /** 地图空白处单击：尺子取点等 */
+  /** 地图空白处单击：路线起点、尺子取点等 */
   #mapClick(clientX, clientY) {
+    if (this.#routeStartPick) {
+      const point = this.#clientToWorld(clientX, clientY);
+      if (point) {
+        const floor = this.#resolveFloorLayer();
+        if (floor != null) point.floor = floor;
+        else if (this.layers?.length) point.floor = '__base__';
+        const { onPick } = this.#routeStartPick;
+        this.#routeStartPick = null;
+        this.el.classList.remove('route-start-pick');
+        onPick(point);
+      }
+      return;
+    }
     const rect = this.el.getBoundingClientRect();
     const p = this.#screenToWorld(clientX - rect.left, clientY - rect.top);
     if (!p) return;
@@ -1079,6 +1108,43 @@ export class MapView {
         this.#emitView();
       }
     }
+  }
+
+  /** Start a one-shot blank-map pick. Mouse coordinates do not determine height. */
+  beginRouteStartPick(onPick, onCancel) {
+    if (this.mini || this.drawMode || !this.proj || typeof onPick !== 'function') return false;
+    this.cancelRouteStartPick('replaced');
+    this.#routeStartPick = { onPick, onCancel };
+    this.el.classList.add('route-start-pick');
+    return true;
+  }
+
+  cancelRouteStartPick(reason = 'cancel') {
+    const pick = this.#routeStartPick;
+    if (!pick) return false;
+    this.#routeStartPick = null;
+    this.el.classList.remove('route-start-pick');
+    pick.onCancel?.(reason);
+    return true;
+  }
+
+  /** The plan belongs to this view and never enters the shared annotation state. */
+  setRoute(plan, { onCancel } = {}) {
+    if (this.mini || !this.proj || !Array.isArray(plan?.points) || !plan.points.length
+      || !plan.points.every(isRoutePoint)) return false;
+    this.#route = { points: plan.points, onCancel };
+    this.#renderRoute();
+    return true;
+  }
+
+  clearRoute(reason = 'clear') {
+    const route = this.#route;
+    if (!route) return false;
+    this.#route = null;
+    this.#routeLayer?.remove();
+    this.#routeLayer = null;
+    route.onCancel?.(reason);
+    return true;
   }
 
   /** 尺子测距开关 */
@@ -1168,6 +1234,8 @@ export class MapView {
     if (prevId && detail && prevId !== detail.id) {
       this.cancelDraw();
       this.clearQuestFocus();
+      this.cancelRouteStartPick('map-change');
+      this.clearRoute('map-change');
     }
     this.detail = detail;
     this.proj = makeProjection(detail);
@@ -1482,6 +1550,7 @@ export class MapView {
       : null;
     this.#resetAnnoDraft();
     if (this.drawMode) {
+      this.cancelRouteStartPick('draw-mode');
       this.measureMode = false;
       this.measurePoints = [];
       this.measurePending = false;
@@ -2611,6 +2680,7 @@ export class MapView {
     this.#renderQuests();
     this.#renderAnnos();
     this.#renderPeers();
+    this.#renderRoute();
     // 玩家
     if (this.playerEl) {
       if (this.player && this.proj && !this.#off('player')) {
@@ -3306,6 +3376,61 @@ export class MapView {
       it.line.setAttribute('y2', String(s1.y));
       it.node.setAttribute('transform', `translate(${s1.x} ${s1.y})`);
     }
+  }
+
+  #renderRoute() {
+    if (!this.#route || !this.proj) return;
+    if (!this.#routeLayer) {
+      this.#routeLayer = document.createElementNS(NS, 'g');
+      this.#routeLayer.setAttribute('class', 'route-planner-layer');
+      this.#routeLayer.setAttribute('pointer-events', 'none');
+      this.#routeLayer.setAttribute('aria-hidden', 'true');
+      this.overlaySvg.insertBefore(this.#routeLayer, this.#nextLayer(this.annoLayer, this.markerLayer));
+    }
+    const activeFloor = this.#resolveFloorLayer() ?? null;
+    const visible = this.#route.points.map(point => {
+      let floor;
+      if (point.floor === '__base__') floor = this.baseLayer ?? null;
+      else if (point.floor && point.floor === this.baseLayer) floor = this.baseLayer;
+      else if (point.floor) {
+        floor = this.layers?.find(layer => layer.name === point.floor || layer.svgLayer === point.floor)?.svgLayer;
+      }
+      // Summary callers may supply localized display text instead of a layer key.
+      if (floor === undefined && (Number.isFinite(point.y) || point.wikiFloorLayer)) {
+        floor = this.#markerFloorLayer(point) ?? null;
+      }
+      if (floor !== undefined && floor !== activeFloor) return null;
+      const projected = this.proj.project(point.x, point.z);
+      const screen = this.#worldToScreen(projected.x, projected.y);
+      return Number.isFinite(screen.x) && Number.isFinite(screen.y) ? screen : null;
+    });
+    const fragment = document.createDocumentFragment();
+    for (let i = 1; i < visible.length; i++) {
+      const a = visible[i - 1], b = visible[i];
+      if (!a || !b) continue;
+      const line = document.createElementNS(NS, 'line');
+      line.setAttribute('class', 'route-planner-leg');
+      line.setAttribute('x1', String(a.x));
+      line.setAttribute('y1', String(a.y));
+      line.setAttribute('x2', String(b.x));
+      line.setAttribute('y2', String(b.y));
+      fragment.appendChild(line);
+    }
+    visible.forEach((screen, i) => {
+      if (!screen) return;
+      const step = document.createElementNS(NS, 'g');
+      step.setAttribute('class', 'route-planner-step');
+      // Keep the number beside the map marker so the marker stays visible and clickable.
+      step.setAttribute('transform', `translate(${screen.x + 13} ${screen.y - 13})`);
+      const dot = document.createElementNS(NS, 'circle');
+      dot.setAttribute('r', i < 99 ? '9' : '12');
+      step.appendChild(dot);
+      const label = document.createElementNS(NS, 'text');
+      label.textContent = String(i + 1);
+      step.appendChild(label);
+      fragment.appendChild(step);
+    });
+    this.#routeLayer.replaceChildren(fragment);
   }
 
   /** 尺子测距覆盖层 */

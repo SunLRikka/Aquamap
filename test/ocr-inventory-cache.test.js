@@ -194,6 +194,7 @@ test('日志历史恢复、实时完成和手动完成经 config:set 写回，�
   const store = createQuestInventoryStore(dir);
   for (const mode of ['pvps', 'regular', 'pve']) store.applyDelta({ mode, itemId: 'a', delta: 4, basis: 'fir' });
   f.ctx.questInventoryStore = store;
+  f.ctx.normalizeBackpackThreshold = require('../src/backpack-value-contract').normalizeBackpackThreshold;
   const body = segment('    const previousQuests = settings.quests;', '    // 图例单独倍率');
   vm.runInContext('function configSet(patch) { const markerToggles = {}, labelToggles = {}; ' + body + ' }', f.ctx);
   const renderer = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'map.js'), 'utf8').replace(/\r\n/g, '\n');

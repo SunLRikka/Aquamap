@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src app:; object-src 'none'">
+  <title>局内背包估值</title>
+  <link rel="stylesheet" href="backpack-value-overlay.css">
+  <script src="backpack-value-overlay.js" defer></script>
+</head>
+<body>
+  <main id="panel" hidden>
+    <header>
+      <div>
+        <h1>局内背包估值</h1>
+        <p id="summary" aria-live="polite"></p>
+      </div>
+      <button id="dismiss" type="button" aria-label="关闭背包估值">×</button>
+    </header>
+    <p id="empty" hidden>可见网格中暂无可估值的物品</p>
+    <div id="scroll" hidden>
+      <table>
+        <thead><tr><th scope="col">物品／来源</th><th scope="col">占格</th><th scope="col">总价</th><th scope="col">单格</th><th scope="col">建议</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>

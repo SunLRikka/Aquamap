@@ -79,6 +79,9 @@ const { detectPrestige, STARTER_QUESTS } = require('./src/prestige');
 const { deleteSessionsBefore } = require('./src/log-cleanup');
 const { fetchGoonReports, pickGoonAlert, GOON_MAP_KEYS } = require('./src/goon-tracker');
 const { ScreenshotWatcher } = require('./src/screenshot-watcher');
+const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
+const { detectBackpackRegions, analyzeBackpackImage } = require('./src/backpack-value');
+const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_VALUE_THRESHOLD, normalizeBackpackThreshold } = require('./src/backpack-value-contract');
 const { AutoShotRunner, normalizeKeyCombo, keyDisplayName, clampIntervalSec, dryRunRequested } = require('./src/auto-shot');
 const { createRaidAlerts, MIN_LEAD_SEC, MAX_LEAD_SEC } = require('./src/raid-alerts');
 const { createWidthProbe, sliceOcrText, sliceIsSpecific, ocrLineCandidates, DEFAULT_W: OCR_DEFAULT_W } = require('./src/ocr-width-scan');
@@ -3249,6 +3252,8 @@ function loadSettings() {
     // ocrEnabled 关掉后：不初始化 PaddleOCR 常驻服务、F3 查价不工作、资料库后台刷新也停
     // （省约 300MB 内存）。
     ocrEnabled: true,
+    backpackValueEnabled: true,
+    backpackValueThreshold: DEFAULT_BACKPACK_VALUE_THRESHOLD,
     // 软件缩放倍率（用户 2026-11-26）：1 = 100%。只缩放主窗口，小地图不受影响
     uiScale: 1,
     // 开始匹配自动打开地图、一局结束自动最小化（默认关：会动窗口，交给用户自己决定）
@@ -3534,6 +3539,8 @@ function loadSettings() {
     if (!exists(merged.logsPath)) merged.logsPath = exists(det.logsPath) ? det.logsPath : '';
     if (!exists(merged.screenshotsPath) && exists(det.screenshotsPath)) merged.screenshotsPath = det.screenshotsPath;
   }
+  merged.backpackValueEnabled = merged.backpackValueEnabled !== false;
+  merged.backpackValueThreshold = normalizeBackpackThreshold(merged.backpackValueThreshold);
   return merged;
 }
 
@@ -4615,8 +4622,7 @@ function applyPosition(pos) {
   // 自动删除截图文件（读取后删除）。
   // 只删局内用于定位的截图：局外/藏身处截的图不该被后台顺手清掉。
   if (settings.autoDeleteScreenshots && pos.file && inRaidNow()) {
-    const full = path.join(settings.screenshotsPath, pos.file);
-    fs.unlink(full, () => {});
+    void raidScreenshotJob.deleteFile(path.join(settings.screenshotsPath, pos.file));
   }
 }
 
@@ -6541,6 +6547,85 @@ function hideOcrBox() {
 }
 
 /** 浮窗高度按内容估算：多出来的透明区域会挡住游戏点击，所以不能一律按最大高度开 */
+const BACKPACK_OVERLAY_URL = 'app://renderer/backpack-value-overlay.html';
+let backpackValueWin = null;
+let backpackValueTimer = null;
+let backpackOverlayContext = null;
+
+function canAnalyzeBackpack(context) {
+  return settings.backpackValueEnabled !== false && settings.ocrEnabled !== false && !questShot && !questShotBusy
+    && context.mode === currentGameMode() && context.map === state.mapId && context.session === raidSession
+    && context.startedAt === raidSeenAt && context.directory === settings.screenshotsPath && inRaidNow();
+}
+
+function closeBackpackValue() {
+  clearTimeout(backpackValueTimer);
+  backpackValueTimer = null;
+  backpackOverlayContext = null;
+  const win = backpackValueWin;
+  backpackValueWin = null;
+  if (win && !win.isDestroyed()) win.destroy();
+}
+
+function showBackpackValue({ payload, context }) {
+  closeBackpackValue();
+  const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  const width = Math.min(544, workArea.width), height = Math.min(335, workArea.height);
+  const win = new BrowserWindow({ width, height, x: workArea.x + workArea.width - width - 16, y: workArea.y + 16,
+    show: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, frame: false, resizable: false,
+    backgroundColor: '#0b0e13',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  });
+  backpackValueWin = win;
+  backpackOverlayContext = context;
+  win.webContents.once('did-finish-load', () => {
+    if (win !== backpackValueWin || win.isDestroyed()) return;
+    if (!canAnalyzeBackpack(context)) { closeBackpackValue(); return; }
+    win.webContents.send(BACKPACK_RESULT_CHANNEL, payload);
+    win.showInactive();
+    backpackValueTimer = setTimeout(closeBackpackValue, 12_000);
+  });
+  win.loadURL(BACKPACK_OVERLAY_URL).catch(() => { if (win === backpackValueWin) closeBackpackValue(); });
+}
+
+function backpackNeeds(itemId, mode) {
+  const needs = needsOfItem(itemId, mode);
+  // 缺少任一需求数据或库存读失败时，不能把这件物品推荐为低价可丢。
+  if (!reqDump || !hideoutNeedIndex || needs.inventoryUnavailable) return null;
+  return needs.inventory?.remaining === 0 ? { rows: [] } : needs;
+}
+
+async function runBackpackAnalysis(bytes, context) {
+  const image = nativeImage.createFromBuffer(bytes);
+  if (image.isEmpty()) return null;
+  const { width, height } = image.getSize();
+  const pixels = image.toBitmap();
+  const detection = detectBackpackRegions({ width, height, pixels });
+  if (detection.status !== 'inventory') return null;
+  if (!ensureEconIndex() || !econByText) return null;
+  const io = fs.promises;
+  await io.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
+  const scratch = await io.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT, 'bag-'));
+  const input = path.join(scratch, 'inventory.png');
+  try {
+    await io.writeFile(input, bytes);
+    const deadline = Date.now() + 20_000;
+    const payload = await analyzeBackpackImage({ width, height, pixels, detection, byText: econByText,
+      mode: context.mode, threshold: context.threshold, getNeeds: backpackNeeds,
+      ocrBox: async box => {
+        if (!canAnalyzeBackpack(context) || Date.now() >= deadline) throw new Error('Backpack OCR expired');
+        return runOcrFile(input, box);
+      },
+    });
+    return { payload, context };
+  } finally {
+    await io.unlink(input).catch(() => {});
+    await io.rmdir(scratch).catch(() => {});
+  }
+}
+
+const raidScreenshotJob = createRaidScreenshotJob({ eligible: canAnalyzeBackpack, analyze: runBackpackAnalysis, publish: showBackpackValue });
+
 /**
  * 浮窗高度的**估算**（只用于第一帧；真正的尺寸由渲染层量完回报，见 ocr:resize）。
  *
@@ -7450,6 +7535,10 @@ function setupIpc() {
       : res.pricesUpdated ? '价格已更新' : '没拿到新数据（离线/超时），保留旧数据'));
     return res;
   });
+  ipcMain.on(BACKPACK_DISMISS_CHANNEL, event => {
+    if (event.sender === backpackValueWin?.webContents && event.senderFrame === event.sender.mainFrame
+        && event.senderFrame?.url === BACKPACK_OVERLAY_URL) closeBackpackValue();
+  });
   // 查价浮窗按内容自适应高度：渲染层量出真实高度后回报。
   // 高度估算公式（ocrPriceHeight）只能算个大概，差的那几像素正好把卡片底部圆角切掉 ——
   // 用户看到的就是"下面被截了一块、没有圆角"。以渲染层量到的为准。
@@ -7565,6 +7654,8 @@ function setupIpc() {
     settings = {
       ...settings,
       ...patch,
+      backpackValueEnabled: (patch?.backpackValueEnabled ?? settings.backpackValueEnabled) !== false,
+      backpackValueThreshold: normalizeBackpackThreshold(patch?.backpackValueThreshold ?? settings.backpackValueThreshold),
       markerToggles,
       labelToggles,
       // 转生切点由 quest:log-cutoff 管理，普通任务进度保存不能覆盖它。
@@ -8175,6 +8266,9 @@ function startWatchers() {
     // 任意新截图（不管带不带坐标）：正在收集"截图添加任务"就收下
     const collecting = !!questShot;
     questShotTakeFile(info.file);
+    const context = { mode: currentGameMode(), map: state.mapId, session: raidSession, startedAt: raidSeenAt,
+      directory: settings.screenshotsPath, threshold: settings.backpackValueThreshold };
+    if (!collecting) raidScreenshotJob.enqueue(context.directory, info.file, context);
     // 自动截图：**截到图就算按键生效**，别等定位解析成功。
     // 否则"截图正常但 OCR/定位失败"会被误判成"按键无效"，连按 3 次进冷却，
     // 用户看到的就是"自动截图又失效了"（2026-11-30 修）。
@@ -8185,9 +8279,8 @@ function startWatchers() {
     // 立刻删会导致定位解析读不到原图。3 秒足够解析完；成功那张会被 onPosition 提前删掉，
     // 这里再删一次只会拿到 ENOENT（回调里忽略，无害）。
     if (settings.autoDeleteScreenshots && !collecting && inRaidNow()) {
-      setTimeout(() => {
-        try { fs.unlink(path.join(settings.screenshotsPath, info.file), () => {}); } catch {}
-      }, 3000);
+      const file = path.join(context.directory, info.file);
+      setTimeout(() => { void raidScreenshotJob.deleteFile(file); }, 3000);
     }
   });
   logWatcher.start();
@@ -8274,6 +8367,7 @@ function scheduleAutoShotBroadcast(force = false) {
 
 /** 把配置/上下文推给 runner（配置变、换图、换会话、截图目录变化时都调） */
 function syncAutoShotContext() {
+  if (backpackValueWin && (!backpackOverlayContext || !canAnalyzeBackpack(backpackOverlayContext))) closeBackpackValue();
   if (!settings.autoShot.enabled) return;
   const runner = ensureAutoShot();
   runner.setContext({
@@ -9385,6 +9479,7 @@ app.on('before-quit', () => {
   if (paddleProc) { try { paddleProc.stdin.write('quit\n'); } catch {} try { paddleProc.kill(); } catch {} paddleProc = null; paddleReady = false; }
   if (logWatcher) logWatcher.stop();
   if (questLogWatcher) questLogWatcher.stop();
+  closeBackpackValue();
   if (shotWatcher) shotWatcher.stop();
   if (room) room.destroy();
   // 本机服务端：不等它关完（before-quit 里不能 await），但要先把连接掐掉，

@@ -5,7 +5,10 @@ import { filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMap
 import { peersSignature, peerInitial, peerColor, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
-import { floorLabel } from './common/floor-names.js';
+import { floorLabel, floorLabelAtPoint } from './common/floor-names.js';
+import { planRoute } from './common/route-planner.js';
+import { isRoutePoint } from './common/route-planner-contract.js';
+import { mergeExtractFactions } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderOrderIndex } from './common/trader-order.js';
 import { buildQuestLines, lineProgress, inferDoneFromActive, lineMatchesQuery, stepsAfter, nextStepOf, activeShiftOnDone } from './common/quest-lines.js';
@@ -376,7 +379,27 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
     $('#measure-tip').classList.toggle('hidden', !on);
   });
   // 标记点击 -> 信息卡片
-  view.onMarkerClick = (m) => showInfoCard(m);
+  view.onMarkerClick = (m) => {
+    if (routeStart && ['extract_pmc', 'extract_scav', 'extract_shared'].includes(m.group) && isRoutePoint(m)) {
+      routeEnd = routePoint(m, m.label);
+      $('#route-end').value = 'manual';
+      renderTaskRoute();
+      return;
+    }
+    showInfoCard(m);
+  };
+  $('#btn-route').addEventListener('click', () => routeActive ? clearTaskRoute() : startTaskRoute());
+  $('#quest-focus-route').addEventListener('click', startTaskRoute);
+  $('#route-clear').addEventListener('click', clearTaskRoute);
+  $('#route-faction').addEventListener('change', () => {
+    $('#route-end').value = 'auto';
+    routeEnd = undefined;
+    renderTaskRoute();
+  });
+  $('#route-end').addEventListener('change', event => {
+    if (event.target.value !== 'manual') routeEnd = event.target.value === 'none' ? null : undefined;
+    renderTaskRoute();
+  });
   // 点地图上的任务区域中心点/刷新点 -> 任务详情卡
   view.onQuestClick = (item, zone) => showQuestCard(item, zone);
   bindShotViewer();
@@ -2932,7 +2955,7 @@ if (BIGMAP) {
     if (isEditableKeyEvent(e)) return;
     const k = e.key;
     // Esc 先交给地图处理绘制草稿或临时任务定位，下次 Esc 才关闭大地图。
-    if (k === 'Escape' && (view?.drawMode || view?.questFocus || selectedQuestTarget || pendingQuestTarget)) return;
+    if (k === 'Escape' && (routeActive || view?.drawMode || view?.questFocus || selectedQuestTarget || pendingQuestTarget)) return;
     if (k === 'Escape' || k === 'Tab' || k === 'F7') {
       e.preventDefault();
       e.stopPropagation();
@@ -7149,6 +7172,92 @@ function questSuppressedObjectives() {
   return new Set([...quest.hiddenObjectives, ...(quest.completedObjectives || [])]);
 }
 
+let routeActive = false;
+let routeStart = null;
+let routeEnd;
+
+function setTaskRouteVisible(active) {
+  routeActive = active;
+  $('#route-summary').hidden = !active;
+  const button = $('#btn-route');
+  button.setAttribute('aria-pressed', String(active));
+  button.classList.toggle('active', active);
+}
+
+function clearTaskRoute() {
+  routeStart = null;
+  routeEnd = undefined;
+  const endSelect = $('#route-end');
+  endSelect.value = 'auto';
+  endSelect.options[2].hidden = true;
+  setTaskRouteVisible(false);
+  view.cancelRouteStartPick();
+  view.clearRoute();
+}
+
+function routePoint(point, label) {
+  const y = Number.isFinite(point.y) ? point.y
+    : Number.isFinite(point.top) && Number.isFinite(point.bottom) ? (point.top + point.bottom) / 2 : undefined;
+  const floor = point.floor || (Number.isFinite(y)
+    ? floorLabelAtPoint(view.layers, view.baseLayer, point.x, point.z, y) : '');
+  return { x: point.x, z: point.z, y, floor, label };
+}
+
+function startTaskRoute() {
+  if (!state.detail || view.drawMode) return;
+  setTaskRouteVisible(true);
+  if (isRoutePoint(view.player)) {
+    routeStart = routePoint(view.player, '当前位置');
+    renderTaskRoute();
+  } else if (!routeStart) {
+    $('#route-status').textContent = '暂无当前位置 · 点击地图空白处选取起点';
+    if (!view.beginRouteStartPick(point => {
+      routeStart = routePoint(point, '手选起点');
+      renderTaskRoute();
+    }, clearTaskRoute)) clearTaskRoute();
+  } else {
+    renderTaskRoute();
+  }
+}
+
+function renderTaskRoute() {
+  if (!routeActive || !routeStart || !state.detail) return;
+  const mapId = currentMapId();
+  const hidden = questSuppressedObjectives();
+  const tasks = [];
+  for (const task of quest.dump?.tasks || []) {
+    if (questLine.done.has(task.id)) continue;
+    const checked = quest.checked.has(task.id);
+    const selected = selectedQuestTarget?.mapId === mapId && selectedQuestTarget?.taskId === task.id ? selectedQuestTarget : null;
+    if (!checked && !selected) continue;
+    for (const objective of task.objectives || []) {
+      if (hidden.has(objective.id)) continue;
+      const loc = checked ? taskLocation({ objectives: [objective] }, mapId, { showKill: quest.ui.showKill }) : null;
+      const label = objective.text || task.name;
+      if (loc) for (const point of [...loc.zones, ...loc.spots]) {
+        if (isRoutePoint(point)) tasks.push(routePoint(point, label));
+      }
+    }
+    if (selected && !hidden.has(task.objectives?.[selected.index]?.id) && isRoutePoint(selected.point)) {
+      tasks.push(routePoint(selected.point, task.objectives?.[selected.index]?.text || task.name));
+    }
+  }
+  const extracts = mergeExtractFactions(state.detail.extracts || []).filter(e => isRoutePoint(e?.position))
+    .map(e => ({ ...routePoint(e.position, e.name), faction: e.faction, available: e.available !== false }));
+  const plan = planRoute({ start: routeStart, tasks, extracts, faction: $('#route-faction').value, end: routeEnd });
+  if (!plan) return;
+  const endSelect = $('#route-end');
+  endSelect.options[2].hidden = !routeEnd;
+  if (routeEnd) endSelect.options[2].textContent = `终点 · ${routeEnd.label}`;
+  const next = plan.points[1];
+  const status = $('#route-status');
+  status.textContent = next
+    ? `直线 ${Math.round(plan.totalDistance)} 米 · 下一站 ${next.label}`
+    : '本图暂无可规划的任务点或撤离终点';
+  status.title = `${status.textContent}。撤离条件以游戏内列表为准。`;
+  view.setRoute(plan, { onCancel: clearTaskRoute });
+}
+
 function currentMapId() {
   return state.detail ? state.detail.id : null;
 }
@@ -7217,6 +7326,7 @@ function syncQuestLayer() {
     });
   }
   view.setQuests(items);
+  renderTaskRoute();
   syncQuestColorStrips();
   return items.length;
 }
@@ -7696,6 +7806,8 @@ function syncQuestLocationButtons() {
   }
   const hint = $('#quest-focus-clear');
   if (hint) hint.hidden = !selectedQuestTarget;
+  $('#quest-focus-actions').hidden = !selectedQuestTarget;
+  renderTaskRoute();
 }
 
 function clearQuestLocation(cancelPending = true) {
@@ -7731,7 +7843,7 @@ function applyPendingQuestTarget() {
   const { mapId, point, task, entry } = pendingQuestTarget;
   pendingQuestTarget = null;
   if (view.questFocus) view.clearQuestFocus();
-  selectedQuestTarget = { taskId: task?.id, index: entry?.index, mapId, key: questLocationKey(mapId, point, task, entry) };
+  selectedQuestTarget = { taskId: task?.id, index: entry?.index, mapId, point, key: questLocationKey(mapId, point, task, entry) };
   if (point) view.setQuestFocus({ x: point.x, z: point.z, label: entry?.objective.text || task?.name || '任务目标' });
   highlightQuestTarget(task, entry, mapId);
   syncQuestLocationButtons();
