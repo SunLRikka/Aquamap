@@ -1,5 +1,6 @@
 import { isEditableKeyEvent } from './keyboard-input.js';
 import { isRoutePoint } from './route-planner-contract.js';
+import { routeFloorKey } from './radar-navigation.js';
 'use strict';
 
 /**
@@ -1133,10 +1134,10 @@ export class MapView {
 
   /** The plan belongs to this view and never enters the shared annotation state. */
   setRoute(plan, { onCancel } = {}) {
-    if (this.mini || !this.proj || !Array.isArray(plan?.points) || !plan.points.length
+    if (!this.proj || !Array.isArray(plan?.points) || !plan.points.length
       || !plan.points.every(isRoutePoint)) return false;
     this.#route = { points: plan.points, onCancel };
-    this.#renderRoute();
+    this.#renderOverlay();
     return true;
   }
 
@@ -1518,11 +1519,14 @@ export class MapView {
   }
 
   // ------------------------------------------------------------------ Players & markers
-  setPlayer(pos, quat) {
+  setPlayer(pos, quat, headingDeg) {
     this.player = pos ? { x: pos.x, y: pos.y ?? pos.z ?? 0, z: pos.z } : null;
     // 注意：我们的 position 字段 {x, y=高度, z}
     if (this.player && pos) this.player.y = pos.y;
-    this.heading = (pos && quat) ? headingAngle(this.detail, quat, this.proj) : null;
+    this.heading = !pos ? null : quat ? headingAngle(this.detail, quat, this.proj)
+      : Number.isFinite(headingDeg)
+        ? { yawDeg: headingDeg, screenAngleDeg: headingScreenAngle(this.detail, headingDeg, this.proj) }
+        : null;
     // 走到某个标点附近就撤掉它；主窗口删完会通过 onRightPinChange 广播给雷达。
     this.#trimReachedRightPins();
     this.#renderOverlay();
@@ -1696,7 +1700,8 @@ export class MapView {
     if (e.button !== 0 || !this.proj) return;
     const w = this.#clientToWorld(e.clientX, e.clientY);
     if (!w) return;
-    const { tool, color, width } = this.drawMode;
+    const { tool, width } = this.drawMode;
+    const color = this.memberColor || SELF_MEMBER_COLOR;
     if (tool === 'erase') {
       const idx = this.#annoHitAt(e.clientX, e.clientY);
       if (idx != null) {
@@ -1973,13 +1978,13 @@ export class MapView {
     if (!this.proj) return;
     const frag = document.createDocumentFragment();
     if (!this.#off('anno')) {
-      for (const s of this.annos) frag.appendChild(this.#annoNode(s, false));
+      for (const s of this.annos) frag.appendChild(this.#annoNode({ ...s, color: this.memberColor || SELF_MEMBER_COLOR }, false));
       if (this._annoDraft) {
         const draft = this._annoDraft;
         const preview = draft.kind === 'path' && this._annoPathPreview
           ? { ...draft, pts: [...draft.pts, this._annoPathPreview] }
           : draft;
-        frag.appendChild(this.#annoNode(preview, true));
+        frag.appendChild(this.#annoNode({ ...preview, color: this.memberColor || SELF_MEMBER_COLOR }, true));
       }
     }
     // 队友画的标注：颜色统一用"那个人的颜色"，这样一眼能看出是谁画的
@@ -2790,11 +2795,11 @@ export class MapView {
       }
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       el.setAttribute('transform', `translate(${s.x} ${s.y})`);
-      const highlight = !this.mini && m.extractIds && extractHighlight(
+      const highlight = !this.mini && m.extractIds ? extractHighlight(
         raidStatuses, m.extractIds, this.peers || [], this.detail.id, this.memberColor || SELF_MEMBER_COLOR,
-      );
+      ) : null;
       if (highlight?.status) el.setAttribute('data-raid-extract', highlight.status);
-      if (highlight?.owners.length) el.setAttribute('data-extract-highlight', highlight.team ? 'team' : 'members');
+      if (highlight?.owners?.length) el.setAttribute('data-extract-highlight', highlight.team ? 'team' : 'members');
       // 撤离点区域轮廓
       if (m.outline && m.group.startsWith('extract')) {
         const pts = m.outline.map((q) => {
@@ -3420,48 +3425,46 @@ export class MapView {
 
   #renderRoute() {
     if (!this.#route || !this.proj) return;
-    if (!this.#routeLayer) {
+    if (!this.#routeLayer?.isConnected) {
       this.#routeLayer = document.createElementNS(NS, 'g');
       this.#routeLayer.setAttribute('class', 'route-planner-layer');
       this.#routeLayer.setAttribute('pointer-events', 'none');
       this.#routeLayer.setAttribute('aria-hidden', 'true');
-      this.overlaySvg.insertBefore(this.#routeLayer, this.#nextLayer(this.annoLayer, this.markerLayer));
+      // Draw above the dense POI and task layers without masking player or teammate symbols.
+      this.overlaySvg.insertBefore(this.#routeLayer, this.#nextLayer(this.peerLayer, this.playerEl));
     }
     const activeFloor = this.#resolveFloorLayer() ?? null;
     const visible = this.#route.points.map(point => {
-      let floor;
-      if (point.floor === '__base__') floor = this.baseLayer ?? null;
-      else if (point.floor && point.floor === this.baseLayer) floor = this.baseLayer;
-      else if (point.floor) {
-        floor = this.layers?.find(layer => layer.name === point.floor || layer.svgLayer === point.floor)?.svgLayer;
-      }
-      // Summary callers may supply localized display text instead of a layer key.
-      if (floor === undefined && (Number.isFinite(point.y) || point.wikiFloorLayer)) {
-        floor = this.#markerFloorLayer(point) ?? null;
-      }
-      if (floor !== undefined && floor !== activeFloor) return null;
+      const key = routeFloorKey(this.detail, point);
+      const floor = key === '__base__' ? this.baseLayer ?? null : key;
       const projected = this.proj.project(point.x, point.z);
       const screen = this.#worldToScreen(projected.x, projected.y);
-      return Number.isFinite(screen.x) && Number.isFinite(screen.y) ? screen : null;
+      return Number.isFinite(screen.x) && Number.isFinite(screen.y)
+        ? { ...screen, otherFloor: key != null && floor !== activeFloor } : null;
     });
     const fragment = document.createDocumentFragment();
     for (let i = 1; i < visible.length; i++) {
       const a = visible[i - 1], b = visible[i];
       if (!a || !b) continue;
       const line = document.createElementNS(NS, 'line');
-      line.setAttribute('class', 'route-planner-leg');
+      if (a.x === b.x && a.y === b.y) continue;
+      line.setAttribute('class', `route-planner-leg${a.otherFloor || b.otherFloor ? ' route-other-floor' : ''}`);
       line.setAttribute('x1', String(a.x));
       line.setAttribute('y1', String(a.y));
       line.setAttribute('x2', String(b.x));
       line.setAttribute('y2', String(b.y));
+      const underlay = line.cloneNode();
+      underlay.setAttribute('class', `route-planner-leg-underlay${a.otherFloor || b.otherFloor ? ' route-other-floor' : ''}`);
+      fragment.appendChild(underlay);
       fragment.appendChild(line);
     }
     visible.forEach((screen, i) => {
       if (!screen) return;
       const step = document.createElementNS(NS, 'g');
-      step.setAttribute('class', 'route-planner-step');
+      step.setAttribute('class', `route-planner-step${screen.otherFloor ? ' route-other-floor' : ''}`);
       // Keep the number beside the map marker so the marker stays visible and clickable.
-      step.setAttribute('transform', `translate(${screen.x + 13} ${screen.y - 13})`);
+      const coincident = visible.slice(0, i).filter(prev => prev && Math.hypot(prev.x - screen.x, prev.y - screen.y) < 2).length;
+      step.setAttribute('transform', `translate(${screen.x + 13 + (coincident % 3) * 20} ${screen.y - 13 - Math.floor(coincident / 3) * 20})`);
       const dot = document.createElementNS(NS, 'circle');
       dot.setAttribute('r', i < 99 ? '9' : '12');
       step.appendChild(dot);
@@ -3981,7 +3984,7 @@ export class MapView {
     groups.push({
       id: 'g-anno',
       label: '手动标注',
-      items: [{ id: 'anno', label: '我的标注', count: (this.annos || []).length, swatch: 'pen', color: '#f87171' }],
+      items: [{ id: 'anno', label: '我的标注', count: (this.annos || []).length, swatch: 'pen', color: this.memberColor || SELF_MEMBER_COLOR }],
     });
 
     // 0d) 房间成员：位置 / 轨迹 / 绘图 **三个独立分组**，每组一人一行

@@ -4,12 +4,16 @@
 // physical pixels. The wide right margin leaves room for long localized names.
 function getRaidExtractBox(width, height) {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return null;
-  const x = Math.floor(width * 0.60);
-  return { x, y: 0, w: width - x, h: Math.max(1, Math.ceil(height * 34 / 100)) };
+  const x = Math.floor(width * 0.68);
+  return { x, y: 0, w: width - x, h: Math.max(1, Math.ceil(height * 52 / 100)) };
 }
 
-const TITLE = /^(?:(?:寻找|查看|前往|定位)?撤离点(?:列表)?|(?:find\s+the\s+|find\s+|available\s+)?(?:extraction|exfil)\s+(?:points?|zones?))\s*[:：]?$/i;
+const TITLE = /^(?:(?:找到|寻找|查看|前往|定位)?撤离点(?:列表)?|(?:find\s+the\s+|find\s+|available\s+)?(?:extraction|exfil)\s+(?:points?|zones?))\s*[:：]?$/i;
 const SLOT = /^(?:exfil|exit|撤离点?)\s*#?\s*(?:\d{2}|\d(?=\D|$))\s*[:：.\-]?\s*/i;
+const TRANSIT = /^(?:(?:转移点?|转场点?)\s*#?\s*\d+|transit\b)/i;
+const TIMER = /\s+[\d?]{1,2}:[\d?]{2}:[\d?]{2}$/;
+// 海关 Scav 基地地下室的地图标签是 ZB-013，游戏撤离列表写 ZB-1013。
+const HUD_ALIASES_BY_EXTRACT = { eed82bd27cacd23d8a82d7d72525d6fa55ced535: ['ZB-1013'] };
 const LABELS = [
   ['unavailable', /(?:不可用|不可撤离|不能撤离|未开放|已关闭|已撤离|未激活|unavailable|closed|inactive)$/i],
   ['conditional', /(?:[?？]{2,}|条件未满足|需要条件|有条件|conditional|requirements?)$/i],
@@ -24,7 +28,7 @@ function nameIndex(extracts) {
   for (const extract of extracts) {
     if (typeof extract?.id !== 'string' || !extract.id) continue;
     const aliases = Array.isArray(extract.aliases) ? extract.aliases : [];
-    for (const value of [extract.name, extract.nameEn, ...aliases]) {
+    for (const value of [extract.name, extract.nameEn, ...aliases, ...(Object.hasOwn(HUD_ALIASES_BY_EXTRACT, extract.id) ? HUD_ALIASES_BY_EXTRACT[extract.id] : [])]) {
       if (typeof value !== 'string') continue;
       for (const key of [nameKey(value), nameKey(value.replace(NAME_ANNOTATION, ''))]) {
         if (!key) continue;
@@ -49,7 +53,9 @@ function lineBox(line, roi) {
 }
 
 function matchName(text, names) {
-  const exact = names.get(nameKey(text));
+  const lookup = value => names.get(nameKey(value)) || names.get(nameKey(value.replace(NAME_ANNOTATION, '')));
+  text = text.replace(TIMER, '');
+  const exact = lookup(text);
   if (exact) return { extract: exact };
   for (const [status, pattern] of LABELS) {
     const suffix = pattern.exec(text);
@@ -57,7 +63,7 @@ function matchName(text, names) {
     const before = text.slice(0, suffix.index);
     // Latin labels need a separator. Require an exact Chinese name on the left.
     if (/^[a-z]/i.test(suffix[0]) && !/[\s:：|]$/.test(before)) continue;
-    const extract = names.get(nameKey(trimSeparators(before)));
+    const extract = lookup(trimSeparators(before));
     if (extract) return { extract, status };
   }
   return null;
@@ -110,22 +116,32 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
     lines.push({ ...box, text, confidence: line.confidence });
   }
   const titles = lines.filter(line => TITLE.test(line.text));
+  const transitRows = lines.filter(line => TRANSIT.test(line.text));
+  const transitTop = Math.min(Infinity, ...transitRows.map(line => line.cy - (line.bottom - line.top) / 2));
   const slots = lines.filter(line => SLOT.test(line.text) && !line.text.replace(SLOT, '').trim());
   const matches = [];
   for (const line of lines) {
-    const slot = SLOT.test(line.text) || slots.some(prefix => (
+    // The transit section is separate; its split name can also be a valid extract name.
+    if (line.cy >= transitTop || TRANSIT.test(line.text)) continue;
+    const prefix = slots.find(prefix => (
       nearbyRow(prefix, line) && prefix.right <= line.left && line.left - prefix.right <= roi.w * 0.24
     ));
+    const slot = SLOT.test(line.text) || !!prefix;
     const text = trimSeparators(line.text.replace(SLOT, ''));
     const match = matchName(text, names);
     if (!match) continue;
     const label = lines.find(other => other.left >= line.right && other.left - line.right <= roi.w * 0.28 && nearbyRow(line, other) && LABELS.some(([, pattern]) => pattern.test(other.text) && other.text.match(pattern)[0] === other.text));
     const explicit = match.status || (label && LABELS.find(([, pattern]) => pattern.test(label.text))[0]);
-    const color = !explicit && hasPixels ? colorStatus(line, pixels, width) : null;
-    const heading = titles.some(title => title.cy < line.cy && line.cy - title.cy <= roi.h * 0.78);
+    const color = !explicit && hasPixels
+      ? colorStatus(line, pixels, width) || (prefix && colorStatus(prefix, pixels, width))
+      : null;
+    const heading = titles.some(title => title.cy < line.cy && line.cy - title.cy <= roi.h * 0.93);
     const extract = match.extract;
-    const conditional = extract.conditions || extract.condition || extract.transferItem || extract.switches?.length || NAME_ANNOTATION.test(extract.name || '');
-    const status = explicit || (color === 'neutral' ? (conditional ? 'conditional' : 'available') : color);
+    const annotated = NAME_ANNOTATION.test(extract.name || '');
+    const conditional = extract.conditions || extract.condition || extract.transferItem || extract.switches?.length || annotated;
+    const knownRequirement = (slot || heading) && annotated;
+    const status = explicit || (color === 'neutral' ? (conditional ? 'conditional' : 'available') : color)
+      || (knownRequirement ? 'conditional' : null);
     matches.push({ ...line, id: extract.id, status, anchored: slot || heading });
   }
   const statusById = new Map();

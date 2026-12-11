@@ -777,6 +777,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   const { planRoute } = await import('../renderer/common/route-planner.js');
   const { mergeExtractFactions } = await import('../renderer/common/extract-merge.js');
   const { raidExtractStatuses, raidExtractStatus, extractMarkerIds } = await import('../renderer/common/phase6-map-ui.js');
+  const { routeFloorKey } = await import('../renderer/common/radar-navigation.js');
   const { isRoutePoint } = await import('../renderer/common/route-planner-contract.js');
   const nodes = new Map();
   const $ = id => {
@@ -795,7 +796,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
     api: { setLocalRoute: route => { payloads.push(route); return Promise.resolve(true); } },
     view: { player: { x: 0, z: 0 }, setRoute(_plan, options) { onCancel = options.onCancel; return true; },
       cancelRouteStartPick() {}, clearRoute() { const callback = onCancel; onCancel = null; callback?.('clear'); } },
-    planRoute, mergeExtractFactions, isRoutePoint, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
+    planRoute, mergeExtractFactions, isRoutePoint, routeFloorKey, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
   vm.runInContext(source.slice(source.indexOf('let routeActive = false;'), source.indexOf('function currentMapId()')), context);
   vm.runInContext('startTaskRoute()', context);
   assert.equal(payloads.at(-1).points.at(-1).label, 'PMC door');
@@ -806,7 +807,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
   vm.runInContext('renderTaskRoute(); renderTaskRoute()', context);
   assert.equal(payloads.length, 2);
   assert.deepEqual(JSON.parse(JSON.stringify(payloads.at(-1))), { mapId: 'map', points: [
-    { x: 0, z: 0, floor: '', label: '当前位置' }, { x: 20, z: 0, floor: '', label: 'Open' },
+    { x: 0, z: 0, floor: null, label: '当前位置' }, { x: 20, z: 0, floor: null, label: 'Open' },
   ] });
   assert.equal($('#route-available').textContent, '本局可撤离 1 处');
   vm.runInContext('clearTaskRoute()', context);

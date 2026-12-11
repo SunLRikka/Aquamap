@@ -30,7 +30,7 @@ test('整图 ROI 只请求一次，颜色、中文后缀和独立状态列均可
   const got = await recognizeRaidExtracts({ width, height, pixels, extracts, ocrBox: async box => {
     calls++;
     assert.deepEqual(box, getRaidExtractBox(width, height));
-    assert.deepEqual(box, { x: 600, y: 0, w: 400, h: 204 });
+    assert.deepEqual(box, { x: 680, y: 0, w: 320, h: 312 });
     return { text: lines.map(row => row.text).join('\n'), lines };
   } });
   assert.equal(calls, 1);
@@ -59,4 +59,32 @@ test('拒绝单个裸名称、低置信行、名字子串、重复歧义与越�
   const input = { width, height, origin: { x: 10, y: 10 }, pixels, extracts };
   assert.deepEqual(await recognizeRaidExtracts({ ...input, ocrBox: async () => ({ lines }) }), []);
   assert.deepEqual(await recognizeRaidExtracts({ ...input, ocrBox: async () => ({ text: 'EXFIL01 3号门 可撤离' }) }), []);
+});
+
+test('海关中文列表允许分开的编号和点名，弱色有条件项保持保守，转移点整段不进入撤离结果', async () => {
+  const width = 420, height = 400;
+  const pixels = Buffer.alloc(width * height * 4);
+  const bunker = 'eed82bd27cacd23d8a82d7d72525d6fa55ced535';
+  const customs = [
+    { id: 'car', name: '宿舍载具撤离点', condition: '需要支付车费' },
+    { id: bunker, name: 'ZB-013', condition: '需要钥匙' },
+    { id: 'unrelated', name: 'ZB-1011' },
+    { id: 'rail', name: '铁路通道（信号弹）' },
+    { id: 'coop', name: '地下室锅炉房（合作撤离）' },
+    { id: 'transit', name: '储备站' },
+    { id: 'weak', name: '十字路口' },
+  ];
+  const lines = [line('找到撤离点', 42, 5), line('撤离点01 宿舍载具撤离点 ??:??:??', 20, 35, 240),
+    line('撤离点02 ZB-1013 已开放', 20, 68, 180), line('撤离点03 十字路口', 20, 101, 180),
+    line('撤离点05', 20, 134, 104), line('铁路通道（信号弹）', 130, 135, 170),
+    line('撤离点06 地下室锅炉房（合作撤离)', 20, 167, 210),
+    line('转移点01', 20, 200), line('储备站 已开放', 132, 200), line('转移点02 前往工厂', 20, 231)];
+  paint(pixels, width, 20, 35, [226, 229, 228]);
+  paint(pixels, width, 20, 200, [32, 120, 246]);
+  const input = { width, height, origin: { x: 0, y: 0 }, pixels, ocrBox: async () => ({ lines }) };
+  assert.deepEqual(await recognizeRaidExtracts({ ...input, extracts: customs }), [
+    { id: 'car', status: 'conditional' }, { id: bunker, status: 'available' },
+    { id: 'rail', status: 'conditional' }, { id: 'coop', status: 'conditional' },
+  ]);
+  assert.deepEqual(await recognizeRaidExtracts({ ...input, extracts: [{ id: 'other-map', name: 'ZB-013' }] }), []);
 });

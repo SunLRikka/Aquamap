@@ -168,3 +168,66 @@ export function patchFor(field, el) {
 export function fieldOf(sel) {
   return LIVE_FIELDS.find((f) => f.sel === sel) || null;
 }
+const HOTKEY_CONTROLS = [
+  ['#set-ocr-hotkey', 'ocrHotkey', 'OCR 查价'],
+  ['#set-autoshot-hotkey', 'autoShotHotkey', '自动截图', true],
+  ['#set-mini-hotkey', 'miniHotkey', '小地图开关'],
+  ['#set-bigmap-hotkey', 'bigMapHotkey', '大地图'],
+  ['#set-mini-size-up', 'miniSizeUpHotkey', '雷达变大'],
+  ['#set-mini-size-down', 'miniSizeDownHotkey', '雷达变小'],
+  ['#set-fitness-hotkey', 'fitnessMacroHotkey', '健身宏', true],
+];
+
+/** Build beside the existing key field and restore from the same persisted config as the map. */
+export function bindHotkeyEnableControls(doc, api) {
+  const backpack = doc.querySelector('#set-backpack-value');
+  if (!backpack || !api?.getConfig) return;
+  const controls = [];
+  const miniSize = doc.querySelector('#set-mini-size-keys');
+  for (const [selector, key, name, locked = false] of HOTKEY_CONTROLS) {
+    const row = doc.querySelector(selector)?.closest('label');
+    if (!row) continue;
+    const label = doc.createElement('label');
+    const input = doc.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !locked;
+    input.disabled = locked;
+    input.setAttribute('aria-label', `启用${name}快捷键`);
+    label.className = row.className;
+    if (key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey') input.checked = false;
+    label.append(input, ` 启用${name}快捷键`);
+    if (locked) label.title = '该功能已在本版本停用';
+    row.after(label);
+    controls.push({ key, input, locked });
+    input.addEventListener('input', async () => {
+      try {
+        await api.setConfig({ hotkeyEnabled: { [key]: input.checked } });
+      } catch {
+        try { paint(await api.getConfig()); } catch {}
+      }
+    });
+  }
+  function paint(config) {
+    if (typeof config?.backpackValueEnabled === 'boolean') backpack.checked = config.backpackValueEnabled;
+    for (const { key, input, locked } of controls) {
+      const enabled = config?.hotkeyEnabled?.[key];
+      const defaultEnabled = key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey' ? config?.miniSizeHotkeys === true : true;
+      input.checked = !locked && (typeof enabled === 'boolean' ? enabled : defaultEnabled);
+    }
+    if (miniSize) {
+      const zoomKeys = controls.filter(({ key }) => key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey');
+      miniSize.checked = zoomKeys.length === 2 && zoomKeys.every(({ input }) => input.checked);
+      miniSize.indeterminate = !miniSize.checked && zoomKeys.some(({ input }) => input.checked);
+    }
+  }
+  let sawConfig = false;
+  api.onState?.(state => {
+    if (!state?.config) return;
+    sawConfig = true;
+    paint(state.config);
+  });
+  Promise.resolve(api.getConfig()).then(config => { if (!sawConfig) paint(config); }).catch(() => {});
+}
+
+// map.js already imports this module and its deferred execution sees the settings DOM.
+if (typeof document !== 'undefined' && typeof window !== 'undefined') bindHotkeyEnableControls(document, window.api);

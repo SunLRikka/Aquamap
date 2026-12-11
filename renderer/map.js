@@ -5,9 +5,10 @@ import { filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMap
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
-import { floorLabel, floorLabelAtPoint } from './common/floor-names.js';
+import { floorLabel } from './common/floor-names.js';
 import { planRoute } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
+import { routeFloorKey } from './common/radar-navigation.js';
 import { mergeExtractFactions } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderOrderIndex } from './common/trader-order.js';
@@ -1325,52 +1326,27 @@ function renderRoomStatus(room) {
 }
 
 function renderRoomColors() {
-  const ownInput = $('#set-member-color');
-  ownInput.value = memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR;
-  const list = $('#set-peer-colors');
-  const peers = sortPeers(state.room?.peers);
-  const overrides = state.cfg?.peerColors;
-  const signature = JSON.stringify(peers.map(peer => [peer.id, peer.nick,
-    effectiveMemberColor(peer, overrides), Object.hasOwn(overrides || {}, peer.id) && memberColorValue(overrides[peer.id])]));
-  if (list.dataset.sig === signature) return;
-  list.dataset.sig = signature;
-  list.replaceChildren(...peers.map(peer => {
-    const row = document.createElement('div');
-    row.className = 'room-color-row';
-    const label = document.createElement('label');
-    label.textContent = peer.nick || peer.id;
-    const picker = document.createElement('input');
-    picker.type = 'color';
-    picker.value = effectiveMemberColor(peer, overrides);
-    picker.addEventListener('change', () => saveRoomColor(picker.value, peer.id));
-    const reset = document.createElement('button');
-    reset.type = 'button';
-    reset.textContent = '恢复默认';
-    reset.disabled = !Object.hasOwn(overrides || {}, peer.id) || !memberColorValue(overrides[peer.id]);
-    reset.addEventListener('click', () => saveRoomColor(null, peer.id));
-    label.append(picker);
-    row.append(label, reset);
-    return row;
-  }));
+  const color = memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR;
+  $('#set-member-color').value = color;
+  $('#anno-member-color').style.backgroundColor = color;
 }
 
-function saveRoomColor(value, peerId) {
+function saveRoomColor(value) {
   const color = memberColorValue(value);
   const hint = $('#room-color-hint');
-  hint.textContent = value && !color ? '纯绿专用于全队可撤离，请选择其他颜色。' : '纯绿表示全队可撤离。';
+  hint.textContent = value && !color ? '纯绿专用于全队可撤离，请选择其他颜色。' : '我的颜色会自动同步给队友，并用于地图标注。纯绿表示全队可撤离。';
   if (value && !color) {
-    delete $('#set-peer-colors').dataset.sig;
     renderRoomColors();
     return;
   }
-  const patch = peerId === undefined
-    ? { memberColor: color }
-    : { peerColors: { ...state.cfg.peerColors, [peerId]: color } };
-  if (peerId !== undefined && !color) delete patch.peerColors[peerId];
-  state.cfg = { ...state.cfg, ...patch };
-  renderRoomColors();
-  applyRoomView(state.room);
-  api.setConfig(patch).catch(() => { hint.textContent = '未能保存颜色设置。'; });
+  api.setConfig({ memberColor: color }).then(config => {
+    state.cfg.memberColor = config.memberColor;
+    renderRoomColors();
+    applyRoomView(state.room);
+  }).catch(() => {
+    renderRoomColors();
+    hint.textContent = '未能保存颜色设置。';
+  });
 }
 
 $('#set-member-color').addEventListener('change', event => saveRoomColor(event.target.value));
@@ -1827,8 +1803,9 @@ async function applyMainState(s) {
   if (routeActive && lastMainState?.position && s.position === null) clearTaskRoute();
   lastMainState = s;
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;
-  for (const key of ['memberColor', 'peerColors']) {
-    if (hasConfig && Object.hasOwn(s.config || {}, key)) state.cfg[key] = s.config[key];
+  if (hasConfig && Object.hasOwn(s.config || {}, 'memberColor')) {
+    state.cfg.memberColor = s.config.memberColor;
+    renderRoomColors();
   }
   // 识物被禁用时按 F3（用户 2026-11-26）：错误音 + 顶部横幅，别让用户对着转圈干等
   if (s.ocrDisabledAt && s.ocrDisabledAt !== lastOcrDisabledAt) {
@@ -3229,8 +3206,7 @@ function legendSwatch(kind, color, initial) {
 // ---------------------------------------------------------------------------
 // 手动标注（画笔 / 路径 / 直线 / 箭头 / 椭圆 / 矩形；按地图分开存）
 // ---------------------------------------------------------------------------
-const ANNO_COLORS = ['#f87171', '#fbbf24', '#4ade80', '#38bdf8', '#c084fc', '#ffffff'];
-const ANNO_DEFAULT = { tool: 'pen', color: '#f87171', width: 4 };
+const ANNO_DEFAULT = { tool: 'pen', width: 4 };
 const anno = {
   store: {},                 // { mapId: [stroke] }（世界坐标）
   active: false,
@@ -3253,9 +3229,6 @@ async function initAnnos() {
     anno.store = {};
   }
 
-  $('#anno-colors').innerHTML = ANNO_COLORS
-    .map((c, i) => `<button class="anno-color${i === 0 ? ' active' : ''}" data-color="${c}" style="background:${c}" title="${c}"></button>`)
-    .join('');
   $('#anno-undo').addEventListener('click', () => { view.undoAnno(); renderLegend(); });
   $('#anno-clear').addEventListener('click', () => {
     const n = currentAnnos().length;
@@ -3288,15 +3261,6 @@ async function initAnnos() {
       btn.blur();
     });
   }
-  for (const btn of document.querySelectorAll('.anno-color')) {
-    btn.addEventListener('click', () => {
-      anno.style.color = btn.dataset.color;
-      document.querySelectorAll('.anno-color').forEach((b) => b.classList.toggle('active', b === btn));
-      view.setAnnoStyle({ color: anno.style.color });
-      btn.blur();
-    });
-  }
-
   // 标注变化 -> 记到当前地图 + 防抖落盘 + 同步给房间；顺手更新图例里的笔数
   view.onAnnoChange = (list) => {
     const id = currentMapId();
@@ -3311,9 +3275,8 @@ async function initAnnos() {
     document.querySelectorAll('.anno-tool').forEach((b) => b.classList.toggle('active', Boolean(mode) && b.dataset.tool === mode.tool));
     $('#anno-cancel').disabled = !mode;
     if (mode) {
-      anno.style = { tool: mode.tool, color: mode.color, width: mode.width };
+      anno.style = { tool: mode.tool, width: mode.width };
       document.querySelectorAll('#anno-widths button').forEach((b) => b.classList.toggle('active', Number(b.dataset.width) === mode.width));
-      document.querySelectorAll('.anno-color').forEach((b) => b.classList.toggle('active', b.dataset.color === mode.color));
     }
   };
 
@@ -7284,8 +7247,8 @@ function publishLocalRoute(route) {
 function routePoint(point, label) {
   const y = Number.isFinite(point.y) ? point.y
     : Number.isFinite(point.top) && Number.isFinite(point.bottom) ? (point.top + point.bottom) / 2 : undefined;
-  const floor = point.floor || (Number.isFinite(y)
-    ? floorLabelAtPoint(view.layers, view.baseLayer, point.x, point.z, y) : '');
+  // Use the layer key for routing; translated floor labels are only for display.
+  const floor = routeFloorKey(state.detail, { ...point, y });
   return { x: point.x, z: point.z, y, floor, label };
 }
 
@@ -7814,7 +7777,7 @@ function questRow(task, mapId, opts = {}) {
   const ownerBadge = (mineChecked ? `<span class="qbadge mine" style="color:${selfColor};border-color:${selfColor}99" title="我自己勾选的">我</span>` : '')
     + peerOwners.map((pid) => {
       const nm = peerNameOf(pid);
-      const col = effectiveMemberColor(state.room?.peers?.find(peer => peer.id === pid) || { id: pid }, state.cfg?.peerColors);
+      const col = effectiveMemberColor(state.room?.peers?.find(peer => peer.id === pid) || { id: pid });
       return `<span class="qbadge peer" style="color:${col};border-color:${col}99" title="${escapeHtml(nm)} 勾选的（展开看详情）">${escapeHtml(peerShortName(nm))}</span>`;
     }).join('');
   badges.innerHTML = `
@@ -8459,7 +8422,7 @@ function renderQuestCarry() {
     options: { checked: quest.checked, doneIds: questLine.done, hiddenObjectives: questSuppressedObjectives() } }];
   for (const peer of sortPeers(state.room?.peers)) {
     if (!Array.isArray(sharedQuests[peer.id])) continue;
-    members.push({ id: `peer:${peer.id}`, name: peerNameOf(peer.id), color: effectiveMemberColor(peer, state.cfg?.peerColors),
+    members.push({ id: `peer:${peer.id}`, name: peerNameOf(peer.id), color: effectiveMemberColor(peer),
       options: { checked: new Set(sharedQuests[peer.id]) } });
   }
   const team = members.length > 1;
@@ -8647,7 +8610,7 @@ function applyRoomView(roomState) {
   const mapId = (state.detail && state.detail.id) || state.applyState?.mapId || null;
   const peers = roomState && Array.isArray(roomState.peers)
     ? roomState.peers.map((p) => ({ ...p, mapName: mapNameOf((p.pos && p.pos.map) || p.map),
-      memberColor: effectiveMemberColor(p, state.cfg?.peerColors) }))
+      memberColor: effectiveMemberColor(p) }))
     : [];
   const annosByMap = (roomState && roomState.annos) || {};
   const myId = roomState && roomState.self ? roomState.self.id : null;

@@ -98,6 +98,7 @@ test('快捷键使用只读窗口状态助手，并维持前台判断及未知�
     HOTKEY_SLOTS: { bigMapHotkey: { now: 'F7', system: true, action() {} } },
     createSystemHotkeyGate: require('../src/game-hotkey-gate').createSystemHotkeyGate,
     aquamapFocused: () => focused,
+    setInterval: () => ({ unref() {} }), clearInterval() {},
     globalShortcut: { register: key => { registrations.push(['register', key]); return true; }, unregister: key => registrations.push(['unregister', key]) },
   });
   const hotkeyState = main.slice(main.indexOf('let foregroundHotkeyGate ='), main.indexOf('function syncSystemHotkeysForForeground()'));

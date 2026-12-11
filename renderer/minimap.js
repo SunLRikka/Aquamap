@@ -10,7 +10,8 @@ import { taskLocation, questsFingerprint } from './common/quest-filter.js';
 import { checkedOf, progressOf, suppressedObjectives } from './common/quest-progress.js';
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
-import { createRadarRouteTracker, radarEdge, radarScreenPoint } from './common/radar-navigation.js';
+import { isRoutePoint } from './common/route-planner-contract.js';
+import { createRadarRouteTracker, createRadarStateReceiver, radarEdge, radarScreenPoint } from './common/radar-navigation.js';
 
 const api = window.api;
 
@@ -27,10 +28,18 @@ const navArrow = document.getElementById('mini-nav-arrow');
 const navCaption = document.getElementById('mini-nav-caption');
 let navState = null;
 let navNext = null;
+let displayedRouteKey = null;
 
 function syncRadarRoute(state) {
-  navNext = radarRoute.update({ mapId: state.mapId, route: state.localRoute, position: state.position,
-    detail: state.mapId === view.detail?.id ? view.detail : null });
+  navState = state;
+  const route = state.mapId && state.localRoute?.mapId === view.detail?.id && state.mapId === view.detail.id ? state.localRoute : null;
+  const key = route ? JSON.stringify(route) : null;
+  if (key !== displayedRouteKey) {
+    displayedRouteKey = key;
+    if (route) view.setRoute(route);
+    else view.clearRoute();
+  }
+  navNext = radarRoute.update({ mapId: state.mapId, route, position: state.position, detail: view.detail });
   drawRadarRoute();
 }
 
@@ -39,7 +48,7 @@ function drawRadarRoute() {
     nav.hidden = true;
     return;
   }
-  const { width, height } = view.container.getBoundingClientRect();
+  const { width, height } = view.el.getBoundingClientRect();
   if (!width || !height) { nav.hidden = true; return; }
   const vp = view.getViewport();
   const square = document.body.classList.contains('square');
@@ -56,7 +65,8 @@ function drawRadarRoute() {
   for (const [attr, n] of [['x1', from.x], ['y1', from.y], ['x2', edge.x], ['y2', edge.y]]) {
     navLine.setAttribute(attr, n);
   }
-  const detail = [`${Math.round(navNext.meters)} 米`, navNext.floor].filter(Boolean).join(' · ');
+  const vertical = navNext.vertical > 0 ? '↑' : navNext.vertical < 0 ? '↓' : '';
+  const detail = [`${Math.round(navNext.meters)}m`, [vertical, navNext.floor].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
   navCaption.textContent = detail;
   navCaption.title = [navNext.point.label, detail].filter(Boolean).join(' · ');
 }
@@ -178,7 +188,7 @@ function ensureQuestDump() {
  * 与 renderer/map.js#syncQuestLayer 同一套算法（同一份数据、同一份勾选），
  * 这样"地图上看到的"和"雷达上看到的"永远一致。
  */
-async function syncQuestLayer(mapId) {
+async function syncQuestLayer(mapId, key, cfg) {
   const items = [];
   try {
     const dump = await ensureQuestDump();
@@ -189,8 +199,8 @@ async function syncQuestLayer(mapId) {
       if (!ownersOf.has(taskId)) ownersOf.set(taskId, new Set());
       ownersOf.get(taskId).add(owner);
     };
-    for (const id of questCfg.checked) addOwner(id, '');
-    for (const [pid, ids] of Object.entries(questCfg.peerQuests || {})) {
+    for (const id of cfg.checked) addOwner(id, '');
+    for (const [pid, ids] of Object.entries(cfg.peerQuests || {})) {
       if (!Array.isArray(ids)) continue;
       for (const id of ids) addOwner(id, pid);
     }
@@ -198,7 +208,7 @@ async function syncQuestLayer(mapId) {
     for (const task of dump.tasks || []) {
       const owners = ownersOf.get(task.id);
       if (!owners) continue;
-      const loc = taskLocation(task, mapId, { showKill: questCfg.showKill, hiddenObjectives: questCfg.hiddenObjectives });
+      const loc = taskLocation(task, mapId, { showKill: cfg.showKill, hiddenObjectives: cfg.hiddenObjectives });
       if (!loc.zones.length && !loc.spots.length) continue;
       const tr = traders.get(task.trader);
       const peers = [...owners].filter(Boolean);
@@ -217,7 +227,7 @@ async function syncQuestLayer(mapId) {
     console.warn('雷达读取任务数据失败（不影响使用）', e);
   }
   // 取数据期间又换图了：这份结果作废（否则会把上一张图的任务画到新图上）
-  if (detail && detail.id === mapId) view.setQuests(items);
+  if (detail?.id === mapId && questKey === key) view.setQuests(items);
 }
 
 /**
@@ -229,7 +239,7 @@ async function maybeSyncQuests(mapId) {
   const want = `${mapId}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}`;
   if (want === questKey) return;
   questKey = want; // 先记下：同一张图/同一份勾选的并发推送只算一次
-  await syncQuestLayer(mapId);
+  await syncQuestLayer(mapId, want, questCfg);
 }
 
 /** 以 (x,z) 为中心时，让半径 RADIUS_M 正好铺满圆盘的缩放（小地图的"标准视野"） */
@@ -296,29 +306,14 @@ function centerOnMap(scaleOverride) {
   view.setViewport({ cx: view.view.cx, cy: view.view.cy, scale: view.view.scale, rot: 0 });
 }
 
-/**
- * 上一次收到的完整状态：主进程只在配置真的变了时才在广播里带 `config`
- * （位置更新这类高频广播不再重复克隆 20KB 设置），这里把上次的 config 沿用下来。
- */
-let lastMiniState = null;
+let fallbackConfig;
 
-async function applyState(s) {
-  if (!s) return;
-  const incoming = s;
-  navState = incoming;
-  if (!s.localRoute || s.mapId !== s.localRoute.mapId || !s.position || s.mapId === view.detail?.id) {
-    syncRadarRoute(incoming);
-  } else {
-    navNext = null;
-    nav.hidden = true;
-  }
+async function applyState(s, superseded) {
   if (s.config === undefined) {
-    if (lastMiniState && lastMiniState.config) s = { ...s, config: lastMiniState.config };
-    else {
-      try { s = { ...s, config: await api.getConfig() }; } catch { s = { ...s, config: {} }; }
-    }
+    fallbackConfig ??= api.getConfig().catch(() => ({}));
+    s = { ...s, config: await fallbackConfig };
+    if (superseded()) return;
   }
-  lastMiniState = s;
   // 标点要在 mapId 的 early-return 之前同步：还没认出地图时主窗口也可能已经标了点。
   // 雷达不设 onRightPinChange，setRightPin 不会再广播回去，不会回环。
   if (s) {
@@ -327,7 +322,13 @@ async function applyState(s) {
     const samePin = rightPinSignature(remotePin) === rightPinSignature(curPin);
     if (!samePin) view.setRightPin(remotePin);
   }
-  if (!s || !s.mapId) return;
+  if (!s.mapId) {
+    if (view.player) view.clearPlayer();
+    panOffset.x = panOffset.y = 0;
+    lastPositionAt = null;
+    syncRadarRoute(s);
+    return;
+  }
   // 队友已经退出房间 -> 他共享的标注/勾选也不该留在雷达上（服务端会保留他的数据，
   // 但"画不画"要按此刻在不在房间里算；他回来时同一份数据立刻又能画出来）
   const room = pruneRoomToOnline(s.room);
@@ -379,33 +380,36 @@ async function applyState(s) {
     miniRotate = nextRotate;                         // 恒为 false = 固定地图方向
   }
   if (!detail || detail.id !== s.mapId) {
-    detail = await getDetail(s.mapId);
-    if (!detail) return;
-    panOffset.x = 0; // 换图（新一局）：上一张图的偏移没有意义，回到居中
-    panOffset.y = 0;
+    const nextDetail = await getDetail(s.mapId);
+    if (!nextDetail) return;
     let svgText = null;
-    if (detail.svgPath) {
-      const file = detail.svgPath.split('/').pop();
+    if (nextDetail.svgPath) {
+      const file = nextDetail.svgPath.split('/').pop();
       try { svgText = await (await fetch(`app://data/maps/${file}`)).text(); } catch {}
     }
-    await view.setMap(detail, svgText, { tileDirs: await tileDirsFor(s.mapId) });
-    // 转移点文字要用中文目的地（不然雷达上只剩"前往"两个字）
-    view.setMapNames(await mapNamesDictionary());
-    // 赛季文件刷点（离线快照）：小地图上也标出来，找文件时不用切回主窗口
-    await seasonReady;
-    if (seasonData) view.setSeasonDocuments(seasonData, detail.id);
-    // 换图（新一局）：旧图的玩家位置/偏移在新图上没有意义，一并清掉，
-    // 视野回到这张图**上次调过的倍率**；没调过就用标准视野（55m 半径铺满）。
+    await view.setMap(nextDetail, svgText, { tileDirs: await tileDirsFor(s.mapId) });
+    detail = nextDetail;
+    panOffset.x = panOffset.y = 0;
+    lastPositionAt = null;
+    displayedRouteKey = null;
+    questKey = null;
+    myAnnosMapId = null;
+    pendingAnnos = null;
+    view.setAnnotations([]);
     view.clearPlayer();
-    // 这张图有用户记录就用记录（并进入"手动倍率优先"，定位不再按半径覆盖）；
-    // 没记录就按标准视野，定位时照常按半径铺满圆盘。
-    miniScaleManual = miniScales.get(detail.id) != null;
+    miniScaleManual = savedMiniScale() != null;
     centerOnMap(miniScales.get(detail.id));
+    // These layers are independent of position. A slow file or IPC cannot delay following.
+    const loaded = detail;
+    void mapNamesDictionary().then(names => {
+      if (detail === loaded) view.setMapNames(names);
+    }).catch(console.warn);
+    void seasonReady.then(() => {
+      if (detail === loaded && seasonData) view.setSeasonDocuments(seasonData, loaded.id);
+    });
+    if (superseded()) return;
   }
-  if (navState === incoming) syncRadarRoute(incoming);
-  // 勾选的任务点：换图或勾选变了才重算（与主窗口画的是同一批）
-  await maybeSyncQuests(detail.id);
-  if (s.position && s.quaternion) {
+  if (isRoutePoint(s.position)) {
     view.rotate = miniRotate;
     const prev = view.player;
     const wasNull = !prev;
@@ -413,7 +417,7 @@ async function applyState(s) {
     // **无视视野偏移**强行把玩家拉到圆心，那会把"定位后自动居中 = 关"这个开关架空
     // （关了也照样每次都跳回玩家）。所以雷达里一律不靠它。
     view.follow = false;
-    view.setPlayer(s.position, s.quaternion);
+    view.setPlayer(s.position, s.quaternion, s.headingDeg);
     view.setTrail(s.trail);
     // 新的一次定位 -> 回到"玩家在圆心"：把 Ctrl 拖动平移出来的视野偏移归零。
     // 踩过的坑：偏移会一直留着，于是"拖动雷达之后再按截图键定位，玩家停在偏心位置不回中"
@@ -446,38 +450,40 @@ async function applyState(s) {
   // 楼层：永远按玩家高度自动切层（用户 2026-11-15 把雷达那个独立开关删了 ——
   // 它和「定位与显示」里的「自动切换地图图层」重复）。
   view.setFloor('auto');
-  drawRadarRoute();
+  syncRadarRoute(s);
+  void maybeSyncQuests(detail.id);
   // 房间成员：雷达上也画队友（离得近的时候比主窗口更有用）
   const myId = room && room.self ? room.self.id : null;
   const peerAnnos = room && Array.isArray((room.annos || {})[detail.id])
     ? room.annos[detail.id].filter((a) => a && a.owner !== myId)
     : [];
-  if (room) view.setPeers(Array.isArray(room.peers) ? room.peers : []);
-  else view.setPeers([]);
+  view.setPeers(room?.peers, { memberColor: s.config?.memberColor, raidExtracts: s.raidExtracts });
 
-  // 标注（我画的 + 队友的）：换图或"主进程说标注变了"时重取一次
-  const annosChanged = s.annosAt != null && s.annosAt !== lastAnnosAt;
-  if (myAnnosMapId !== detail.id || annosChanged) {
-    if (s.annosAt != null) lastAnnosAt = s.annosAt;
-    const wantMap = detail.id;
-    try {
-      const all = await api.getAnnotations();
-      // 换图/重取期间又切了图：这份结果作废（否则会把上一张图的笔画画到新图上）
-      if (detail && detail.id === wantMap) {
-        myAnnos = (all && all[wantMap]) || [];
-        myAnnosMapId = wantMap;
-      }
-    } catch (e) {
-      console.warn('雷达读取标注失败（不影响使用）', e);
-    }
-  }
-  const split = filterAnnosForMini('all', myAnnos, peerAnnos);
-  view.setAnnotations(split.mine);
-  view.setPeerAnnos(split.peers);
+  view.setPeerAnnos(filterAnnosForMini('all', [], peerAnnos).peers);
+  loadMyAnnotations(detail.id, s.annosAt);
 }
 
-api.onState((s) => applyState(s));
-api.getState().then((s) => applyState(s));
+let pendingAnnos = null;
+function loadMyAnnotations(mapId, revision) {
+  if (myAnnosMapId === mapId && lastAnnosAt === revision) return;
+  if (pendingAnnos?.mapId === mapId && pendingAnnos?.revision === revision) return;
+  const request = { mapId, revision };
+  pendingAnnos = request;
+  void api.getAnnotations().then(all => {
+    if (pendingAnnos !== request || detail?.id !== mapId) return;
+    myAnnos = all?.[mapId] || [];
+    myAnnosMapId = mapId;
+    lastAnnosAt = revision;
+    view.setAnnotations(filterAnnosForMini('all', myAnnos, []).mine);
+  }).catch(error => console.warn('雷达读取标注失败（不影响使用）', error)).finally(() => {
+    if (pendingAnnos === request) pendingAnnos = null;
+  });
+}
+
+const receiveState = createRadarStateReceiver(applyState, error => console.warn('雷达更新失败', error));
+let receivedBroadcast = false;
+api.onState(s => { receivedBroadcast = true; void receiveState(s); });
+void api.getState().then(s => { if (!receivedBroadcast) return receiveState(s); });
 
 /**
  * 窗口大小变了（设置里的「雷达窗口大小」）：

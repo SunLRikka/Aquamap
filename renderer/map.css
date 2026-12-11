@@ -196,7 +196,9 @@ body.quest-open .info-card { left: 332px; }
 
 /* 路线层使用屏幕像素，缩放时虚线与站点编号仍可辨认。 */
 .route-planner-layer { pointer-events: none; }
-.route-planner-leg { stroke: #60e8ed; stroke-width: 2.5; stroke-dasharray: 7 5; stroke-linecap: round; }
+.route-planner-leg { stroke: #60e8ed; stroke-width: 3.25; stroke-dasharray: 8 5; stroke-linecap: round; }
+.route-planner-leg-underlay { stroke: #0b1f29; stroke-width: 5.5; stroke-linecap: round; }
+.route-planner-layer .route-other-floor { opacity: 0.6; }
 .route-planner-step circle { fill: #0b1f29; stroke: #60e8ed; stroke-width: 1.6; }
 .route-planner-step text {
   fill: #e8ffff; font-size: 10px; font-weight: 700;
@@ -1725,9 +1727,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 #anno-cancel:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 #anno-cancel:disabled { opacity: 0.45; cursor: default; }
 #anno-cancel:disabled:hover { border-color: var(--line); color: var(--text); }
-.anno-colors { display: flex; gap: 3px; margin: 0 4px; }
-.anno-color { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
-.anno-color.active { border-color: #fff; }
+.anno-member-color { flex: 0 0 12px; height: 12px; margin: 0 6px; border: 1px solid var(--line); border-radius: 50%; }
 .mapstage.drawing { cursor: crosshair; }
 /* 任务详情卡里的按钮行 */
 .info-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

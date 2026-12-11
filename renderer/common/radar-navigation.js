@@ -5,17 +5,17 @@ const ARRIVAL_METERS = 7;
 const ARRIVAL_HEIGHT = 3;
 const BASE_FLOOR = '__base__';
 
-function floorOf(detail, point) {
+export function routeFloorKey(detail, point) {
   const layers = detail?.layers || [];
-  if (point.floor != null) {
-    if (point.floor === BASE_FLOOR || point.floor === detail?.svgLayer) return BASE_FLOOR;
-    const layer = layers.find(layer => [layer.name, layer.svgLayer, floorLabel(layer.name)].includes(point.floor));
-    return layer?.svgLayer || layer?.name || point.floor;
+  const { floor, y, x, z } = point;
+  if (floor) {
+    if (floor === BASE_FLOOR || floor === detail?.svgLayer) return BASE_FLOOR;
+    const layer = layers.find(layer => [layer.name, layer.svgLayer, floorLabel(layer.name)].includes(floor));
+    if (layer) return layer.svgLayer === detail?.svgLayer ? BASE_FLOOR : layer.svgLayer || layer.name;
   }
-  if (!layers.length || !Number.isFinite(point.y)) return null;
-  const layer = floorAtPoint(layers, point.x, point.z, point.y);
-  if (layer?.svgLayer && layer.svgLayer === detail.svgLayer) return BASE_FLOOR;
-  return layer?.svgLayer || layer?.name || BASE_FLOOR;
+  if (!Number.isFinite(y)) return null;
+  const layer = floorAtPoint(layers, x, z, y);
+  return layer && layer.svgLayer !== detail?.svgLayer ? layer.svgLayer || layer.name : BASE_FLOOR;
 }
 
 function describeFloor(detail, point, targetFloor, heightDelta) {
@@ -40,18 +40,19 @@ export function createRadarRouteTracker() {
         index = 0;
       }
       if (!active || !isRoutePoint(position)) return null;
-      const playerFloor = floorOf(detail, position);
+      const playerFloor = routeFloorKey(detail, position);
       while (index < route.points.length) {
         const point = route.points[index];
         const meters = Math.hypot(point.x - position.x, point.z - position.z);
         const heightDelta = Number.isFinite(point.y) && Number.isFinite(position.y) ? point.y - position.y : null;
-        const targetFloor = floorOf(detail, point);
+        const targetFloor = routeFloorKey(detail, point);
         const differentFloor = playerFloor != null && targetFloor != null && playerFloor !== targetFloor;
         if (meters <= ARRIVAL_METERS && !differentFloor && (heightDelta == null || Math.abs(heightDelta) <= ARRIVAL_HEIGHT)) {
           index++;
           continue;
         }
-        return { index, point, meters, floor: describeFloor(detail, point, targetFloor, heightDelta) };
+        return { index, point, meters, floor: describeFloor(detail, point, targetFloor, heightDelta),
+          vertical: heightDelta != null && Math.abs(heightDelta) > ARRIVAL_HEIGHT ? Math.sign(heightDelta) : 0 };
       }
       return null;
     },
@@ -80,5 +81,32 @@ export function radarEdge(target, width, height, square, margin = 14) {
     y: cy + dy / factor,
     offscreen: ratio > 1,
     heading: Math.atan2(dy, dx) * 180 / Math.PI,
+  };
+}
+
+/** Serialize map loads and coalesce their pending updates to the latest complete state. */
+export function createRadarStateReceiver(apply, onError) {
+  let pending = null;
+  let running = false;
+  let config;
+  return async state => {
+    if (!state) return;
+    if (state.config !== undefined) config = state.config;
+    pending = state.config === undefined ? { ...state, config } : state;
+    if (running) return;
+    running = true;
+    try {
+      while (pending) {
+        const next = pending;
+        pending = null;
+        try {
+          await apply(next, () => pending != null);
+        } catch (error) {
+          onError(error);
+        }
+      }
+    } finally {
+      running = false;
+    }
   };
 }

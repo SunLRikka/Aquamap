@@ -84,6 +84,8 @@ const { parseScreenshotFilename } = require('./src/parsers');
 const { createBackpackCropReader } = require('./src/backpack-value-crops');
 const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors, createDoublePress } = require('./src/raid-experience-state');
 const { getRaidExtractBox, recognizeRaidExtracts } = require('./src/raid-extracts');
+const { createBackpackHud, backpackHudBounds } = require('./src/backpack-hud');
+const { mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
 const { createRaidScreenshotJob, readRaidPng } = require('./src/raid-screenshot-job');
 const { detectBackpackRegions, analyzeBackpackImage } = require('./src/backpack-value');
 const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_VALUE_THRESHOLD, normalizeBackpackThreshold } = require('./src/backpack-value-contract');
@@ -2838,6 +2840,14 @@ function applyHotkey(name, input, defaultAccel, action) {
   const slot = HOTKEY_SLOTS[name];
   const want = normalizeAccelerator(input) || defaultAccel;
   clearGameHotkey(name);
+  if (!isHotkeyEnabled(settings, name)) {
+    if (settings[name] !== want) {
+      settings = { ...settings, [name]: want };
+      saveSettings();
+    }
+    syncSystemHotkeysForForeground();
+    return { accel: want, ok: false, disabled: true, active: null, error: null, warn: '' };
+  }
   const key = want.split('+').pop();
   const observable = inputHookOn && [...getHookKeys().values()].includes(key);
   const system = useSystemHotkey(name, want);
@@ -3025,9 +3035,10 @@ function applyFitnessMacroHotkey(input) {
     saveSettings();
   }
   const slot = HOTKEY_SLOTS.fitnessMacroHotkey;
-  slot.now = settings && settings.fitnessMacroEnabled ? want : null;
+  const enabled = settings?.fitnessMacroEnabled && isHotkeyEnabled(settings, 'fitnessMacroHotkey');
+  slot.now = enabled ? want : null;
   slot.err = null;
-  if (!settings || !settings.fitnessMacroEnabled) {
+  if (!enabled) {
     clearFitnessHold();
     stopFitnessMacro();
     const info = {
@@ -3085,6 +3096,7 @@ function loadSettings() {
     autoShotHotkey: AUTO_SHOT_HOTKEY_DEFAULT,
     // 小地图雷达开关的全局快捷键（默认 F6）
     miniHotkey: MINI_HOTKEY_DEFAULT,
+    hotkeyEnabled: {},
     bigMapHotkey: 'F7',             // 大地图（用户 2026-11-23）：按一下几乎全屏打开，再按一下关
     // 2026-12-01 移除 bigmapOnlyWhenLocked（用户：「这个设置去掉，不生效」）：
     // 曾经的「仅在操作人物时打开大地图」在无边框/窗口模式下鼠标一直是锁的，
@@ -3424,6 +3436,7 @@ function loadSettings() {
   merged.screenshotsPath = resolveScreenshotDir(merged, DOCUMENTS_DIR);
   merged.memberColor = normalizeTeamColor(merged.memberColor);
   merged.peerColors = normalizePeerColors(merged.peerColors);
+  merged.hotkeyEnabled = mergeHotkeyEnabled({}, merged.hotkeyEnabled);
   merged.backpackValueEnabled = merged.backpackValueEnabled !== false;
   merged.backpackValueThreshold = normalizeBackpackThreshold(merged.backpackValueThreshold);
   return merged;
@@ -4832,6 +4845,7 @@ function dispatchLocalHotkey(e, input) {
 }
 
 function invokeSlotHotkey(slot) {
+  if (!slot.action) return;
   const now = Date.now();
   if (now - (slot.localLastAt || 0) < 400) return;
   slot.localLastAt = now;
@@ -4932,7 +4946,7 @@ function bindInputHook() {
     // 健身宏：按住热键 500ms 触发；F9 在 KEEP_KEY 里，必须先判再 return
     onFitnessKeyDown(e.keycode);
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keydown(e);
-    if (e.keycode === UiohookKey.Escape && backpackValueWin) closeBackpackValue();
+    if (e.keycode === UiohookKey.Escape) backpackHud.close();
     if (isCtrlKey(e.keycode)) ctrlDown = true;
     if (KEEP_KEY.has(e.keycode)) return;
     hideOcrPriceWin();
@@ -5596,14 +5610,8 @@ function placeMini(x, y) {
  * 这样 = / - 完全还给系统/游戏，不再被软件截获。
  */
 function applyMiniSizeHotkeys() {
-  // 默认关（2026-11-25）：只有**明确 true** 才注册 = / -；没设置过（undefined）也当关闭，
-  // 否则老配置里缺这个字段时会把 = / - 又抢回去。
-  if (!settings || settings.miniSizeHotkeys !== true) {
-    clearGameHotkey('miniSizeUpHotkey');
-    clearGameHotkey('miniSizeDownHotkey');
-    appLog('雷达大小快捷键已关闭（= / - 已释放）');
-    return;
-  }
+  // 每个槽独立启用，缺少新配置时沿用旧的雷达大小总开关。
+  if (!settings) return;
   applyHotkey('miniSizeUpHotkey', settings && settings.miniSizeUpHotkey, '=', () => { resizeMiniBy(-1); });
   applyHotkey('miniSizeDownHotkey', settings && settings.miniSizeDownHotkey, '-', () => { resizeMiniBy(1); });
 }
@@ -6017,7 +6025,17 @@ function getForegroundHotkeyGate() {
   });
   return foregroundHotkeyGate;
 }
-function syncSystemHotkeysForForeground() { return getForegroundHotkeyGate().sync(); }
+function syncSystemHotkeysForForeground() {
+  getForegroundHotkeyGate().sync();
+  const active = Object.values(HOTKEY_SLOTS).some(slot => slot.system && slot.now && slot.action);
+  if (active && !systemHotkeyTimer) {
+    systemHotkeyTimer = setInterval(syncSystemHotkeysForForeground, 100);
+    systemHotkeyTimer.unref?.();
+  } else if (!active && systemHotkeyTimer) {
+    clearInterval(systemHotkeyTimer);
+    systemHotkeyTimer = null;
+  }
+}
 
 async function toggleBigMap(fromHotkey, opts = {}) {
   // **已经开着 -> 先关，不管焦点在哪**（用户 2026-11-23）。
@@ -6453,50 +6471,29 @@ function hideOcrBox() {
 
 /** 浮窗高度按内容估算：多出来的透明区域会挡住游戏点击，所以不能一律按最大高度开 */
 const BACKPACK_OVERLAY_URL = 'app://renderer/backpack-value-overlay.html';
-let backpackValueWin = null;
-let backpackValueTimer = null;
-let backpackOverlayContext = null;
-
 function backpackSkipReason(context) {
   if (settings.backpackValueEnabled === false || settings.ocrEnabled === false) return '背包估值或 OCR 已关闭';
   if (questShot || questShotBusy) return '任务或仓库截图正在处理';
   if (context.mode !== currentGameMode() || context.map !== state.mapId || context.session !== raidSession
       || context.startedAt !== raidSeenAt || context.directory !== settings.screenshotsPath) return '截图来源或战局已切换';
+  if (context.hudRevision !== backpackHud.revision()) return '估值已收起';
   return inRaidNow() ? null : '尚未进入战局';
 }
 
 function canAnalyzeBackpack(context) { return !backpackSkipReason(context); }
 
-function closeBackpackValue() {
-  clearTimeout(backpackValueTimer);
-  backpackValueTimer = null;
-  backpackOverlayContext = null;
-  const win = backpackValueWin;
-  backpackValueWin = null;
-  if (win && !win.isDestroyed()) win.destroy();
-}
-
-function showBackpackValue({ payload, context }) {
-  closeBackpackValue();
-  const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const width = Math.min(544, workArea.width), height = Math.min(335, workArea.height);
-  const win = new BrowserWindow({ width, height, x: workArea.x + workArea.width - width - 16, y: workArea.y + 16,
-    show: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, frame: false, resizable: false,
-    transparent: true, backgroundColor: '#00000000',
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
-  });
-  win.setIgnoreMouseEvents(true);
-  backpackValueWin = win;
-  backpackOverlayContext = context;
-  win.webContents.once('did-finish-load', () => {
-    if (win !== backpackValueWin || win.isDestroyed()) return;
-    if (!canAnalyzeBackpack(context)) { closeBackpackValue(); return; }
-    win.webContents.send(BACKPACK_RESULT_CHANNEL, payload);
-    win.showInactive();
-    backpackValueTimer = setTimeout(closeBackpackValue, 12_000);
-  });
-  win.loadURL(BACKPACK_OVERLAY_URL).catch(() => { if (win === backpackValueWin) closeBackpackValue(); });
-}
+const backpackHud = createBackpackHud({
+  eligible: canAnalyzeBackpack, pageUrl: BACKPACK_OVERLAY_URL, channel: BACKPACK_RESULT_CHANNEL,
+  log: message => appLog(`[backpack] ${message}`),
+  createWindow: () => {
+    const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    return new BrowserWindow({ ...backpackHudBounds(workArea),
+      show: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, frame: false, resizable: false,
+      transparent: true, backgroundColor: '#00000000',
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    });
+  },
+});
 
 function backpackNeeds(itemId, mode) {
   const needs = needsOfItem(itemId, mode);
@@ -6511,7 +6508,7 @@ async function runBackpackAnalysis(bytes, context) {
   const { width, height } = image.getSize();
   const pixels = image.toBitmap();
   const detection = detectBackpackRegions({ width, height, pixels });
-  if (detection.status !== 'inventory') return { reason: '未检测到背包' };
+  if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true };
   if (!ensureEconIndex() || !econByText) return { reason: '物价索引不可用' };
   const io = fs.promises;
   await io.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
@@ -6534,7 +6531,8 @@ async function runBackpackAnalysis(bytes, context) {
 }
 
 const raidScreenshotJob = createRaidScreenshotJob({
-  eligible: canAnalyzeBackpack, analyze: runBackpackAnalysis, publish: showBackpackValue,
+  eligible: canAnalyzeBackpack, analyze: runBackpackAnalysis, publish: backpackHud.show,
+  onNonBackpack: () => backpackHud.close({ invalidate: false }),
   log: message => appLog(`[backpack] ${message}`),
 });
 
@@ -7556,10 +7554,7 @@ function setupIpc() {
       : res.pricesUpdated ? '价格已更新' : '没拿到新数据（离线/超时），保留旧数据'));
     return res;
   });
-  ipcMain.on(BACKPACK_DISMISS_CHANNEL, event => {
-    if (event.sender === backpackValueWin?.webContents && event.senderFrame === event.sender.mainFrame
-        && event.senderFrame?.url === BACKPACK_OVERLAY_URL) closeBackpackValue();
-  });
+  ipcMain.on(BACKPACK_DISMISS_CHANNEL, backpackHud.dismissFrom);
   // 查价浮窗按内容自适应高度：渲染层量出真实高度后回报。
   // 高度估算公式（ocrPriceHeight）只能算个大概，差的那几像素正好把卡片底部圆角切掉 ——
   // 用户看到的就是"下面被截了一块、没有圆角"。以渲染层量到的为准。
@@ -7680,6 +7675,7 @@ function setupIpc() {
       screenshotsPath: resolveScreenshotDir({ ...settings, ...patch }, DOCUMENTS_DIR),
       memberColor: normalizeTeamColor(Object.hasOwn(patch || {}, 'memberColor') ? patch.memberColor : settings.memberColor),
       peerColors: normalizePeerColors(Object.hasOwn(patch || {}, 'peerColors') ? patch.peerColors : settings.peerColors),
+      hotkeyEnabled: mergeHotkeyEnabled(settings.hotkeyEnabled, hotkeyEnabledPatch(patch, settings)),
       backpackValueEnabled: (patch?.backpackValueEnabled ?? settings.backpackValueEnabled) !== false,
       backpackValueThreshold: normalizeBackpackThreshold(patch?.backpackValueThreshold ?? settings.backpackValueThreshold),
       // 转生切点由 quest:log-cutoff 管理，普通任务进度保存不能覆盖它。
@@ -7688,6 +7684,9 @@ function setupIpc() {
       autoShot: { ...settings.autoShot, ...((patch && patch.autoShot) || {}), enabled: false },
       fitnessMacroEnabled: false,
     };
+    if (Object.hasOwn(patch || {}, 'hotkeyEnabled')) {
+      settings.miniSizeHotkeys = isHotkeyEnabled(settings, 'miniSizeUpHotkey') && isHotkeyEnabled(settings, 'miniSizeDownHotkey');
+    }
     if (patch?.quests) {
       let changes;
       try {
@@ -7736,7 +7735,9 @@ function setupIpc() {
     // 雷达大小快捷键：开关或键位变化时立刻重新应用 —— 关掉必须真的 unregister，
     // 否则 = / - 还被软件占着，游戏里照样收不到（用户 2026-11-24）。
     const miniSizeHotkeysChanged = patch && (
-      Object.prototype.hasOwnProperty.call(patch, 'miniSizeHotkeys')
+      Object.hasOwn(patch.hotkeyEnabled || {}, 'miniSizeUpHotkey')
+      || Object.hasOwn(patch.hotkeyEnabled || {}, 'miniSizeDownHotkey')
+      || Object.prototype.hasOwnProperty.call(patch, 'miniSizeHotkeys')
       || Object.prototype.hasOwnProperty.call(patch, 'miniSizeUpHotkey')
       || Object.prototype.hasOwnProperty.call(patch, 'miniSizeDownHotkey'));
     if (miniSizeHotkeysChanged) applyMiniSizeHotkeys();
@@ -7772,14 +7773,19 @@ function setupIpc() {
     // 雷达窗口大小：设置页滑块一拖就落到窗口上（圆盘变大/变小立刻可见）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniSize')) applyMiniSize();
     // OCR 查价快捷键：改了立刻重新注册（注册结果会广播回设置页的提示行）
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'ocrHotkey')) applyOcrHotkey(patch.ocrHotkey);
+    if (patch && (Object.prototype.hasOwnProperty.call(patch, 'ocrHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'ocrHotkey'))) applyOcrHotkey(settings.ocrHotkey);
     // 自动截图开关快捷键：同上
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShotHotkey')) applyAutoShotHotkey(patch.autoShotHotkey);
     // 小地图开关快捷键：同上
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniHotkey')) applyMiniHotkey(patch.miniHotkey);
+    if (patch && (Object.prototype.hasOwnProperty.call(patch, 'miniHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'miniHotkey'))) applyMiniHotkey(settings.miniHotkey);
+    if (Object.hasOwn(patch?.hotkeyEnabled || {}, 'bigMapHotkey')) {
+      const info = applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => toggleBigMap(true, o));
+      broadcast({ bigMapHotkey: info });
+    }
     // 健身宏：开关或热键变了就重新注册/注销（关闭时不占用全局键）
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'fitnessMacroEnabled')
-      || Object.prototype.hasOwnProperty.call(patch, 'fitnessMacroHotkey'))) {
+      || Object.prototype.hasOwnProperty.call(patch, 'fitnessMacroHotkey')
+      || Object.hasOwn(patch.hotkeyEnabled || {}, 'fitnessMacroHotkey'))) {
       applyFitnessMacroHotkey(settings.fitnessMacroHotkey);
     }
     // 房间配置变了（开关/地址/房间号/昵称/共享项）才重新握手
@@ -7789,6 +7795,7 @@ function setupIpc() {
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'serverPort') && localServer.running()) {
       restartLocalServer().catch(() => {});
     }
+    backpackHud.closeIfIneligible();
     const tMid = Date.now();
     broadcast({}); // 立刻把新配置推给所有窗口（雷达的透明度/方向/楼层/穿透等）
     const tEnd = Date.now();
@@ -8307,7 +8314,7 @@ function startWatchers() {
     questShotTakeFile(info.file);
     if (!collecting) queueRaidExtractScreenshot(info);
     const context = { mode: currentGameMode(), map: state.mapId, session: raidSession, startedAt: raidSeenAt,
-      directory: info.dir, threshold: settings.backpackValueThreshold };
+      directory: info.dir, threshold: settings.backpackValueThreshold, hudRevision: backpackHud.revision() };
     if (!raidScreenshotJob.enqueue(context.directory, info.file, context) && (raidSeen || collecting)) {
       appLog(`[backpack] 跳过：${backpackSkipReason(context) || '截图不适用或上一张仍在处理'}`);
     }
@@ -8408,7 +8415,7 @@ function scheduleAutoShotBroadcast(force = false) {
 
 /** 把配置/上下文推给 runner（配置变、换图、换会话、截图目录变化时都调） */
 function syncAutoShotContext() {
-  if (backpackValueWin && (!backpackOverlayContext || !canAnalyzeBackpack(backpackOverlayContext))) closeBackpackValue();
+  backpackHud.closeIfIneligible();
   if (!settings.autoShot.enabled) return;
   const runner = ensureAutoShot();
   runner.setContext({
@@ -9411,11 +9418,8 @@ app.whenReady().then(async () => {
   applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => { toggleBigMap(true, o); });
   // 系统热键在桌面和 Aquamap 的 DOM 派发间切换。
   syncSystemHotkeysForForeground();
-  if (!systemHotkeyTimer) {
-    systemHotkeyTimer = setInterval(syncSystemHotkeysForForeground, 100);
-    app.on('browser-window-focus', () => foregroundHotkeyGate?.releaseAll());
-    app.on('browser-window-blur', () => { void syncSystemHotkeysForForeground(); });
-  }
+  app.on('browser-window-focus', () => foregroundHotkeyGate?.releaseAll());
+  app.on('browser-window-blur', syncSystemHotkeysForForeground);
   // 雷达大小快捷调节（用户 2026-11-23/24）：统一走 applyMiniSizeHotkeys（含开关）
   applyMiniSizeHotkeys();
   // 回报历史健身宏的禁用状态。
@@ -9531,7 +9535,7 @@ app.on('before-quit', () => {
   if (paddleProc) { try { paddleProc.stdin.write('quit\n'); } catch {} try { paddleProc.kill(); } catch {} paddleProc = null; paddleReady = false; }
   if (logWatcher) logWatcher.stop();
   if (questLogWatcher) questLogWatcher.stop();
-  closeBackpackValue();
+  backpackHud.close();
   if (shotWatcher) shotWatcher.stop();
   if (room) room.destroy();
   // 本机服务端：不等它关完（before-quit 里不能 await），但要先把连接掐掉，

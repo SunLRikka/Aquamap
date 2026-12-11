@@ -23,8 +23,9 @@ async function readRaidPng(file) {
 }
 
 /** The watcher and positioning callbacks never await this job. Deletion waits only for the input read. */
-function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, remove = fs.unlink, log }) {
+function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, onNonBackpack, remove = fs.unlink, log }) {
   let job = null;
+  let pending = null;
   function enqueue(dir, name, context) {
     const start = performance.now();
     function report(message) {
@@ -32,30 +33,44 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
     }
     if (typeof name !== 'string' || !/\.png$/i.test(name) || path.basename(name) !== name) return false;
     if (!eligible(context)) { report('跳过：当前不可估值'); return false; }
-    if (job) { report('跳过：上张截图仍在分析'); return false; }
+    if (job && !onNonBackpack) { report('跳过：上张截图仍在分析'); return false; }
     const file = path.join(dir, name);
     const readPromise = Promise.resolve().then(() => read(file)).catch(() => {
       report('跳过：读取截图失败');
       return undefined;
     });
-    const current = { file, readPromise };
+    const current = { file, readPromise, context, report };
+    if (job) {
+      pending?.report('跳过：待处理截图已被更新截图替换');
+      pending = current;
+    } else run(current);
+    return true;
+  }
+  function run(current) {
     job = current;
+    const { readPromise, context, report } = current;
     void readPromise.then(async bytes => {
       if (bytes === undefined) return;
       if (!bytes) { report('跳过：截图格式或大小无效'); return; }
       if (!eligible(context)) { report('跳过：估值条件已变化'); return; }
       const result = await analyze(bytes, context);
+      if (!eligible(context)) { report('跳过：估值结果已过期'); return; }
+      if (result?.nonBackpack) onNonBackpack?.();
       if (typeof result?.reason === 'string') { report(`跳过：${result.reason}`); return; }
       if (!result) { report('跳过：估值无结果'); return; }
-      if (!eligible(context)) { report('跳过：估值结果已过期'); return; }
+      if (pending) { report('跳过：已有更新截图'); return; }
       publish(result);
       const rows = result.payload?.rows?.length;
       report(Number.isSafeInteger(rows) ? `已交付估值 · ${rows} 项` : '已交付估值');
-    }).catch(() => report('跳过：背包估值失败')).finally(() => { if (job === current) job = null; });
-    return true;
+    }).catch(() => report('跳过：背包估值失败')).finally(() => {
+      const next = pending;
+      pending = null;
+      job = null;
+      if (next) run(next);
+    });
   }
   function deleteFile(file) {
-    const read = job?.file === file ? job.readPromise : undefined;
+    const read = job?.file === file ? job.readPromise : pending?.file === file ? pending.readPromise : undefined;
     return Promise.resolve(read).then(() => remove(file)).catch(() => {});
   }
   return { enqueue, deleteFile };

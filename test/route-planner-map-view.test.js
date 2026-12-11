@@ -36,6 +36,11 @@ class Node {
   setAttribute(name, value) { this.attrs.set(name, String(value)); }
   getAttribute(name) { return this.attrs.get(name) ?? null; }
   removeAttribute(name) { this.attrs.delete(name); }
+  cloneNode() {
+    const clone = new Node(this.tag);
+    clone.attrs = new Map(this.attrs);
+    return clone;
+  }
   appendChild(node) { return this.insertBefore(node, null); }
   insertBefore(node, before) {
     if (node.tag === '#fragment') {
@@ -141,39 +146,155 @@ async function fixture(t, extractFixtures) {
   return { view, load, flush, down, up, move, key, routeLayer, steps };
 }
 
-test('MapView paints its own layer, retains route numbering across floors, and reprojects on view change', async t => {
+test('route draws above dense markers, remains visible across floors, and reprojects on both maps', async t => {
   const { view, load, flush, routeLayer, steps } = await fixture(t);
   const points = [
     { x: 0, z: 0, floor: 'ground' },
     { x: 12, z: 20, y: 1, floor: '' },
     { x: 20, z: 25, y: 8, floor: 'Localized upper floor' },
+    { x: 20, z: 25, y: 1 },
   ];
   assert.equal(view.setRoute({ points }), true);
+  flush();
   const layer = routeLayer();
+  const legs = () => routeLayer().querySelectorAll('.route-planner-leg');
+  const offFloor = () => routeLayer().querySelectorAll('.route-planner-step').map(step => step.classList.contains('route-other-floor'));
   assert.equal(layer.getAttribute('pointer-events'), 'none');
-  assert.ok(view.overlaySvg.children.indexOf(layer) < view.overlaySvg.children.indexOf(view.annoLayer));
+  assert.ok(view.overlaySvg.children.indexOf(layer) > view.overlaySvg.children.indexOf(view.questMarkLayer));
   assert.ok(view.overlaySvg.children.indexOf(layer) < view.overlaySvg.children.indexOf(view.peerLayer));
-  assert.deepEqual(steps(), ['1', '2']);
-  assert.equal(layer.querySelectorAll('line').length, 1);
-  assert.equal(layer.querySelector('line').getAttribute('x2'), '112');
+  assert.deepEqual(steps(), ['1', '2', '3', '4']);
+  assert.deepEqual(offFloor(), [false, false, true, false]);
+  assert.equal(legs().length, 2);
+  assert.equal(legs()[0].getAttribute('x2'), '112');
+  const labels = layer.querySelectorAll('.route-planner-step');
+  assert.notEqual(labels[2].getAttribute('transform'), labels[3].getAttribute('transform'));
   view.setViewport({ cx: 0, cy: 0, scale: 2, rot: Math.PI / 2 });
   flush();
-  assert.equal(layer.querySelector('line').getAttribute('x2'), '60');
-  assert.equal(layer.querySelector('line').getAttribute('y2'), '124');
+  assert.equal(legs()[0].getAttribute('x2'), '60');
+  assert.equal(legs()[0].getAttribute('y2'), '124');
   view.setFloor('upper');
   flush();
-  assert.deepEqual(steps(), ['3']);
-  assert.equal(layer.querySelectorAll('line').length, 0);
+  assert.deepEqual(steps(), ['1', '2', '3', '4']);
+  assert.deepEqual(offFloor(), [true, true, false, true]);
+  assert.equal(legs().length, 2);
   view.setFloor('auto');
   flush();
-  assert.deepEqual(steps(), ['1', '2']);
+  assert.deepEqual(offFloor(), [false, false, true, false]);
   await load('fictional-map');
   assert.notEqual(routeLayer(), layer);
-  assert.deepEqual(steps(), ['1', '2']);
+  assert.deepEqual(steps(), ['1', '2', '3', '4']);
   view.follow = false;
   view.setPlayer({ x: 20, z: 25, y: 8 });
   flush();
-  assert.deepEqual(steps(), ['3']);
+  assert.deepEqual(offFloor(), [true, true, false, true]);
+  view.mini = true;
+  assert.equal(view.setRoute({ points }), true);
+  flush();
+  assert.deepEqual(steps(), ['1', '2', '3', '4']);
+  view.clearRoute();
+  assert.equal(routeLayer(), null);
+});
+
+test('radar renderer tracks Training and PVP before auxiliary loads finish, and paints the route and arrow', async t => {
+  const { flush } = await fixture(t);
+  const nodes = new Map();
+  document.getElementById = id => {
+    if (!nodes.has(id)) nodes.set(id, new Node('div'));
+    return nodes.get(id);
+  };
+  document.body = new Node('body');
+  let receive;
+  let viewportSync;
+  const startup = Promise.withResolvers();
+  const mapsFetch = Promise.withResolvers();
+  const questsFetch = Promise.withResolvers();
+  const mapIds = ['training-map', 'pvp-map'];
+  const beforeFetch = global.fetch;
+  global.fetch = async url => ({ json: async () => {
+    if (url.includes('maps-dump')) return mapsFetch.promise;
+    if (url.includes('quests-dump')) return questsFetch.promise;
+    return {};
+  } });
+  t.after(() => { global.fetch = beforeFetch; });
+  window.localStorage = { getItem: () => JSON.stringify({ 'training-map': 2, 'pvp-map': 3 }) };
+  window.api = {
+    onState: fn => { receive = fn; }, getState: () => startup.promise,
+    onViewportSync: fn => { viewportSync = fn; },
+    onMiniPanBegin() {}, onMiniPanEnd() {}, onMiniPan() {}, onMiniWheel() {}, onLockHot() {},
+    listMaps: async () => [], setMiniOpacity() {}, miniUnlockRect() {}, miniCenterRect() {},
+    getAnnotations: async () => ({}), miniProbe() {},
+  };
+  await import('../renderer/minimap.js');
+  const view = window.__view;
+  t.after(() => clearTimeout(view._overlayTimer));
+  const tick = async () => { await new Promise(resolve => setImmediate(resolve)); flush(); };
+  const position = (x, y = 0) => ({ x, y, z: 0 });
+  const push = (gameMode, mapId, x, other = {}) => receive({ gameMode, mapId, position: position(x), positionAt: x, ...other });
+  const route = { mapId: 'training-map', points: [position(20), position(38), position(140, 8)] };
+  push('Training', 'training-map', 10, { config: { miniAutoCenter: true }, localRoute: route });
+  push('Training', 'training-map', 20, { headingDeg: 90, localRoute: route });
+  mapsFetch.resolve({ maps: mapIds.map(id => ({ detail: map(id) })) });
+  await tick();
+  const overlay = selector => view.overlaySvg.querySelector(selector);
+  const nav = document.getElementById('mini-nav');
+  assert.equal(view.player.x, 20);
+  assert.equal(view.heading.yawDeg, 90);
+  assert.equal(view.getViewport().scale, 2);
+  assert.equal(view.getViewport().cx, view.proj.project(20, 0).x);
+  assert.equal(overlay('.route-planner-leg')?.tag, 'line');
+  assert.equal(overlay('.route-planner-step').querySelector('text').textContent, '1');
+  assert.equal(nav.hidden, false);
+  assert.equal(document.getElementById('mini-nav-arrow').style.display, 'none');
+  push('Training', 'training-map', 38, { headingDeg: 180, localRoute: route });
+  await tick();
+  assert.equal(view.getViewport().cx, view.proj.project(38, 0).x);
+  assert.equal(view.heading.yawDeg, 180);
+  assert.equal(document.getElementById('mini-nav-arrow').style.display, '');
+  assert.match(document.getElementById('mini-nav-caption').textContent, /^102m · ↑/);
+  startup.resolve({ mapId: 'training-map', position: position(3) });
+  push('PVP', 'pvp-map', 57, { quaternion: [0, 0, 0, 1], localRoute: route });
+  await tick();
+  assert.equal(view.detail.id, 'pvp-map');
+  assert.equal(view.getViewport().scale, 3);
+  assert.equal(view.getViewport().cx, view.proj.project(57, 0).x);
+  assert.equal(overlay('.route-planner-layer'), null);
+  assert.equal(nav.hidden, true);
+  const before = view.getViewport();
+  push('PVP', 'pvp-map', 75, { headingDeg: 270, config: { miniAutoCenter: false } });
+  viewportSync({});
+  await tick();
+  assert.equal(view.player.x, 75);
+  assert.equal(view.heading.yawDeg, 270);
+  assert.equal(view.getViewport().cx, before.cx);
+  questsFetch.resolve({ tasks: [] });
+  await tick();
+});
+
+test('map and radar annotations use each author’s live color, including drafts and saved paths', async t => {
+  const { view, flush, down, move, up } = await fixture(t);
+  const pts = [{ x: 1, z: 5 }, { x: 7, z: 5 }];
+  const oldAnno = { id: 'own', kind: 'path', color: '#ff0000', pts };
+  const peerAnno = { id: 'peer', kind: 'line', color: '#00ff00', owner: 'mate', pts };
+  view.setPeers([{ id: 'mate', memberColor: '#d97706' }], { memberColor: '#6040e1' });
+  view.setAnnotations([oldAnno]);
+  view.setPeerAnnos([peerAnno]);
+  view.setDrawMode({ tool: 'pen', width: 4 });
+  down(35, 45);
+  move(65, 45);
+  flush();
+  const stroke = className => view.annoLayer.querySelector(`.${className}`).getAttribute('stroke');
+  assert.equal(stroke('anno-item'), '#6040e1');
+  assert.equal(stroke('anno-draft'), '#6040e1');
+  assert.equal(stroke('peer-anno'), '#d97706');
+  up(65, 45);
+  flush();
+  assert.equal(view.annos.at(-1).color, '#6040e1');
+  view.setPeers([{ id: 'mate', memberColor: '#e11d48' }], { memberColor: '#22aaff' });
+  flush();
+  assert.equal(stroke('anno-item'), '#22aaff');
+  assert.equal(stroke('peer-anno'), '#e11d48');
+  assert.equal(oldAnno.color, '#ff0000');
+  assert.equal(peerAnno.color, '#00ff00');
 });
 
 test('start pick is a one-shot blank left click and preserves measurement, markers and drags', async t => {
@@ -225,6 +346,7 @@ test('Escape and map changes clear route callbacks, picking cursor and only the 
   const annos = view.annoLayer;
   const peers = view.peerLayer;
   arm();
+  flush();
   view.setDrawMode({ tool: 'pen' });
   assert.deepEqual(reasons, [['pick', 'draw-mode']]);
   assert.equal(key('Escape').defaultPrevented, true);

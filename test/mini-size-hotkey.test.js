@@ -3,6 +3,7 @@
 /** 雷达大小快捷调节（用户 2026-11-23）：默认小键盘 + / -，一次 20px。 */
 const test = require('node:test');
 const assert = require('node:assert');
+const { isHotkeyEnabled, hotkeyEnabledPatch, mergeHotkeyEnabled } = require('../src/hotkey-enabled');
 const fs = require('node:fs');
 const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
@@ -36,17 +37,19 @@ test('界面：两行设置 + 回填 + 捕获', () => {
   assert.match(p, /miniSetSizeHotkeys: \(patch\) => ipcRenderer\.invoke\('mini:set-size-hotkeys', patch\)/, 'preload 没暴露');
 });
 
-test('雷达大小快捷键有开关：默认关，只有明确 true 才注册；关闭时真的 unregister 释放 = / -', () => {
+test('雷达大小键在旧配置沿用总开关，新配置可以独立开关，并保留总控批量切换', () => {
   const main = read('main.js');
-  assert.ok(main.includes('miniSizeHotkeys: false'), '默认值不是关（用户 2026-11-25 要求默认关）');
-  const fn = main.slice(main.indexOf('function applyMiniSizeHotkeys()'), main.indexOf('function resizeMiniBy'));
-  assert.match(fn, /settings\.miniSizeHotkeys !== true/, '没判断开关（默认关后必须用 !== true）');
-  assert.match(fn, /clearGameHotkey\('miniSizeUpHotkey'\)/);
-  assert.match(fn, /clearGameHotkey\('miniSizeDownHotkey'\)/);
+  const names = ['miniSizeUpHotkey', 'miniSizeDownHotkey'];
+  assert.ok(main.includes('miniSizeHotkeys: false'));
+  assert.deepStrictEqual(names.map(key => isHotkeyEnabled({}, key)), [false, false]);
+  assert.deepStrictEqual(names.map(key => isHotkeyEnabled({ miniSizeHotkeys: true }, key)), [true, true]);
+  const oldSettings = { miniSizeHotkeys: true };
+  assert.deepStrictEqual(hotkeyEnabledPatch({ hotkeyEnabled: { miniSizeUpHotkey: false } }, oldSettings), {
+    miniSizeUpHotkey: false, miniSizeDownHotkey: true,
+  });
+  const settings = { hotkeyEnabled: { miniSizeUpHotkey: true, bigMapHotkey: false } };
+  assert.deepStrictEqual(names.map(key => isHotkeyEnabled(settings, key)), [true, false]);
+  settings.hotkeyEnabled = mergeHotkeyEnabled(settings.hotkeyEnabled, hotkeyEnabledPatch({ miniSizeHotkeys: false }));
+  assert.deepStrictEqual(settings.hotkeyEnabled, { miniSizeUpHotkey: false, miniSizeDownHotkey: false, bigMapHotkey: false });
   assert.match(main, /function clearGameHotkey[\s\S]*?foregroundHotkeyGate\?\.release\(name\)[\s\S]*?clearLetterHotkey\(name\)/);
-  assert.match(main, /miniSizeHotkeysChanged/, 'config:set 没监听开关变化');
-  const html = read('renderer/map.html');
-  assert.match(html, /id="set-mini-size-keys"/, '设置页没这个勾');
-  const js = read('renderer/map.js');
-  assert.ok(js.includes('set-mini-size-keys\').checked = c.miniSizeHotkeys === true'), '没回填');
 });

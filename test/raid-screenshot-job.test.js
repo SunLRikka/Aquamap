@@ -84,3 +84,22 @@ test('scan job logs analyze reason, elapsed time, and successful handoff', async
   assert.equal(entries[2], found);
   assert.match(entries[3], /已交付估值 · 1 项 · \d+ms/);
 });
+
+test('新截图在估值忙碌时排队，非背包关闭 HUD 且旧结果不会重新弹出', async () => {
+  const old = deferred();
+  const events = [];
+  const job = createRaidScreenshotJob({
+    read: file => { events.push(['read', path.basename(file)]); return Buffer.from('image'); },
+    eligible: () => true,
+    analyze: (_bytes, context) => context.backpack ? old.promise : { nonBackpack: true, reason: '未检测到背包' },
+    publish: result => events.push(['publish', result]),
+    onNonBackpack: () => events.push(['close']),
+  });
+  assert.equal(job.enqueue('screens', 'bag.png', { backpack: true }), true);
+  await tick();
+  assert.equal(job.enqueue('screens', 'outside.png', { backpack: false }), true);
+  await tick();
+  old.resolve({ payload: {} });
+  await tick();
+  assert.deepEqual(events, [['read', 'bag.png'], ['read', 'outside.png'], ['close']]);
+});

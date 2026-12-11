@@ -68,7 +68,7 @@
         <button class="anno-tool" data-tool="ellipse" title="椭圆：拖出对角线；Shift 画正圆">◯ 椭圆</button>
         <button class="anno-tool" data-tool="rect" title="矩形：从一个角拖到对角">▭ 矩形</button>
         <button class="anno-tool" data-tool="erase" title="橡皮：点一下删掉那一笔">⌫ 橡皮</button>
-        <span id="anno-colors" class="anno-colors"></span>
+        <span id="anno-member-color" class="anno-member-color" title="标注使用我的颜色" aria-label="标注颜色"></span>
         <span id="anno-widths" class="anno-widths">
           <button data-width="2" title="细">细</button>
           <button data-width="4" class="active" title="中">中</button>
@@ -304,8 +304,7 @@
               <input id="set-member-color" type="color" />
               <button id="set-member-color-reset" type="button">恢复默认</button>
             </div>
-            <div id="set-peer-colors" aria-label="队友颜色"></div>
-            <div id="room-color-hint" class="hint" role="status">纯绿表示全队可撤离。</div>
+            <div id="room-color-hint" class="hint" role="status">我的颜色会自动同步给队友，并用于地图标注。纯绿表示全队可撤离。</div>
           </div>
           <div class="room-actions">
             <button type="button" id="room-test">测试连接</button>

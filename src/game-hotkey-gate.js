@@ -77,6 +77,7 @@ function createSystemHotkeyGate({ appFocused, list, register, unregister, report
     if (stopped) return;
     if (appFocused()) { releaseAll(); return; }
     const entries = new Map(list().map(binding => [binding.name, binding]));
+    for (const name of retryAt.keys()) if (!entries.has(name)) retryAt.delete(name);
     const exact = new Set([...entries.values()].map(binding => shortcutIdentity(binding.accel)));
     const desired = new Map([...entries].map(([name, binding]) => [name,
       systemVariants(binding.accel).filter((accel, index) => index === 0 || !exact.has(shortcutIdentity(accel)))]));

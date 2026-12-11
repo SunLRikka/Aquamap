@@ -146,3 +146,34 @@ test('录入器在 Escape、窗口失焦、输入框失焦及弹窗关闭时移�
   start(); input.emit('keydown',event('Escape')); assert.equal(input.listeners.size,0); assert.deepEqual(values,['=']);
   assert.equal(button.textContent,'捕获');
 });
+
+test('禁用 F7 后释放所有变体，历史失败重试不再注册也不再记录失败', t => {
+  const attempts = [], reports = [], released = [];
+  let enabled = true;
+  let blocked = true;
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const gate = createSystemHotkeyGate({
+    appFocused: () => false,
+    list: () => enabled ? [{ name: 'bigMapHotkey', accel: 'F7', action() {} }] : [],
+    register: key => { attempts.push(key); return !blocked; },
+    unregister: key => released.push(key),
+    report: (_name, key) => reports.push(key),
+  });
+  gate.sync();
+  assert.deepStrictEqual(attempts, ['F7']);
+  assert.deepStrictEqual(reports, ['F7']);
+  enabled = false;
+  gate.sync();
+  now += 6000;
+  gate.sync();
+  assert.deepStrictEqual(attempts, ['F7']);
+  assert.deepStrictEqual(reports, ['F7']);
+  enabled = true;
+  blocked = false;
+  gate.sync();
+  assert.deepStrictEqual(attempts, ['F7', 'F7', 'Shift+F7']);
+  enabled = false;
+  gate.sync();
+  assert.deepStrictEqual(released, ['F7', 'Shift+F7']);
+});
