@@ -4,6 +4,9 @@ import { isRoutePoint } from './route-planner-contract.js';
 import { routeFloorKey } from './radar-navigation.js';
 'use strict';
 
+import './display-names.js';
+import { mapLandmarkKey } from './map-callouts.js';
+
 /**
  * 地图视图引擎（主窗口与小地图共用）
  * - SVG 底图（按 data-layer 切换楼层，复刻原站 Vme 逻辑）
@@ -108,6 +111,7 @@ export const MARKER_GROUPS = {
   // 室内地名：立交桥商场里的店名（IDEA / Goshan / OLI …）、工厂·实验室楼上的办公室/红卡。
   // 与户外地名分成两个组，才能"只关店名、留下车库·发电站"。判据见 isUpperLabel()。
   labelUpper: { label: '室内地名', color: 'rgba(255,255,255,0.75)' },
+  callout: { label: '自定义报点', color: '#60d8ff' },
   roomLabel: { label: '房间号', color: '#f8fafc' },
 };
 
@@ -946,13 +950,18 @@ export class MapView {
         // 单击（非拖拽、且非标记点）：队友标记点了就跳过去，标记点/空白处交给尺子
         const onMarker = e.target instanceof Element && e.target.closest('.map-marker, .right-pin');
         const peerEl = e.target instanceof Element ? e.target.closest('.peer-mark') : null;
+        if (moved < 5 && !onMarker && !peerEl && e.button === 0 && this.el.contains(e.target) && this.onCalloutPoint) {
+          const point = this.#clientToWorld(e.clientX, e.clientY);
+          if (point) this.onCalloutPoint(this.#calloutPoint(point));
+          return;
+        }
         if (moved < 5 && peerEl) { this.#peerClick(peerEl.getAttribute('data-peer')); return; }
         if (moved < 5 && !onMarker) {
           if (this.#routeStartPick && (e.button !== 0 || !this.el.contains(e.target))) return;
           this.#mapClick(e.clientX, e.clientY);
         }
       });
-      // 右键（用户 2026-11-14）：**按住 1 秒**才标点；短按（单击）取消已标的点。
+      // 长按保留临时图钉。短按打开报点菜单，或在雷达等未注册菜单的视图中撤销临时图钉。
       // contextmenu 只在松开后触发、拿不到"按了多久"，所以计时走 mousedown/mouseup，
       // contextmenu 本身照样 preventDefault（否则会弹系统菜单）。
       let rightHold = null;   // { startX, startY, wp, timer }
@@ -977,6 +986,7 @@ export class MapView {
         if (!wp) return;
         rightHold = {
           startX: e.clientX, startY: e.clientY, wp,
+          marker: e.target instanceof Element ? e.target.closest('.map-marker')?.aquaMarker : null,
           timer: setTimeout(() => {
             rightHold = null;                       // 到点了：这一次是"长按"
             if (!this.drawMode) this.addRightPin({ x: wp.x, z: wp.z });
@@ -989,8 +999,13 @@ export class MapView {
       });
       window.addEventListener('mouseup', (e) => {
         if (e.button !== 2 || !rightHold) return;
-        cancelRightHold();        // 没满 0.5 秒
-        if (!this.drawMode) this.popRightPin();       // 单击 = 取消刚刚标记的最后一个点
+        const { wp, marker } = rightHold;
+        cancelRightHold();
+        if (this.drawMode) return;
+        if (this.onCalloutContext && this.el.contains(e.target)) {
+          const point = this.#calloutPoint(wp);
+          this.onCalloutContext({ point, marker, x: e.clientX, y: e.clientY, hasPin: !!this.rightPin?.path?.length });
+        } else if (!this.onCalloutContext) this.popRightPin();
       });
       // 双击放大（以光标为中心）；标注的"路径"工具下调成"结束这条路径"
       this.el.addEventListener('dblclick', (e) => {
@@ -1507,6 +1522,18 @@ export class MapView {
     this.rasterRoot.appendChild(g);
     layer.g = g;
     return g;
+  }
+
+  #calloutPoint(point) {
+    const { x, z } = point;
+    const bounds = this.detail?.bounds;
+    if (Array.isArray(bounds) && bounds.length === 2 && !inFloorExtent({ bounds: [bounds] }, x, z)) return null;
+    const floor = this.#resolveFloorLayer();
+    const layer = this.layers.find(l => (l.svgLayer || l.name) === floor);
+    const extent = layer?.extents?.find(ext => ext?.height?.length >= 2 && inFloorExtent(ext, x, z));
+    const y = extent ? (extent.height[0] + extent.height[1]) / 2 : 0;
+    if (!Number.isFinite(y)) return null;
+    return { map: this.detail.id, x, y, z, ...(floor ? { floor } : {}) };
   }
 
   /** 解析当前应显示的楼层 svgLayer 名（算法在 pickFloorLayer，那边能单测） */
@@ -2094,6 +2121,23 @@ export class MapView {
    * 注入"地图 id -> 中文名"字典（转移点文字要用：数据里 description 只写"前往"时靠它补地名）
    * @param {Map<string,string>} map
    */
+  setCommunityNames(enabled) {
+    const next = enabled !== false;
+    if (this.communityNames === next) return;
+    this.communityNames = next;
+    this.markerCache = null;
+    this.#renderOverlay();
+  }
+
+  setCallouts(entries) {
+    const signature = JSON.stringify(entries);
+    if (signature === this.calloutsSignature) return;
+    this.calloutsSignature = signature;
+    this.callouts = entries;
+    this.markerCache = null;
+    this.#renderOverlay();
+  }
+
   setMapNames(map) {
     this.mapNames = map instanceof Map ? map : null;
     this.#renderOverlay();
@@ -2950,6 +2994,7 @@ export class MapView {
       el.setAttribute('data-group', m.group);
       el.setAttribute('data-legend', legendGroupIdOf(m.group) || '');
       el.classList.add('map-marker');
+      if (m.callout || m.landmarkKey) el.aquaMarker = m;
       el.addEventListener('click', (e) => {
         e.stopPropagation();
         this.onMarkerClick && this.onMarkerClick(m);
@@ -3666,6 +3711,7 @@ export class MapView {
       // **Boss 跟着楼层走**：不在当前层就淡显（offFloorStyle='ghost'）或隐藏（'hide'）。
       m.offFloor = false;
       // 自定义房间名严格按楼层显示，即使普通标记设置为全楼层或淡显。
+      if (m.callout && currentFloor && this.#markerFloorLayer(m) !== currentFloor) continue;
       if (m.roomLabel && !roomLabelOnFloor(m, currentFloor, this.baseLayer)) continue;
       if (m.roomLabel && !roomLabelAtZoom(this.view.scale, this.refScale)) continue;
       if (floorTarget && !FLOOR_ALWAYS_GROUPS.has(m.group) && this.#markerFloorLayer(m) !== floorTarget) {
@@ -3719,6 +3765,8 @@ export class MapView {
    * 和 tooltip 里写的楼层是同一套判定，否则会出现"写着二层、却被当成不在本层"。
    */
   #markerFloorLayer(m) {
+    if (m.callout?.floor && (m.callout.floor === this.baseLayer ||
+        this.layers.some(layer => (layer.svgLayer || layer.name) === m.callout.floor))) return m.callout.floor;
     if (m.wikiFloorLayer) return m.wikiFloorLayer === '__base__' ? this.baseLayer : m.wikiFloorLayer;
     const hit = floorAtPoint(this.layers, m.x, m.z, m.y);
     return hit ? (hit.svgLayer || hit.name) : this.baseLayer;
@@ -3901,11 +3949,26 @@ export class MapView {
         color: t?.color || '#f59e0b',
       });
     }
-    for (const lb of detail.labels || []) {
+    const callouts = (this.callouts || []).filter(entry => entry.map === detail.id);
+    const overrides = new Map(callouts.filter(entry => entry.target).map(entry => [entry.target, entry]));
+    const usedOverrides = new Set();
+    const placeLabels = globalThis.AquaDisplayNames.landmarkLabels(detail.id, detail.labels || [], this.communityNames);
+    for (const lb of placeLabels) {
       const [x, z] = lb.position;
-      // 高度用上游给的高度区间算（以前写死 0，整张图的地名全被当成地面层）
-      // 室内/户外分成两组：顶栏"商场店名"开关只关室内那批（见 isUpperLabel）
-      push(isUpperLabel(lb) ? 'labelUpper' : 'label', x, z, labelHeight(lb), lb.text, { color: 'rgba(255,255,255,0.75)', size: 'label' });
+      const landmarkKey = mapLandmarkKey(lb);
+      const callout = overrides.get(landmarkKey);
+      if (callout) usedOverrides.add(callout.id);
+      const color = callout ? (callout.origin === 'host' ? '#fbbf24' : '#60d8ff') : 'rgba(255,255,255,0.75)';
+      // Room and landmark heights come from the upstream interval. Keep the two legend groups.
+      const height = labelHeight(lb);
+      const defaultName = lb.displayName || lb.text;
+      push(isUpperLabel(lb) ? 'labelUpper' : 'label', x, z, height, callout?.name || defaultName,
+        { color, size: 'label', landmarkKey, defaultName, callout });
+    }
+    for (const entry of callouts) {
+      if (usedOverrides.has(entry.id)) continue;
+      const color = entry.origin === 'host' ? '#fbbf24' : '#60d8ff';
+      push('callout', entry.x, entry.z, entry.y, entry.name, { callout: entry, color, shortLabel: entry.name });
     }
     for (const room of roomLabelMarkers(detail.roomLabels)) {
       push('roomLabel', room.x, room.z, room.y, room.label, {

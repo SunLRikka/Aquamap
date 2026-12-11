@@ -60,13 +60,13 @@ export const TITLE_W = 180;
  * @returns {{byId: Map<string,object>, edges: Array<{from:string,to:string}>, reqs: Map<string,string[]>, succ: Map<string,string[]>}}
  *   `from` 是前置、`to` 是后继（箭头从 from 指向 to）。
  */
-export function buildQuestGraph(tasks, tradersById) {
+export function buildQuestGraph(tasks, tradersById, communityNames = true) {
   // 用户 2026-11-15：连线图也要按**起始任务的商人**顺序排列。
   // 顺序/别名/BTR 归类的唯一来源是 trader-order.js（和任务线列表、任务栏分组同一份）。
   const btrId = btrTraderId(tradersById);
   const traderNameOf = (id) => {
     const t = traderById(tradersById, id || btrId);
-    return t ? traderDisplayName(t) : '';   // fence → 黑商
+    return t ? traderDisplayName(t, communityNames) : '';   // fence → 黑商
   };
   const traderOrderOf = (id) => {
     const t = traderById(tradersById, id);

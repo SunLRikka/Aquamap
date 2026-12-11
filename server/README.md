@@ -7,7 +7,7 @@
 - 单进程、单文件（`server.js` + `protocol.js`），运行时**只有一个依赖** `ws`
 - 没有数据库、没有账号、没有房间列表：房间就是内存里的一张表，空了自动回收
 - 默认**不落盘**（`PERSIST=1` 才写文件），空载内存 40–80MB（基本是 Node 自身开销）
-- 房间里人人平等：没有房主、没有管理、没有踢人；唯一一条约束是"只能删自己的标注"
+- 最早入房且仍在线的连接负责共享报点。成员只能删除自己的画笔标注。
 - 服务端只转发**位置点 / 标注 / 昵称**这三样，不碰游戏日志、不碰截图
 
 ---
@@ -45,7 +45,7 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 双击启动后，窗口里会**直接打印该填什么**：
 
 ```
-  塔科夫地图 · 房间服务端 v2.4.2（协议 v2）
+  塔科夫地图 · 房间服务端 v2.4.3（协议 v2）
   正在监听：0.0.0.0:8787
   客户端「设置 → 房间（联机）」里填：
       服务器地址 = 192.168.31.101   （以太网）  端口 = 8787
@@ -194,7 +194,9 @@ room.example.com {
 | ↑ | `newraid` — 我开新一局了（上一局的定位作废；不带字段） |
 | ↑ | `ping` |
 | ↑ | `raid-context{extracts?,memberColor?}` — 仅在 `caps` 含 `raid-context` 时发。`extracts` 为当前地图可用点 ID（最多 64 个），空数组表示已识别且无可用点。`null` 清除对应字段。 |
-| ↓ | `welcome{proto,ver,caps,self,peers[],annos{},quests{}}` — 进房快照（`caps:['quests']` 表示服务端支持共享勾选） |
+| ↑ | `callout{op:"set",callout}` / `callout{op:"del",id}` — 仅在 `caps` 含 `callouts` 时可用。每条包含 `id,map,name,x,y,z`，可选 `floor,target`。房主连接每秒最多 12 次操作，单房间最多 48 条。 |
+| ↓ | `welcome{proto,ver,caps,self,peers[],annos{},quests{},hostId?,callouts?}` — 进房快照 |
+| ↓ | `room-callouts{hostId,callouts[]}` — 当前房主及全量报点。房主离场或连接被顶替后会清空。报点只保存在房间内存。 |
 | ↓ | `peer-join{peer}` / `peer-left{id}` |
 | ↓ | `peer-map{id,map}` — `peer-*` 系列都**不回给本人**，只表示"别人的状态变了" |
 | ↓ | `peer-pos{id,map,x,y,z,hdg,ts,trail?}` |
@@ -208,7 +210,7 @@ room.example.com {
 > （不会报错也不会断连），未知 `kind` 的笔画会被丢掉。协议大版本 `PROTO` 仍然是 2，
 > 所以混用版本不会互相拒连；想拿到"新局清队友残留 + 椭圆标注同步 + 共享勾选任务"的完整效果，
 > 请把两端都更新。**加能力走 `welcome.caps`，不升 `PROTO`**：客户端只会发两端都声明过的能力，
-> 新客户端连老服务端时"共享勾选"静默关闭，位置/标注照旧。
+> 新客户端连接老服务端时仍可使用本地报点。只有服务端声明 `callouts` 才会同步房主报点。房主进房时自动共享最近保存的最多 48 条，房内编辑自动同步。
 
 `err` 的 `code`：`bad-version` / `bad-room` / `need-hello` / `room-full` / `too-large` / `bad-json` / `rate-limit` / `anno-limit` / `replaced`。
 

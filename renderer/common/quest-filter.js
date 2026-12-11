@@ -536,7 +536,7 @@ export function filterTasks(tasks, tradersById, opts = {}) {
  * 组内排序：等级从小到大，同等级按名字（中文排序）。
  * 不再按 stage 分「起始/中期」小节 —— 那是用户明确要求去掉的一层分类。
  */
-export function groupTasks(tasks, tradersById) {
+export function groupTasks(tasks, tradersById, communityNames = true) {
   const btrId = btrTraderId(tradersById);
   const byTrader = new Map();
   for (const t of tasks) {
@@ -550,7 +550,7 @@ export function groupTasks(tasks, tradersById) {
   for (const [tid, list] of byTrader) {
     const raw = traderById(tradersById, tid);
     const trader = raw
-      ? { ...raw, name: traderDisplayName(raw) }   // fence → 黑商
+      ? { ...raw, name: traderDisplayName(raw, communityNames) }   // fence → 黑商
       : { id: tid, name: '其他', nickname: '', slug: '' };
     list.sort((a, b) => (a.level || 0) - (b.level || 0) || String(a.name).localeCompare(String(b.name), 'zh'));
     groups.push({ trader, count: list.length, tasks: list });

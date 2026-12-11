@@ -110,7 +110,11 @@ function priceOf(it) {
     updated: it.updated ?? null,
     scan: it.lastScan ?? null,
     sell: (it.sellFor || it.sellToTrader || []).map((s) => ({ t: vendorOf(s), p: s.priceRUB ?? s.price ?? null })).filter((s) => s.t && s.p),
-    buy: (it.buyFor || it.buyFromTrader || []).map((s) => ({ t: vendorOf(s), p: s.priceRUB ?? s.price ?? null })).filter((s) => s.t && s.p),
+    buy: (it.buyFor || it.buyFromTrader || []).map((s) => ({
+      t: s.vendor?.id || vendorOf(s), p: s.priceRUB ?? s.price ?? null,
+      level: s.minTraderLevel ?? s.vendor?.minTraderLevel ?? null,
+      taskUnlock: Object.hasOwn(s, 'taskUnlock') ? s.taskUnlock : s.vendor?.taskUnlock,
+    })).filter((s) => s.t && s.p),
   };
 }
 

@@ -47,7 +47,7 @@ function loadPopup() {
   assert.ok(at > 0, '找不到 ocrPriceHtml（浮窗模板）');
   const src = main.slice(at);
   const open = src.indexOf('<script>');
-  const close = src.indexOf('</script>');
+  const close = src.indexOf('</script>', open);
   assert.ok(open > 0 && close > open, '浮窗里找不到 <script> 段');
   const code = src.slice(open + '<script>'.length, close);
 

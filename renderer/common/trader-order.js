@@ -1,5 +1,7 @@
 'use strict';
 
+import './display-names.js';
+
 /**
  * 商人顺序与显示名（用户 2026-11-15 定稿）。
  *
@@ -19,12 +21,9 @@ export const TRADER_ORDER = [
   'mechanic', 'ragman', 'jaeger', 'btr-driver', 'lightkeeper', 'ref',
 ];
 
-const NAME_ALIAS = Object.freeze({ fence: '黑商' });
-
-/** 显示名：fence → 黑商，其余照上游数据 */
-export function traderDisplayName(trader) {
+export function traderDisplayName(trader, communityNames = true) {
   if (!trader) return '';
-  return NAME_ALIAS[trader.slug] || trader.name || '';
+  return globalThis.AquaDisplayNames.traderName(trader.slug || trader.id, trader.name, communityNames);
 }
 
 /** 顺序下标；不在清单里的（塔兰 / 无线电台 / 幸存者…）排到最后 */

@@ -97,12 +97,14 @@ function fixture(t) {
   const store = createQuestInventoryStore(dir), changed = [], calls = [];
   const frame = { url: 'app://renderer/map.html' }, sender = { mainFrame: frame };
   const event = { sender, senderFrame: frame }, image = gridImage();
+  const stat = file => ['fixture.png', 'other.png'].includes(file) ? { mtimeMs: file === 'fixture.png' ? 1 : 2 } : fs.statSync(file);
   store.applyDelta({ mode: 'pve', itemId: 'a', delta: 1 });
   store.applyDelta({ mode: 'regular', itemId: 'b', delta: 10 });
   const context = vm.createContext({ URL, mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null, INVENTORY_MODES: ['pve', 'pvps', 'regular'], currentGameMode: () => context.mode,
-    mode: 'pve', questShotBusy: false, questShot: null, dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['fixture.png'] }) }, ensureNeedsIndex() {}, ensureEconIndex: () => true, recipeMode,
+    mode: 'pve', ocrScanEntries: new Set(), questShot: null, scanProgressReporter: () => () => {},
+    detachQuestShot: () => { const shot = context.questShot; context.questShot = null; return { shot }; }, disposeScanCapture: async () => {}, dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['fixture.png'] }) }, ensureNeedsIndex() {}, ensureEconIndex: () => true, recipeMode,
     reqDump: { modes: { pve: table, regular: table } }, econByText: byText, econById: new Map([[a.id, a], [b.id, b], [c.id, c]]), hideoutNeedIndex: new Map(),
-    fs: { ...fs, statSync: file => ['fixture.png', 'other.png'].includes(file) ? { mtimeMs: file === 'fixture.png' ? 1 : 2 } : fs.statSync(file) }, path, DATA_DIR: path.join(repo, 'data'), readNativeImage: () => ({ isEmpty: () => false, getSize: () => ({ width: image.width, height: image.height }), toBitmap: () => image.pixels }),
+    fs: { ...fs, promises: { ...fs.promises, stat: async file => stat(file) } }, path, DATA_DIR: path.join(repo, 'data'), readScanImage: () => ({ isEmpty: () => false, getSize: () => ({ width: image.width, height: image.height }), toBitmap: () => image.pixels }),
     runOcrFile: async (file, box) => { calls.push({ file, box }); return mockOCR(image, box, file === 'other.png' ? { '0,0': '气体分析仪', '2,0': '电源线×4' } : sampleLabels); }, recognizeStashImage, mergeStashResults,
     questInventoryStore: store, notifyInventoryChanged: change => changed.push(change),
     inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
@@ -170,6 +172,8 @@ test('会话选择文件、ROI 和无法对齐的多截图保守合并，拒绝�
   assert.equal(result.images, 2);
   assert.deepEqual(new Set(f.calls.map(call => call.file)), new Set(['fixture.png', 'other.png']));
   f.calls.length = 0;
+  await assert.rejects(f.preview({ screenshotIds: ['first.png'] }), /会话已失效/);
+  f.startSession();
   const rejectedRegion = await f.preview({ roiMode: 'stash', screenshotIds: ['first.png'] });
   assert.equal(rejectedRegion.rows.length, 0);
   assert.equal(f.calls.length, 0);
@@ -280,7 +284,10 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
     },
     questInventoryStashConfirm: async req => { confirmed.push(req); return req.rows; },
   };
-  const state = wire({ api, panel, getMode: () => 'pve', onStatus: () => {} });
+  const { createScanJobs } = require('../renderer/common/ocr-scan-jobs');
+  let seq = 0;
+  const jobs = createScanJobs({ makeId: () => 'stash-' + (++seq) });
+  const state = wire({ api, panel, jobs, getMode: () => 'pve', onSubmitted: () => state.deactivate() });
   await state.activate();
   listener({ name: 'second.png' });
   const fileTiles = panel.querySelectorAll('.stash-shot-file');
@@ -291,7 +298,12 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   panel.querySelector('select').value = 'container';
   await scan.dispatch('click');
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(requests[0], { mode: 'pve', roiMode: 'container', screenshotIds: ['first.png'] });
+  assert.deepEqual(requests[0], { mode: 'pve', roiMode: 'container', requestId: 'stash-1', screenshotIds: ['first.png'] });
+  assert.equal(rows.querySelectorAll('.stash-shot-card').length, 0);
+  assert.equal(confirmed.length, 0);
+  await state.activate();
+  assert.equal(state.openReview(jobs.get('stash')), true);
+  jobs.clear('stash');
   const cards = rows.querySelectorAll('.stash-shot-card');
   assert.equal(cards.length, 3);
   assert.equal(cards[0].querySelector('img').src, 'app://data/item-icons/a-icon.webp');
@@ -300,11 +312,13 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   assert.equal(cards[0].querySelector('.stash-shot-delta').textContent, '+3');
   await confirm.dispatch('click');
   assert.deepEqual(confirmed[0], { mode: 'pve', rows: [{ itemId: 'a', total: 4, fir: 1 }] });
+  await state.deactivate();
+  await state.activate();
   await pick.dispatch('click');
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(requests[1], { mode: 'pve', roiMode: 'container' });
+  assert.deepEqual(requests[1], { mode: 'pve', roiMode: 'container', requestId: 'stash-2' });
   assert.equal(await state.deactivate(), true);
-  assert.equal(stopped, 1); assert.equal(unsubscribed, 1);
+  assert.equal(stopped, 0); assert.equal(unsubscribed, 2);
   assert.equal(rows.children.length, 0);
 });
 
@@ -506,9 +520,13 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
     ] }),
     questInventoryStashConfirm: async req => { submitted.push(req); },
   };
-  const state = wire({ api, panel, getMode: () => 'pve' });
+  const { createScanJobs } = require('../renderer/common/ocr-scan-jobs');
+  const jobs = createScanJobs({ makeId: () => 'stash-1' });
+  const state = wire({ api, panel, jobs, getMode: () => 'pve' });
   await state.activate();
   await pick.dispatch('click');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.openReview(jobs.get('stash')), true);
   const select = panel.querySelector('.stash-shot-count-mode');
   const values = () => rows.querySelectorAll('.stash-shot-card').map(card => {
     const [checked, input, fir] = card.querySelectorAll('input');

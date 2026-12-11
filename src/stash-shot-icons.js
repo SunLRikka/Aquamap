@@ -82,4 +82,18 @@ async function matchStashItemIcon(image, slot, candidates, loadItemIcon = loadSt
   return winner?.score >= .61 && (!second || winner.score - second.score >= .15) ? winner.item : null;
 }
 
-module.exports = { loadStashItemIcon, matchStashItemIcon, iconScore };
+const SECURE_FLASH = '590c621186f774138d11ea29';
+const ENCRYPTED_FLASH = '660bbc47c38b837877075e47';
+function isFlashDrivePair(slot, candidates) {
+  return slot.cols === 1 && slot.rows === 1 && candidates.length === 2
+    && candidates.some(item => item.id === SECURE_FLASH) && candidates.some(item => item.id === ENCRYPTED_FLASH);
+}
+async function resolveFlashDrivePair(image, slot, candidates, loadItemIcon) {
+  if (!isFlashDrivePair(slot, candidates)) return null;
+  // The snapshots may contain identical art. Only a confident comparison can
+  // override the ordinary drive when OCR read a label shared by both items.
+  return await matchStashItemIcon(image, slot, candidates, loadItemIcon)
+    || candidates.find(item => item.id === SECURE_FLASH);
+}
+
+module.exports = { loadStashItemIcon, matchStashItemIcon, iconScore, isFlashDrivePair, resolveFlashDrivePair };

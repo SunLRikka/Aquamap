@@ -498,7 +498,7 @@ test('撤离上下文按能力扩展，成员快照保留空数组，新局或�
   const { p: b } = await join(url, { nick: 'B', pid: 'peerBBBB2' });
   t.after(() => b.close());
   assert.ok(welcome.caps.includes('raid-context'));
-  assert.equal(welcome.ver, '2.4.2');
+  assert.equal(welcome.ver, '2.4.3');
   await a.next('peer-join');
   b.send({ t: 'map', map: 'customs' });
   await a.next('peer-map');

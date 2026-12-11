@@ -21,7 +21,12 @@ import { groupZones, zonesText, zonesTitle } from './common/gear-zones.js';
 
 import { foldText } from './common/search-fold.js';
 import { chanceSpotsText } from './common/key-chance.js';
+import './common/display-names.js';
+import { mountPlayerStatusEditor } from './common/player-status-editor.js';
+import { cashOfferSnapshotFor, cashOffersFor, offerMissingUnlocks, selectCashOffer, traderIdFor, unlockContext } from './common/offer-unlocks.js';
 import { RUB_ID, aggregateCollection, collectionProgress, unfinishedLevels, remainingHideoutCost } from './common/library-collection.js';
+
+import { createRitualUI } from './common/ritual-ui.js';
 
 const api = window.api;
 const $ = function (sel) { return document.querySelector(sel); };
@@ -225,6 +230,7 @@ const TABS = [
   { id: 'craft', label: '制作', dumps: ['economy', 'market'], ph: '搜索配方' },
   { id: 'barter', label: '交换', dumps: ['economy', 'market'], ph: '搜索交换' },
   { id: 'resale', label: '倒卖', dumps: ['economy'], ph: '搜索物品' },
+  { id: 'player-status', label: '角色状态', dumps: [], ph: '此页无需搜索' },
   { id: 'ritual', label: '仪式圈', dumps: ['economy'], ph: '搜索物品' },
   { id: 'traits', label: '特质', dumps: ['traits'], ph: '搜索特质' },
   { id: 'boss', label: 'BOSS', dumps: ['bosses'], ph: '搜索 BOSS' },
@@ -236,6 +242,8 @@ const DUMPS = {
   // script = 缺数据时告诉用户跑哪条命令（tools/fetch-*.js，见 README"数据更新"一节）
   economy: { file: 'economy-dump.json', script: 'npm run fetch:economy' },
   market: { file: 'market-dump.json', script: 'npm run fetch:market' },
+  quests: { file: 'quests-dump.json', script: 'npm run fetch:quests' },
+  cashUnlocks: { file: 'cash-offer-unlocks.json', script: 'node tools/fetch-cash-offer-unlocks.js' },
   bosses: { file: 'bosses-dump.json', script: 'npm run fetch:bosses' },
   taskGuides: { file: 'task-guides.json', script: 'npm run fetch:guides' },
   btr: { file: 'btr-dump.json', script: 'npm run fetch:btr' },
@@ -324,8 +332,11 @@ const state = {
   collect: {}, // 按模式保存手动覆盖，仅影响勾选状态
   gameMode: null,
   progressKey: null,
+  playerContexts: new Map(),
+  offerContext: null,
+  communityNames: true,
+  onlyUnlocked: false,
   traits: { selected: [], budget: 20 },   // 特质模拟器（选择 + 点数预算）
-  ritual: { threshold: 400000, limit: 5, plan: null, planFor: null, pending: null }, // 仪式圈 DP 结果缓存（limit = 每件最多买几件）
   btrSort: { key: 'spawnTime', dir: 'asc' }, // BTR 路线表排序（本地偏好，不落 localStorage）
   keyMaps: null, // { 钥匙id: [地图名] }：主进程从 maps-dump 的锁算出来的（搜索"海岸线"能筛出钥匙）
   keyExtraSeq: 0, // 钥匙详情的异步加载序号（切到别的钥匙时丢掉过期结果）
@@ -348,6 +359,10 @@ function loadCollect() {
   try { state.collect = JSON.parse(lsGet(LS_COLLECT, '{}')) || {}; } catch (e) { state.collect = {}; }
 }
 function saveCollect() { lsSet(LS_COLLECT, JSON.stringify(state.collect)); }
+const OFFER_TABS = ['craft', 'barter', 'resale'];
+let taskNamesById = null;
+let mountedPlayerEditor = null;
+
 function collectionTab() { return state.tab === 'collect' || state.tab === 'hideout'; }
 function collectionOverrides() {
   const mode = state.collection.mode;
@@ -358,6 +373,7 @@ function collectionLevels() { return state.collection.hideoutLevels?.[state.coll
 
 // 位置等高频 state 广播不触发资料库 IO；只有模式或任务完成进度改变才刷新。
 function collectionStateChanged(st) {
+  if (ritualUI.observe(st?.config) && state.tab === 'ritual') render();
   let changed = false;
   if (st?.gameMode && st.gameMode !== state.gameMode) {
     state.gameMode = st.gameMode;
@@ -370,11 +386,18 @@ function collectionStateChanged(st) {
       changed = true;
     }
   }
+  if (typeof st?.config?.communityNames === 'boolean' && st.config.communityNames !== state.communityNames) {
+    state.communityNames = st.config.communityNames;
+    changed = true;
+    if (!collectionTab() && state.tab !== 'player-status' && !OFFER_TABS.includes(state.tab)) render();
+  }
   if (changed) invalidateCollection();
 }
 function invalidateCollection() {
   state.collectionDirty = true;
+  state.playerContexts.clear();
   if (collectionTab()) renderKeepCollectionScroll();
+  else if (OFFER_TABS.includes(state.tab)) render();
 }
 function renderKeepCollectionScroll() {
   const tab = state.tab;
@@ -512,10 +535,15 @@ function bestSell(item, mode) {
   }
   return best;
 }
-function traderName(id) {
-  const traders = state.data.economy && state.data.economy.traders;
-  const t = traders && traders[id];
-  return t && t.name ? t.name : String(id == null ? '' : id);
+const traderSlugsById = new Map(Object.entries(globalThis.AquaPlayerState.TRADER_IDS).map(([slug, id]) => [id, slug]));
+function traderName(value) {
+  const id = traderIdFor(value);
+  const entry = state.data.economy?.traders?.[id];
+  const slug = entry?.slug || traderSlugsById.get(id);
+  // Older snapshots use community names in `name` even before the toggle existed.
+  const upstreamName = entry?.nameEn || slug || String(value ?? '');
+  const fallback = state.communityNames ? entry?.name || upstreamName : upstreamName;
+  return globalThis.AquaDisplayNames.traderName(id, fallback, state.communityNames);
 }
 
 /* ===========================================================================
@@ -747,6 +775,7 @@ function renderTab(tab) {
     case 'craft': renderCraft(); break;
     case 'barter': renderBarter(); break;
     case 'resale': renderResale(); break;
+    case 'player-status': renderPlayerStatus(); break;
     case 'collect': renderCollect(); break;
     case 'ritual': renderRitual(); break;
     case 'traits': renderTraits(); break;
@@ -1462,6 +1491,44 @@ function showHideoutDetail(norm) {
 
 /* ---------- 7.6 制作 ---------- */
 
+function renderPlayerStatus() {
+  hideDetail();
+  const host = $('#list-host');
+  const mode = state.mode;
+  if (mountedPlayerEditor?.mode === mode && mountedPlayerEditor.element.parentElement === host) return;
+  const context = state.playerContexts.get(mode);
+  if (!context) {
+    host.innerHTML = '<div class="placeholder">暂时无法读取角色状态。<button type="button" data-act="retry-player-status">重试</button></div>';
+    return;
+  }
+  const element = mountPlayerStatusEditor(host, { mode, context, api, traderName, onSaved(saved) {
+    // A save can finish after another mode or tab has already been opened.
+    state.playerContexts.set(mode, saved);
+    if (state.mode === mode && OFFER_TABS.includes(state.tab)) render();
+  } });
+  mountedPlayerEditor = { mode, element };
+}
+
+function offerTools() {
+  return '<label><input type="checkbox" data-act="only-unlocked"' + (state.onlyUnlocked ? ' checked' : '') +
+    '> 仅已解锁</label><button type="button" data-act="open-player-status">编辑角色状态</button>';
+}
+
+const UNLOCK_COLUMN = {
+  key: 'unlock', label: '解锁条件', sortable: false,
+  cell: ({ missing }) => {
+    if (!missing.length) return '<span class="unlocked-label">已解锁</span>';
+    return '<ul class="missing-unlocks">' + missing.map(({ type, id, level }) => {
+      const message = type === 'station' ? stationLabel(id) + ' Lv ' + level
+        : type === 'trader' ? traderName(id) + ' LL ' + level
+          : type === 'task' ? '完成任务：' + (taskNamesById?.get(id) || id)
+            : type === 'offer-unknown' ? '报价缺少解锁条件'
+              : '角色进度暂不可用';
+      return '<li>' + escapeHtml(message) + '</li>';
+    }).join('') + '</ul>';
+  },
+};
+
 function stationLabel(stationId) {
   const mod = hideoutModules().filter(function (m) { return m.id === stationId; })[0];
   return mod ? hideoutName(mod) : (stationId || '—');
@@ -1489,12 +1556,15 @@ function renderCraft() {
   const mk = state.data.market || {};
   const q = queryTokens(state.q);
   const stationFilter = state.filters.station;
+  const context = state.offerContext;
   const stationSet = {};
   const rows = [];
   for (const c of mk.crafts || []) {
     if (c.mode && c.mode !== recipeMode(state.mode)) continue;
     stationSet[c.stationId] = 1;
     if (stationFilter && c.stationId !== stationFilter) continue;
+    const missing = offerMissingUnlocks('craft', c, context);
+    if (state.onlyUnlocked && missing.length) continue;
     let cost = 0;
     const mats = [];
     for (const r of c.require || []) {
@@ -1518,7 +1588,7 @@ function renderCraft() {
     const row = {
       key: c.id + '|' + (c.mode || 'regular'), rewards: rewards, mats: mats, cost: cost, value: value,
       profit: profit, hours: hours, perHour: hours > 0 ? profit / hours : profit,
-      station: station, stationId: c.stationId, stationLevel: c.level,
+      station: station, stationId: c.stationId, stationLevel: c.level, missing,
     };
     if (q) {
       let hit = matchText(station, q);
@@ -1533,6 +1603,7 @@ function renderCraft() {
     { key: 'rewardCount', label: '产出数量', sortDir: 'desc', align: 'num', value: function (r) { return r.rewards.length ? r.rewards[0].count : null; }, cell: function (r) { return escapeHtml(countsText(r.rewards)); } },
     { key: 'mats', label: '所需材料', sortable: false, cell: function (r) { return matsText(r.mats); } },
     { key: 'station', label: '设施', sortDir: 'asc', value: function (r) { return r.station; }, cell: function (r) { return escapeHtml(r.station) + ' <span class="muted">Lv' + escapeHtml(String(r.stationLevel == null ? '?' : r.stationLevel)) + '</span>'; } },
+    UNLOCK_COLUMN,
     { key: 'hours', label: '耗时(小时)', sortDir: 'asc', align: 'num', value: function (r) { return r.hours; }, cell: function (r) { return r.hours.toFixed(2); } },
     { key: 'cost', label: '材料成本', sortDir: 'desc', align: 'num', value: function (r) { return r.cost; }, cell: function (r) { return rub(r.cost); } },
     { key: 'value', label: '产出价值', sortDir: 'desc', align: 'num', value: function (r) { return r.value; }, cell: function (r) { return rub(r.value); } },
@@ -1542,7 +1613,7 @@ function renderCraft() {
   const stationOpts = Object.keys(stationSet).map(function (id) { return { value: id, label: stationLabel(id) }; });
   stationOpts.sort(function (a, b) { return a.label.localeCompare(b.label, 'zh-Hans-CN'); });
   const tools = '<label>设施 ' + selectHtml('f-station', stationOpts, stationFilter, '全部设施') + '</label>' +
-    '<span class="muted">工具不计入成本 · 价格按 ' + escapeHtml(modeLabel()) + '</span>';
+    offerTools() + '<span class="muted">工具不计入成本 · 价格按 ' + escapeHtml(modeLabel()) + '</span>';
   renderList({
     tabId: 'craft', columns: columns, rows: rows, defaultSort: { key: 'perHour', dir: 'desc' },
     tools: tools, keyOf: function (r) { return r.key },
@@ -1561,12 +1632,15 @@ function renderBarter() {
   const mk = state.data.market || {};
   const q = queryTokens(state.q);
   const traderFilter = state.filters.trader;
+  const context = state.offerContext;
   const traderSet = {};
   const rows = [];
   for (const b of mk.barters || []) {
     if (b.mode && b.mode !== recipeMode(state.mode)) continue;
     traderSet[b.traderId] = 1;
     if (traderFilter && b.traderId !== traderFilter) continue;
+    const missing = offerMissingUnlocks('barter', b, context);
+    if (state.onlyUnlocked && missing.length) continue;
     let cost = 0;
     const mats = [];
     for (const r of b.require || []) {
@@ -1584,10 +1658,10 @@ function renderBarter() {
       rewards.push({ name: it ? it.name : r.item, count: r.count });
     }
     const profit = value - cost;
-    const trader = traderName(b.traderId) || b.trader || '';
+    const trader = traderName(b.traderId || b.trader);
     const row = {
       key: b.id + '|' + (b.mode || 'regular'), rewards: rewards, mats: mats, cost: cost, value: value,
-      profit: profit, trader: trader, traderId: b.traderId, level: b.level,
+      profit: profit, trader: trader, traderId: b.traderId, level: b.level, missing,
       seller: b.targetSellerPrice == null ? null : b.targetSellerPrice,
     };
     if (q) {
@@ -1604,6 +1678,7 @@ function renderBarter() {
     { key: 'mats', label: '所需材料', sortable: false, cell: function (r) { return matsText(r.mats); } },
     { key: 'trader', label: '商人', sortDir: 'asc', value: function (r) { return r.trader; }, cell: function (r) { return escapeHtml(r.trader); } },
     { key: 'level', label: '等级', sortDir: 'desc', align: 'num', value: function (r) { return r.level; }, cell: function (r) { return r.level == null ? '—' : 'Lv ' + r.level; } },
+    UNLOCK_COLUMN,
     { key: 'cost', label: '材料成本', sortDir: 'desc', align: 'num', value: function (r) { return r.cost; }, cell: function (r) { return rub(r.cost); } },
     { key: 'value', label: '目标价值(跳蚤)', sortDir: 'desc', align: 'num', value: function (r) { return r.value; }, cell: function (r) { return rub(r.value); } },
     { key: 'profit', label: '利润', sortDir: 'desc', align: 'num', value: function (r) { return r.profit; }, cell: function (r) { return '<span class="chg ' + (r.profit >= 0 ? 'up' : 'down') + '">' + rub(r.profit) + '</span>'; } },
@@ -1611,7 +1686,7 @@ function renderBarter() {
   const traderOpts = Object.keys(traderSet).map(function (id) { return { value: id, label: traderName(id) }; });
   traderOpts.sort(function (a, b) { return a.label.localeCompare(b.label, 'zh-Hans-CN'); });
   const tools = '<label>商人 ' + selectHtml('f-trader', traderOpts, traderFilter, '全部商人') + '</label>' +
-    '<span class="muted">按 ' + escapeHtml(modeLabel()) + ' 跳蚤价折算</span>';
+    offerTools() + '<span class="muted">按 ' + escapeHtml(modeLabel()) + ' 跳蚤价折算</span>';
   renderList({
     tabId: 'barter', columns: columns, rows: rows, defaultSort: { key: 'profit', dir: 'desc' },
     tools: tools, keyOf: function (r) { return r.key },
@@ -1627,23 +1702,22 @@ function renderBarter() {
 /* ---------- 7.8 倒卖 ---------- */
 
 function renderResale() {
-  const all = (state.data.economy && state.data.economy.items) || [];
+  const all = state.data.economy?.items || [];
+  const snapshot = cashOfferSnapshotFor(state.data.cashUnlocks, state.data.economy, state.mode);
   const q = queryTokens(state.q);
   const rows = [];
   for (const it of all) {
     if (!matchFields(it, ['name', 'short', 'id'], q)) continue;
     const p = priceRec(it, state.mode);
     if (!p || p.last == null) continue;
-    const buys = (p.buy || []).filter(function (x) { return x && x.p != null && x.p > 0; });
-    if (!buys.length) continue;
-    // "商人买入价" = 玩家从商人手里买的最低价，所以取 buy 里的最小值
-    let best = buys[0];
-    for (const x of buys) if (x.p < best.p) best = x;
+    const selected = selectCashOffer(cashOffersFor(it, p.buy, snapshot), state.offerContext, state.onlyUnlocked);
+    if (!selected) continue;
+    const { offer: best, missing } = selected;
     const profit = p.last - best.p;
     if (profit <= 0) continue;
     rows.push({
       key: it.id, it: it, name: it.name,
-      trader: traderName(best.t), buy: best.p, flea: p.last, profit: profit,
+      trader: traderName(best.t), buy: best.p, flea: p.last, profit: profit, missing,
       margin: best.p > 0 ? (profit / best.p) * 100 : null,
     });
   }
@@ -1652,6 +1726,7 @@ function renderResale() {
       return '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.it.short || '') + '</span>';
     } },
     { key: 'trader', label: '买入商人', sortDir: 'asc', value: function (r) { return r.trader; }, cell: function (r) { return escapeHtml(r.trader); } },
+    UNLOCK_COLUMN,
     { key: 'buy', label: '买入价', sortDir: 'asc', align: 'num', value: function (r) { return r.buy; }, cell: function (r) { return rub(r.buy); } },
     { key: 'flea', label: '跳蚤价', sortDir: 'desc', align: 'num', value: function (r) { return r.flea; }, cell: function (r) { return rub(r.flea); } },
     { key: 'profit', label: '单件利润', sortDir: 'desc', align: 'num', value: function (r) { return r.profit; }, cell: function (r) { return '<span class="chg up">' + rub(r.profit) + '</span>'; } },
@@ -1659,9 +1734,10 @@ function renderResale() {
   ];
   renderList({
     tabId: 'resale', columns: columns, rows: rows, defaultSort: { key: 'profit', dir: 'desc' },
+    tools: offerTools() + (snapshot ? '<span class="muted">随包商人报价 · ' + escapeHtml(fmtTime(snapshot.fetchedAt)) + '</span>' : ''),
     limit: 300, keyOf: function (r) { return r.key },
     summary: '共 ' + num(rows.length) + ' 条可倒卖 · 按当前排序取前 300 条 · 价格按 ' + escapeHtml(modeLabel()),
-    emptyText: '当前模式没有可倒卖的物品。',
+    emptyText: state.onlyUnlocked ? '当前模式没有已确认解锁的倒卖报价。旧报价缺少解锁条件时，可刷新资料。' : '当前模式没有可倒卖的物品。',
   });
   hideDetail();
 }
@@ -1852,237 +1928,15 @@ function showCollectDetail(id) {
   showDetail(html);
 }
 
-/* ---------- 7.12 仪式圈（基准价达标、跳蚤成本最低的一维 DP） ---------- */
+/* ---------- 7.12 仪式圈 ---------- */
 
-function nowMs() {
-  try {
-    if (typeof performance !== 'undefined' && performance && performance.now) return performance.now();
-  } catch (e) { /* 没有 performance 就用 Date.now（老环境/测试 stub） */ }
-  return Date.now();
-}
-
-// 把基准价按 1000 向下取整成"桶"：
-//   floor 而不是 round/ceil 是为了让 sum(base) >= sum(bucket)*1000 恒成立，
-//   这样只要桶和 >= ceil(阈值/1000)，真实基准价合计就一定达标（不达标就是算错）。
-// 每件物品最多买 limit 件 => 一维多重背包 + 最小成本，用单调队列把"上一件物品"的转移压到 O(桶数)。
-// 候选先做现实性过滤（否则 DP 会去捡 1 ₽ 的孤品挂单，结果看着像 bug）：
-//   - 当前价 < 基准价 10% 的丢掉；
-//   - 报价数 offers 有值且 < 5 的丢掉。
-function computeRitual(threshold, mode, perItemLimit) {
-  const t0 = nowMs();
-  const lim = toNum(perItemLimit);
-  const limit = Math.max(1, Math.min(50, lim == null ? 5 : Math.round(lim)));
-  const all = (state.data.economy && state.data.economy.items) || [];
-  const list = [];
-  let skipPrice = 0;
-  let skipOffers = 0;
-  for (const it of all) {
-    const q = priceRec(it, mode);
-    if (!q || q.base == null || q.base <= 0) continue;
-    const cost = fleaPrice(it, mode);
-    if (!(cost > 0)) continue;
-    if (cost < q.base * 0.10) { skipPrice++; continue; }
-    if (q.offers != null && q.offers < 5) { skipOffers++; continue; }
-    const bucket = Math.floor(q.base / 1000);
-    if (bucket < 1) continue;
-    list.push({ id: it.id, name: it.name, icon: it.icon, base: q.base, cost: cost, bucket: bucket, offers: q.offers == null ? null : q.offers });
-  }
-  const targetBuckets = Math.ceil(threshold / 1000);
-  const cap = targetBuckets + 26;   // +26 桶的余量：允许略微冲高，换更便宜的方案
-  const n = list.length;
-  const W = cap + 1;
-  let dp = new Float64Array(W);     // 只考虑前 i 件时的最小成本（按桶和）
-  let ndp = new Float64Array(W);    // 加上第 i 件之后
-  for (let b = 0; b < W; b++) dp[b] = Infinity;
-  dp[0] = 0;
-  // cntAll[i*W+b] = 只考虑前 i 件时，达到桶和 b 用了第 i 件几件（回溯用；limit <= 50 装得进 Int8）
-  const cntAll = new Int8Array(n * W);
-  const deqIdx = new Int32Array(W);  // 单调队列：桶序号 k
-  const deqVal = new Float64Array(W);
-  for (let i = 0; i < n; i++) {
-    const w = list[i].bucket;
-    const c = list[i].cost;
-    ndp.set(dp);
-    const row = i * W;
-    if (w <= cap) {
-      for (let r = 0; r < w; r++) {
-        let head = 0;
-        let tail = 0;
-        for (let k = 0; r + k * w <= cap; k++) {
-          const b = r + k * w;
-          const val = dp[b] - k * c;
-          while (tail > head && deqVal[tail - 1] >= val) tail--;
-          deqIdx[tail] = k;
-          deqVal[tail] = val;
-          tail++;
-          const minJ = k - limit;
-          while (tail > head && deqIdx[head] < minJ) head++;
-          if (tail > head) {
-            const cand = deqVal[head] + k * c;
-            if (cand < ndp[b]) {
-              ndp[b] = cand;
-              cntAll[row + b] = k - deqIdx[head];
-            }
-          }
-        }
-      }
-    }
-    const tmp = dp;
-    dp = ndp;
-    ndp = tmp;
-  }
-  let bestB = -1;
-  let bestCost = Infinity;
-  for (let b = targetBuckets; b <= cap; b++) {
-    if (dp[b] < bestCost) { bestCost = dp[b]; bestB = b; }
-  }
-  const counts = new Map();
-  if (bestB >= 0 && isFinite(bestCost)) {
-    let b = bestB;
-    for (let i = n - 1; i >= 0; i--) {
-      const k = cntAll[i * W + b];
-      if (k > 0) {
-        counts.set(i, k);
-        b -= k * list[i].bucket;
-      }
-    }
-  }
-  // 单件基准价就够阈值、但桶数超出 DP 窗口的物品也参与比较（否则会漏掉"一件顶十件"的贵件）
-  let singleIdx = -1;
-  let singleCost = Infinity;
-  for (let i = 0; i < n; i++) {
-    if (list[i].base >= threshold && list[i].cost < singleCost) { singleCost = list[i].cost; singleIdx = i; }
-  }
-  if (singleIdx >= 0 && (!counts.size || singleCost < bestCost)) {
-    counts.clear();
-    counts.set(singleIdx, 1);
-    bestCost = singleCost;
-  }
-  const rows = [];
-  let baseSum = 0;
-  let costSum = 0;
-  let qty = 0;
-  counts.forEach(function (c, i) {
-    const it = list[i];
-    const sub = it.cost * c;
-    baseSum += it.base * c;
-    costSum += sub;
-    qty += c;
-    rows.push({
-      key: it.id + '#' + i, id: it.id, name: it.name, icon: it.icon,
-      qty: c, unit: it.cost, subtotal: sub, base: it.base, baseSubtotal: it.base * c,
-    });
-  });
-  return {
-    threshold: threshold, limit: limit, items: rows, baseSum: baseSum, costSum: costSum, qty: qty,
-    over: baseSum - threshold, ms: nowMs() - t0, candidates: list.length,
-    skipPrice: skipPrice, skipOffers: skipOffers, noSolution: counts.size === 0,
-  };
-}
-
-function scheduleRitual(key) {
-  if (state.ritual.pending === key) return;
-  state.ritual.pending = key;
-  // 放到下一个 tick：先把"计算中…"刷到屏幕上，DP 再阻塞也看得见
-  setTimeout(function () {
-    state.ritual.pending = null;
-    let plan = null;
-    try {
-      plan = computeRitual(state.ritual.threshold, state.mode, state.ritual.limit);
-    } catch (e) {
-      console.error('[资料库] 仪式圈计算失败', e);
-      plan = { error: true, items: [], baseSum: 0, costSum: 0, qty: 0, over: 0, ms: 0, threshold: state.ritual.threshold,
-        limit: state.ritual.limit, candidates: 0, skipPrice: 0, skipOffers: 0, noSolution: true };
-    }
-    state.ritual.plan = plan;
-    state.ritual.planFor = key;
-    if (state.tab === 'ritual') render();
-  }, 0);
-}
-
-// 阈值/每件上限一变就丢掉缓存，下一次渲染重新排 DP
-function setRitualThreshold(v) {
-  const n = Math.max(10000, Math.min(2000000, Math.round(Number(v) || 400000)));
-  if (n === state.ritual.threshold) return;
-  state.ritual.threshold = n;
-  state.ritual.plan = null;
-  state.ritual.planFor = null;
-  render();
-}
-function setRitualLimit(v) {
-  const n = Math.max(1, Math.min(50, Math.round(Number(v) || 5)));
-  if (n === state.ritual.limit) return;
-  state.ritual.limit = n;
-  state.ritual.plan = null;
-  state.ritual.planFor = null;
-  render();
-}
-
-const RITUAL_COLUMNS = [
-  { key: 'icon', label: '', sortable: false, width: '34px', cell: function (r) { return itemIconHtml(r); } },
-  { key: 'name', label: '物品', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
-    return '<span class="cell-name">' + escapeHtml(r.name) + '</span>';
-  } },
-  { key: 'qty', label: '数量', sortDir: 'desc', align: 'num', value: function (r) { return r.qty; }, cell: function (r) { return num(r.qty); } },
-  { key: 'unit', label: '跳蚤单价', sortDir: 'asc', align: 'num', value: function (r) { return r.unit; }, cell: function (r) { return rub(r.unit); } },
-  { key: 'subtotal', label: '跳蚤小计', sortDir: 'desc', align: 'num', value: function (r) { return r.subtotal; }, cell: function (r) { return rub(r.subtotal); } },
-  { key: 'base', label: '基准价单价', sortDir: 'asc', align: 'num', value: function (r) { return r.base; }, cell: function (r) { return rub(r.base); } },
-  { key: 'baseSubtotal', label: '基准价小计', sortDir: 'desc', align: 'num', value: function (r) { return r.baseSubtotal; }, cell: function (r) { return rub(r.baseSubtotal); } },
-];
-
+const ritualUI = createRitualUI(api, $('#list-host'), render);
 function renderRitual() {
-  const key = state.ritual.threshold + '|' + state.ritual.limit + '|' + state.mode;
-  if (state.ritual.plan && state.ritual.planFor === key) { renderRitualView(state.ritual.plan); return; }
-  if (state.ritual.planFor !== key) scheduleRitual(key);
-  renderRitualView(null);
-}
-
-function renderRitualView(plan) {
-  const th = state.ritual.threshold;
-  const limit = state.ritual.limit;
-  const q = queryTokens(state.q);
-  const tools = '<div class="ritual-head">' +
-    '<label>献祭阈值 <input type="number" id="ritual-num" min="10000" max="2000000" step="1000" value="' + th + '" /> ₽</label>' +
-    '<input type="range" id="ritual-range" min="10000" max="2000000" step="1000" value="' + th + '" title="拖动后松手才会重算" />' +
-    '<label>每件上限 <input type="number" id="ritual-limit" min="1" max="50" step="1" value="' + limit + '" title="同一件物品最多买几件" /> 件</label>' +
-    '<button type="button" data-act="ritual-preset" data-value="350001">350,001</button>' +
-    '<button type="button" data-act="ritual-preset" data-value="400000">400,000</button>' +
-    '<span class="muted">已排除异常挂单</span>' +
-    '</div>';
-  let summary;
-  const rows = [];
-  if (!plan) {
-    summary = '<span class="computing">计算中…</span>';
-  } else if (plan.error) {
-    summary = '计算出错了，换个阈值或模式再试。';
-  } else if (plan.noSolution) {
-    summary = '<span class="chg down">当前约束下凑不到这个阈值，试试降低阈值或放宽每件上限。</span>';
-  } else {
-    summary = '基准价合计 <b>' + rub(plan.baseSum) + '</b>（比阈值高 ' + rub(plan.over) + '）· 跳蚤成本合计 <b>' + rub(plan.costSum) +
-      '</b> · 物品 ' + num(plan.qty) + ' 件 / ' + num(plan.items.length) + ' 种 · ' + escapeHtml(modeLabel()) + ' 价格';
-    for (const r of plan.items) {
-      if (q && !matchText(r.name, q)) continue;
-      rows.push(r);
-    }
-  }
-  renderList({
-    tabId: 'ritual', columns: RITUAL_COLUMNS, rows: rows, defaultSort: { key: 'subtotal', dir: 'desc' },
-    tools: tools, summary: summary, keyOf: function (r) { return r.key; },
-    emptyText: plan
-      ? (plan.error ? '计算失败。' : (plan.noSolution ? '当前约束下凑不到这个阈值，试试降低阈值或放宽每件上限。' : '没有匹配的物品。'))
-      : '计算中…',
-    wire: function (host) {
-      const numEl = host.querySelector('#ritual-num');
-      const rangeEl = host.querySelector('#ritual-range');
-      const limitEl = host.querySelector('#ritual-limit');
-      if (numEl) numEl.addEventListener('change', function () { setRitualThreshold(numEl.value); });
-      if (rangeEl) {
-        // 拖动时只同步数字框，松手（change）才重算：否则每动一下都重渲染，滑块会"断"
-        rangeEl.addEventListener('input', function () { if (numEl) numEl.value = rangeEl.value; });
-        rangeEl.addEventListener('change', function () { setRitualThreshold(rangeEl.value); });
-      }
-      if (limitEl) limitEl.addEventListener('change', function () { setRitualLimit(limitEl.value); });
-    },
+  const query = queryTokens(state.q);
+  ritualUI.draw({
+    items: state.data.economy?.items || [], mode: state.mode, modeLabel: modeLabel(),
+    matches: name => !query || matchText(name, query),
+    iconUrl: row => row.icon && /^[a-zA-Z0-9_.-]+$/.test(row.icon) ? 'app://data/item-icons/' + row.icon : '',
   });
   hideDetail();
 }
@@ -2430,6 +2284,7 @@ function paintDataTime() {
 function switchTab(id) {
   if (!TABS.some(function (t) { return t.id === id; })) return;
   if (state.tab !== id) {
+    pendingGoto = null;
     state.tab = id;
     if (collectionTab()) state.collectionDirty = true;
     state.pages[id] = state.pages[id] || 1;
@@ -2507,7 +2362,7 @@ function onGoto(o) {
   // 窗口刚打开时 economy 还没到，先记下来，等它加载完再跳（见 ensureDump）。
   // 搜索文字(q)和跳转物品(id)都依赖 economy 数据才能出结果，一并等待。
   if ((o.id || (o.q != null && o.q !== '')) && !state.data.economy) pendingGoto = o;
-  else applyGoto(o);
+  else { pendingGoto = null; applyGoto(o); }
   render();
 }
 
@@ -2621,6 +2476,10 @@ function wireChrome() {
     else if (act === 'open-url') {
       e.preventDefault();
       api.openExternal(el.getAttribute('data-url'));
+    } else if (act === 'open-player-status') {
+      switchTab('player-status');
+    } else if (act === 'retry-player-status') {
+      render();
     } else if (act === 'collection-shot') {
       collectionAction(async () => {
         if (!await api.openCollectionShot(el.getAttribute('data-tab'))) throw new Error('Cannot open collection screenshot');
@@ -2638,11 +2497,15 @@ function wireChrome() {
       state.traits.selected = [];
       saveTraitsState();
       renderKeepPageScroll();
-    } else if (act === 'ritual-preset') {
-      setRitualThreshold(Number(el.getAttribute('data-value')));
     }
   });
   document.addEventListener('change', function (e) {
+    if (e.target.matches('[data-act="only-unlocked"]')) {
+      state.onlyUnlocked = e.target.checked;
+      for (const tab of OFFER_TABS) state.pages[tab] = 1;
+      render().then(() => $('#list-host [data-act="only-unlocked"]')?.focus());
+      return;
+    }
     const level = e.target.closest('[data-act="collection-level"]');
     if (level) {
       collectionAction(mode => api.updateHideoutLevels(mode, { [level.getAttribute('data-module')]: level.value === '' ? null : Number(level.value) }));
@@ -2656,7 +2519,6 @@ function wireChrome() {
     if (e.key === 'Escape') hideDetail();
   });
 
-  api.onLibraryGoto(onGoto);
   api.onState(collectionStateChanged);
   api.onQuestInventoryChanged(invalidateCollection);
   api.onLibraryCollectionChanged(invalidateCollection);
@@ -2679,6 +2541,7 @@ async function render() {
   paintMode();
   paintDataTime();
   $('#q').placeholder = tab.ph || '搜索…';
+  $('#q').disabled = tab.id === 'player-status';
 
   const host = $('#list-host');
   let loading = false;
@@ -2694,6 +2557,7 @@ async function render() {
   tab = TABS.filter(function (t) { return t.id === state.tab; })[0] || tab;
   paintTabs();
   $('#q').placeholder = tab.ph || '搜索…';
+  $('#q').disabled = tab.id === 'player-status';
 
   for (const key of tab.dumps) {
     if (!state.data[key]) { showMissing(key, tab); return; }
@@ -2709,6 +2573,28 @@ async function render() {
       state.collectionDirty = false;
       paintMode();
     }
+    const offers = OFFER_TABS.includes(tab.id);
+    if (offers || tab.id === 'player-status') {
+      const mode = state.mode;
+      // Preserve the manual draft when state or prices update in the background.
+      if (!state.playerContexts.has(mode) && (offers || mountedPlayerEditor?.mode !== mode || mountedPlayerEditor.element.parentElement !== host)) {
+        let context;
+        try { context = await api.getProgressContext(mode); }
+        catch (error) { console.warn('[资料库] 读取角色进度失败', error); }
+        if (seq !== renderSeq) return;
+        if (context) state.playerContexts.set(mode, context);
+      }
+      const context = state.playerContexts.get(mode);
+      if (context) state.communityNames = context.communityNames !== false;
+      if (offers) {
+        await Promise.all([ensureDump('quests'), ...(tab.id === 'resale' ? [ensureDump('cashUnlocks')] : [])]);
+        if (seq !== renderSeq) return;
+        if (!taskNamesById && state.data.quests) {
+          taskNamesById = new Map((state.data.quests.tasks || []).map(task => [task.id, task.name]));
+        }
+        state.offerContext = context ? unlockContext(context, hideoutModules()) : null;
+      }
+    }
     renderTab(tab);
   } catch (e) {
     if (seq !== renderSeq) return;
@@ -2719,6 +2605,13 @@ async function render() {
 }
 
 async function init() {
+  // did-finish-load can deliver a settings deep link before getState resolves.
+  let booting = true;
+  let initialGoto = null;
+  api.onLibraryGoto(options => {
+    if (booting) initialGoto = options;
+    else onGoto(options);
+  });
   // 初始模式：用户上次的手动选择优先；没有记录则用主进程判定的当前游戏模式
   // （日志认不出 PVP 赛季，所以 PVPS 只可能来自用户上次的手动选择或主进程的手动锁定）
   const saved = lsGet(LS_MODE, null);
@@ -2733,7 +2626,9 @@ async function init() {
   loadCollect();
   loadTraitsState();
   wireChrome();
-  render();
+  booting = false;
+  if (initialGoto) onGoto(initialGoto);
+  else render();
   // 钥匙 -> 地图名索引（主进程现算）：到货后如果正停在钥匙页就重画一次，
   // 这样"搜地图名筛钥匙"从第一眼就可用，不用等用户切页签。
   api.keyMapIndex().then(function (m) {

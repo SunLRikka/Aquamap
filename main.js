@@ -132,6 +132,11 @@ const { FITNESS_MACRO_DELAYS, normalizeFitnessDelays, runFitnessMacro } = requir
 const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filterHideoutNeeds, filterTaskNeeds } = require('./src/ocr-needs');
 const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
+const { normalizePlayerStatus } = require('./renderer/common/player-state');
+const { recognizeTraderStatusCrops } = require('./src/trader-status-ocr');
+const { traderName: resolveTraderName } = require('./renderer/common/display-names');
+const { normalizeRitualPresets } = require('./renderer/common/ritual-plan');
+const { buildConversionIndex, bestConversionHint, withBackpackConversionHints } = require('./src/profitable-conversions');
 const { recognizeHideoutBar, mergeHideoutCards } = require('./src/hideout-shot');
 const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, allTaskNeedRowsFor } = require('./src/quest-inventory');
 const { recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
@@ -1462,6 +1467,7 @@ let hideoutModules = null;   // market-dump.hideout.modules 原样留着：设�
 let needsLoaded = false;
 // 交换配方（market-dump.barters）按"产出物品"翻过来：拿它查"这把钥匙怎么来的"
 let barterByReward = null;
+let conversionIndex = null;
 
 /**
  * 读 JSON，遇到 Windows 上的短暂占用自动重试。
@@ -1515,6 +1521,7 @@ function ensureNeedsIndex() {
       hideoutModules = (mkt && mkt.hideout && mkt.hideout.modules) || [];
       hideoutNeedIndex = buildHideoutIndex(hideoutModules);
       barterByReward = new Map();
+      conversionIndex = buildConversionIndex(mkt);
       for (const b of (mkt && mkt.barters) || []) {
         for (const rw of (b && b.reward) || []) {
           if (!rw || !rw.item) continue;
@@ -1532,6 +1539,7 @@ function ensureNeedsIndex() {
     hideoutNeedIndex = null;
     hideoutModules = null;
     barterByReward = null;
+    conversionIndex = null;
     appLog(`[needs] market-dump.json 读取失败（30 秒后自动重试）：${(e && e.message) || e}`);
   }
   if (ok) { needsLoaded = true; needsRetryAt = 0; }
@@ -1617,6 +1625,7 @@ function clearEconIndexes() {
   hideoutNeedIndex = null;
   hideoutModules = null;
   barterByReward = null;
+  conversionIndex = null;
 }
 
 /** 当前生效的模式键（主进程各处读"这个模式的进度/等级"都用它） */
@@ -1627,6 +1636,16 @@ function effectiveHideoutLevels(mode) {
 
 function currentGameMode() {
   return isMode(state.gameMode) ? state.gameMode : 'regular';
+}
+
+function playerProgressContext(mode) {
+  if (!isMode(mode)) throw new Error('Invalid player progress mode');
+  return {
+    playerStatus: settings.playerStatusByMode[mode],
+    hideoutLevels: effectiveHideoutLevels(mode),
+    doneTaskIds: [...inventoryDoneIds(mode)],
+    communityNames: settings.communityNames !== false,
+  };
 }
 
 /** 某件物品的任务需求 + 藏身处需求（给浮窗用；没数据就返回空） */
@@ -1745,9 +1764,11 @@ async function previewStashShot(e, request) {
   if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string') || new Set(ids).size !== ids.length) {
     throw new Error('无效截图选择');
   }
-  if (questShotBusy) throw new Error('OCR 正在识别，请稍后重试');
+  if (ocrScanEntries.has('stash')) throw new Error('仓库截图正在识别');
+  const report = scanProgressReporter(e.sender, 'stash', request.requestId);
+  let capture = null;
   stashPreview = null;
-  questShotBusy = true;
+  ocrScanEntries.add('stash');
   try {
     let files;
     if (ids.length) {
@@ -1756,10 +1777,11 @@ async function previewStashShot(e, request) {
       if (ids.some(id => !captured.has(id))) throw new Error('截图会话中没有选中的文件');
       const selected = new Set(ids);
       files = questShot.files.filter(file => selected.has(file.name)).map(file => file.path);
+      capture = detachQuestShot();
     } else {
       const picked = await dialog.showOpenDialog({ title: '选择仓库截图', properties: ['openFile', 'multiSelections'], filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }] });
       if (picked.canceled || !picked.filePaths.length) return null;
-      files = picked.filePaths.map(file => ({ file, time: fs.statSync(file).mtimeMs }))
+      files = (await Promise.all(picked.filePaths.map(async file => ({ file, time: (await fs.promises.stat(file)).mtimeMs }))))
         .sort((a, b) => a.time - b.time || a.file.localeCompare(b.file, undefined, { numeric: true }))
         .map(entry => entry.file);
     }
@@ -1772,8 +1794,9 @@ async function previewStashShot(e, request) {
       if (!Object.hasOwn(table, itemId)) table[itemId] = [];
     }
     const results = [];
-    for (const file of files) {
-      const img = readNativeImage(file);
+    for (const [i, file] of files.entries()) {
+      report({ done: i, total: files.length, phase: 'image' });
+      const img = await readScanImage(file);
       if (img.isEmpty()) throw new Error('无法读取截图，请确认文件格式');
       const { width, height } = img.getSize();
       // 旧版离线 OCR helper 使用 ASCII 文件路径。手选包含中文的路径时，
@@ -1782,17 +1805,17 @@ async function previewStashShot(e, request) {
       let result;
       try {
         if (/[^\x00-\x7F]/.test(file)) {
-          fs.mkdirSync(QUEST_SHOT_TMP_ROOT, { recursive: true });
-          scratch = fs.mkdtempSync(path.join(QUEST_SHOT_TMP_ROOT, 'stash-'));
+          await fs.promises.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
+          scratch = await fs.promises.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT, 'stash-'));
           ocrFile = path.join(scratch, 'capture' + path.extname(file).toLowerCase());
-          fs.copyFileSync(file, ocrFile);
+          await fs.promises.copyFile(file, ocrFile);
         }
         result = await recognizeStashImage({ width, height, pixels: img.toBitmap(), roiMode,
           byText: econByText, taskItems: table, loadItemIcon: loadStashItemIcon, ocrBox: box => runOcrFile(ocrFile, box) });
       } finally {
         if (scratch) {
-          try { fs.unlinkSync(ocrFile); } catch {}
-          try { fs.rmdirSync(scratch); } catch {}
+          await fs.promises.unlink(ocrFile).catch(() => {});
+          await fs.promises.rmdir(scratch).catch(() => {});
         }
       }
       results.push(result);
@@ -1817,7 +1840,10 @@ async function previewStashShot(e, request) {
     });
     stashPreview = { mode, sender: e.sender, rows };
     return { mode, rows, unresolved, images: files.length };
-  } finally { questShotBusy = false; }
+  } finally {
+    ocrScanEntries.delete('stash');
+    if (capture) await disposeScanCapture(capture);
+  }
 }
 function confirmStashShot(e, request) {
   const { mode } = inventoryRequest(e, { ...request, scope: 'stash' }, 'scope');
@@ -2131,9 +2157,9 @@ function priceSummary(item, mode) {
   return out;
 }
 
-function traderName(id) {
+function traderName(id, fallback) {
   const t = econTraders && econTraders[id];
-  return t && t.name ? t.name : String(id == null ? '' : id);
+  return resolveTraderName(t?.slug || id, t?.name || fallback || String(id ?? ''), settings?.communityNames !== false);
 }
 
 /**
@@ -2167,6 +2193,11 @@ function readNativeImage(file) {
   return nativeImage.createEmpty();
 }
 
+async function readScanImage(file) {
+  try { return nativeImage.createFromBuffer(await fs.promises.readFile(file)); }
+  catch { return nativeImage.createEmpty(); }
+}
+
 async function runOcrFile(file, box) {
   if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) {
     await initPaddleOcr();
@@ -2189,12 +2220,40 @@ let questShot = null;                 // { id, dir, mode, files: [{ name, path, 
 let questTasks = null;                // quests-dump.json 的 tasks（懒加载）
 let questItemNames = null;
 let questShotSeq = 0;                 // 每次会话递增，避免迟到的广播串到下一轮
-/**
- * 正在跑 OCR 识别（识别任务截图期间）。
- * 这段时间必须**禁掉查价**：PaddleOCR 是单进程串行服务，两条请求同时在管道里
- * 会互相读到对方的输出（串包），任务识别和查价都会出错。查价那边会直接弹个提示。
- */
-let questShotBusy = false;
+// 截图采集共用 PrintScreen 路由，提交后各入口独立。OCR 管道由 paddleRequest 串行化。
+const ocrScanEntries = new Set();
+function scanProgressReporter(sender, entry, requestId) {
+  if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(requestId)) return () => {};
+  return progress => {
+    if (!sender.isDestroyed()) sender.send('ocr-scan:progress', { ...progress, entry, requestId });
+  };
+}
+
+function detachQuestShot() {
+  const shot = questShot;
+  questShot = null;
+  if (stashShotOwner && stashOwnerDestroyed) stashShotOwner.removeListener('destroyed', stashOwnerDestroyed);
+  stashShotOwner = null;
+  stashOwnerDestroyed = null;
+  return { shot, originalDir: settings?.autoDeleteScreenshots ? settings.screenshotsPath : null };
+}
+
+async function disposeScanCapture({ shot, originalDir }) {
+  if (!shot) return;
+  // 采用采集时的原始路径。改设置或切换采集入口不能清理另一轮的截图。
+  if (originalDir && originalDir === shot.originalDir) {
+    for (const file of shot.files) await fs.promises.unlink(path.join(originalDir, file.name)).catch(() => {});
+  }
+  const expected = questShotTempDir(shot.id);
+  if (shot.dir !== expected || !/^\d+-\d+$/.test(String(shot.id))) return;
+  try {
+    const root = await fs.promises.realpath(QUEST_SHOT_TMP_ROOT);
+    const resolved = await fs.promises.realpath(expected);
+    if (resolved === path.join(root, shot.id)) await fs.promises.rm(resolved, { recursive: true, force: true });
+  } catch (error) {
+    if (error.code !== 'ENOENT') appLog('[quest-shot] 清理失败：' + error.message);
+  }
+}
 
 function questShotTempDir(id) {
   return path.join(QUEST_SHOT_TMP_ROOT, String(id));
@@ -2219,12 +2278,10 @@ function verifyStashShotSender(e) {
 
 function removeCollectedShot(name, stash) {
   if (!questShot || (questShot.mode === 'stash') !== stash) return emptyShotSnapshot();
-  if (!questShotBusy) {
-    const i = questShot.files.findIndex((f) => f.name === name);
-    if (i >= 0) {
-      try { fs.unlinkSync(questShot.files[i].path); } catch {}
-      questShot.files.splice(i, 1);
-    }
+  const i = questShot.files.findIndex((f) => f.name === name);
+  if (i >= 0) {
+    try { fs.unlinkSync(questShot.files[i].path); } catch {}
+    questShot.files.splice(i, 1);
   }
   return questShotSnapshot();
 }
@@ -2242,25 +2299,22 @@ function questShotCleanup() {
 /** 开一轮：建临时目录，之后每来一张新截图就复制进去。
  *  换模式 = 换一整轮（角色页和商人页的截图混在一起识别没有意义）。 */
 function questShotStart(mode) {
-  if (questShotBusy) return questShotSnapshot();
   questShotCleanup();
   questShotSeq += 1;
   const id = `${Date.now()}-${questShotSeq}`;
   const dir = questShotTempDir(id);
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { appLog(`[quest-shot] 建临时目录失败：${e.message}`); }
   const m = ['trader', 'hideout', 'stash'].includes(mode) ? mode : 'character';
-  questShot = { id, dir, mode: m, files: [] };
+  questShot = { id, dir, mode: m, originalDir: settings.screenshotsPath, files: [] };
   appLog(`[quest-shot] 开始收集截图（${m}，不限张数）dir=${dir}`);
   return questShotSnapshot();
 }
 
 /** 关一轮：删临时目录（识别结果已经拿走了，图不用留） */
 function questShotStop() {
-  // 识别中不许删：正在逐张读这些文件，删了后面全部失败。等识别结束再关。
-  if (questShotBusy) return questShotSnapshot();
   // 用户 2026-11-15：添加完成后，游戏截图目录里的**原图**也要删掉（不然越攒越多）。
   // 跟「自动删除截图文件」同一个开关 —— 没勾的用户显然想留着自己看，别替他删。
-  if (settings && settings.autoDeleteScreenshots && questShot && questShot.files.length) {
+  if (settings?.autoDeleteScreenshots && questShot?.files.length && questShot.originalDir === settings.screenshotsPath) {
     let n = 0;
     for (const f of questShot.files) {
       const src = path.join(settings.screenshotsPath, f.name);
@@ -2370,41 +2424,34 @@ async function recognizeTraderImage(f, onRow) {
   return out;
 }
 
-/** 把识别进度推给弹窗（商人页是逐行识别，光报"第几张"看着像卡死） */
-function broadcastQuestShotProgress(p) {
-  if (mainWin && !mainWin.isDestroyed()) {
-    try { mainWin.webContents.send('quest-shot:progress', p); } catch {}
-  }
-}
-
-/** 识别本轮所有截图，返回匹配结果 */
-async function questShotRecognize() {
+/** 识别已提交的截图。先移交临时文件，避免切换入口时删除进行中的批次。 */
+async function questShotRecognize(event, request) {
+  verifyStashShotSender(event);
   if (!questShot || questShot.mode === 'stash') return { ok: false, error: '没有正在进行的截图会话' };
   if (!questShot.files.length) return { ok: false, error: '还没有截到图' };
-  if (questShotBusy) return { ok: false, error: '正在识别中，请稍等' };
-  // 现在只有 PaddleOCR 一个引擎了：没就绪就直接报错，
-  // 别让用户干等一分钟最后收获一堆「识别失败」。
-  if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
-  if (!paddleProc || !paddleReady) {
-    appLog('[quest-shot] 识别中止：OCR 引擎未就绪');
-    return { ok: false, error: 'OCR 引擎未就绪（ONNX OCR 加载失败），稍后再试' };
-  }
-  const files = [...questShot.files];
-  const mode = questShot.mode;
+  const entry = questShot.mode === 'hideout' ? 'hideout' : 'task';
+  if (request?.entry !== entry) return { ok: false, error: '截图入口已切换，请重新收集' };
+  if (ocrScanEntries.has(entry)) return { ok: false, error: '此入口正在识别' };
+  const capture = detachQuestShot();
+  const { files, mode } = capture.shot;
+  const report = scanProgressReporter(event.sender, entry, request.requestId);
   const hideoutCards = [];
   const lines = [];
   let failed = 0;
   const t0 = Date.now();
-  // 整个识别期间禁掉查价（见 questShotBusy 的注释）：Paddle 是单进程串行服务，
-  // 两条请求同时塞进管道会互相读到对方的输出。finally 保证异常时也能恢复。
-  questShotBusy = true;
-  appLog(`[quest-shot] 开始识别 ${files.length} 张（${mode}；识别期间查价已暂停）`);
+  ocrScanEntries.add(entry);
+  appLog(`[quest-shot] 开始识别 ${files.length} 张（${mode}）`);
   try {
+    if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
+    if (!paddleProc || !paddleReady) {
+      appLog('[quest-shot] OCR 引擎未就绪');
+      return { ok: false, error: 'OCR 引擎未就绪（ONNX OCR 加载失败），稍后再试' };
+    }
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      broadcastQuestShotProgress({ done: i, total: files.length, row: 0, rows: 0, phase: 'image' });
+      report({ done: i, total: files.length, phase: 'image' });
       if (mode === 'hideout') {
-        const img = readNativeImage(f.path);
+        const img = await readScanImage(f.path);
         if (img.isEmpty()) { failed++; continue; }
         const { width, height } = img.getSize();
         const cards = await recognizeHideoutBar(width, height, img.toBitmap(), box => runOcrFile(f.path, box));
@@ -2412,7 +2459,7 @@ async function questShotRecognize() {
         hideoutCards.push(...cards);
       } else if (mode === 'trader') {
         const rows = await recognizeTraderImage(f, (row, rows) => {
-          broadcastQuestShotProgress({ done: i, total: files.length, row, rows, phase: 'row' });
+          report({ done: i, total: files.length, row, rows, phase: 'row' });
         });
         if (!rows.length) { failed++; appLog(`[quest-shot] 第 ${i + 1} 张没切出任务行：${f.name}`); }
         for (const r of rows) lines.push(r);
@@ -2424,7 +2471,8 @@ async function questShotRecognize() {
       }
     }
   } finally {
-    questShotBusy = false;
+    ocrScanEntries.delete(entry);
+    await disposeScanCapture(capture);
   }
   if (mode === 'hideout') return { ok: true, mode, images: files.length, failed, matched: mergeHideoutCards(hideoutCards) };
   const index = buildQuestIndex(ensureQuestTasks());
@@ -3189,6 +3237,11 @@ function loadSettings() {
     // 注意网关**不可靠**：赛季会话的主网关可能是 gw-pvp（312 次）而赛季网关只有 28 次；
     // PVE 会话的主网关反而可能是 gw-pvp-season（466 次）。所以 Session mode 才是主证据。
     gameMode: 'auto',
+    playerStatusByMode: {},
+    ritualPresets: [],
+    communityNames: true,
+    showHostCallouts: true,
+    profitableConversionHints: true,
     gameModeDefaultRev: 0,      // 老存档一次性迁移标记（见 loadSettings），别删
     markerScale: 0.5,           // 标记大小乘数
     // 图例里单独调的倍率（用户 2026-11-15）：marker group key -> 1~4。没调过的类不出现。
@@ -3462,6 +3515,9 @@ function loadSettings() {
   merged.peerColors = normalizePeerColors(merged.peerColors);
   merged.hotkeyEnabled = mergeHotkeyEnabled({}, merged.hotkeyEnabled);
   Object.assign(merged, normalizeBackpackSettings(merged));
+  merged.ritualPresets = normalizeRitualPresets(merged.ritualPresets);
+  merged.playerStatusByMode = Object.fromEntries(INVENTORY_MODES.map(mode =>
+    [mode, normalizePlayerStatus(merged.playerStatusByMode?.[mode])]));
   return merged;
 }
 
@@ -6287,6 +6343,33 @@ function verifyLibrarySender(event) {
       event.senderFrame.url !== 'app://renderer/library.html') throw new Error('Invalid library sender');
 }
 
+let traderStatusScanRunning = false;
+async function scanTraderStatus(event) {
+  verifyLibrarySender(event);
+  if (traderStatusScanRunning) throw new Error('商人截图正在识别');
+  traderStatusScanRunning = true;
+  try {
+    const pick = await dialog.showOpenDialog(libraryWin, {
+      title: '选择商人总览截图', properties: ['openFile'],
+      filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }],
+    });
+    const file = pick.filePaths[0];
+    if (pick.canceled || !file) return { canceled: true, screenshots: [] };
+    const stat = await fs.promises.stat(file);
+    if (!stat.isFile() || stat.size > 64 * 1024 * 1024) throw new Error('请选择不超过 64 MB 的截图文件');
+    const image = await readScanImage(file);
+    if (image.isEmpty()) throw new Error('无法读取商人截图');
+    if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
+    if (!paddleProc || !paddleReady) throw new Error('OCR 引擎未就绪，请稍后重试');
+    const raw = await paddleRequest(JSON.stringify({ file }), 60000);
+    let details;
+    try { details = JSON.parse(raw); } catch { /* 旧引擎可回退为纯文字。 */ }
+    const values = await recognizeTraderStatusCrops({ ...image.getSize(), fullText: details?.text ?? (details ? '' : raw),
+      lines: details?.lines, readBox: box => runOcrFile(file, box) });
+    return { canceled: false, screenshots: [{ name: path.basename(file), ...values }] };
+  } finally { traderStatusScanRunning = false; }
+}
+
 function libraryCollectionState(event) {
   verifyLibrarySender(event);
   const mode = currentGameMode();
@@ -6498,11 +6581,13 @@ const BACKPACK_OVERLAY_URL = 'app://renderer/backpack-value-overlay.html';
 const BACKPACK_GRID_URL = 'app://renderer/backpack-value-grid.html';
 let backpackHudSize;
 let backpackShotRevision = 0;
-function backpackDisplaySettings() { return normalizeBackpackSettings(settings); }
+function backpackDisplaySettings() {
+  return { ...normalizeBackpackSettings(settings), profitableConversionHints: settings.profitableConversionHints !== false };
+}
 function backpackSkipReason(context) {
   if (settings.backpackValueEnabled === false || settings.ocrEnabled === false
       || (!settings.backpackGridEnabled && !settings.backpackHudEnabled)) return '背包估值、显示模式或 OCR 已关闭';
-  if (questShot || questShotBusy) return '任务或仓库截图正在处理';
+  if (questShot) return '正在收集任务或仓库截图';
   if (context.mode !== currentGameMode() || context.map !== state.mapId || context.session !== raidSession
       || context.startedAt !== raidSeenAt || context.directory !== settings.screenshotsPath) return '截图来源或战局已切换';
   if (context.hudRevision !== backpackHud.revision()) return '估值已收起';
@@ -6543,6 +6628,31 @@ const backpackHud = createBackpackHud({
   },
 });
 
+function makeConversionQuote(mode) {
+  if (settings.profitableConversionHints === false) return () => null;
+  ensureNeedsIndex();
+  const context = playerProgressContext(mode);
+  return (itemId, count, slots) => bestConversionHint({
+    index: conversionIndex, itemsById: econById, itemId, mode, context, count, slots,
+    nameTrader: traderName, nameStation: hideoutName, enabled: settings.profitableConversionHints !== false,
+  });
+}
+
+function conversionHintForOcr(itemId, mode) {
+  const item = econById?.get(itemId);
+  return item ? makeConversionQuote(mode)(itemId, null, (item.w || 1) * (item.h || 1)) : null;
+}
+
+function refreshOcrConversion() {
+  const payload = ocrPricePayload;
+  if (!payload?.itemId || !ocrPriceWin || ocrPriceWin.isDestroyed() || !ocrPriceWin.isVisible()) return;
+  try {
+    const item = econById?.get(payload.itemId);
+    showOcrPriceWin({ ...payload, match: item ? priceSummary(item, payload.mode) : payload.match,
+      conversionHint: conversionHintForOcr(payload.itemId, payload.mode) });
+  } catch (error) { appLog('[conversion] F3 刷新失败：' + error.message); }
+}
+
 function backpackNeeds(itemId, mode) {
   const needs = needsOfItem(itemId, mode, { backpack: true });
   // 缺少任一需求数据或库存读失败时，不能把这件物品推荐为低价可丢。
@@ -6565,17 +6675,19 @@ async function runBackpackAnalysis(bytes, context) {
     readFile: input => runOcrFile(input) });
   try {
     const deadline = Date.now() + 20_000;
+    const decorate = payload => ({ ...withBackpackConversionHints(payload, makeConversionQuote(context.mode)),
+      display: backpackDisplaySettings() });
     const payload = await analyzeBackpackImage({ width, height, pixels, detection, byText: econByText,
       mode: context.mode, threshold: context.threshold, getNeeds: backpackNeeds,
       onProvisional: provisional => {
-        if (canAnalyzeBackpack(context)) backpackHud.show({ payload: { ...provisional, display: backpackDisplaySettings() }, context });
+        if (canAnalyzeBackpack(context)) backpackHud.show({ payload: decorate(provisional), context });
       },
       ocrBox: async box => {
         if (!canAnalyzeBackpack(context) || Date.now() >= deadline) throw new Error('Backpack OCR expired');
         return readCrop(box);
       },
     });
-    return { payload: { ...payload, display: backpackDisplaySettings() }, context };
+    return { payload: decorate(payload), context };
   } finally {
     await io.rmdir(scratch).catch(() => {});
   }
@@ -6594,7 +6706,7 @@ let raidExtractTimer = null;
 const raidExtractHotkey = createDoublePress({ enabled: canCaptureRaidExtracts, trigger: beginRaidExtractCapture });
 
 function canCaptureRaidExtracts() {
-  return settings.ocrEnabled !== false && !!state.mapId && inRaidNow() && !questShot && !questShotBusy;
+  return settings.ocrEnabled !== false && !!state.mapId && inRaidNow() && !questShot;
 }
 
 function isCurrentRaidExtractCapture(job) {
@@ -6719,6 +6831,7 @@ function ocrPriceHeight(payload) {
   // .needs 块：margin-top 6 + padding-top 6；每条 .need 是 line-height 18 + 上下 padding 1+1
   const inventoryRows = nd.inventory || nd.inventoryUnavailable ? 1 : 0;
   if (rows || more || inventoryRows) h += 12 + (rows + more + inventoryRows) * 20;
+  if (matched && payload.conversionHint?.extraPerSlot > 0) h += 44;
   if (nd.inventory) h += 56; // 双计数调数控件及各自的 +/- 按钮
   return Math.max(120, Math.min(560, Math.round(h)));
 }
@@ -6772,6 +6885,9 @@ function showOcrPriceWin(payload) {
 }
 
 function ocrPriceHtml() {
+  // 同一套渲染供背包和 F3 使用。内嵌随包发行的静态文件，也兼容 data: 窗口。
+  const hintCss = fs.readFileSync(path.join(__dirname, 'renderer/common/profitable-conversion-view.css'), 'utf8');
+  const hintScript = fs.readFileSync(path.join(__dirname, 'renderer/common/profitable-conversion-view.js'), 'utf8');
   return `<!DOCTYPE html><html><head><meta charset="utf-8">  <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html,body { background: transparent; overflow: hidden; font-family: "Microsoft YaHei","Segoe UI",sans-serif; user-select: none; }
@@ -6810,6 +6926,7 @@ function ocrPriceHtml() {
     .need.inventory { color: #fbbf24; font-weight: 700; }
     .need.inventory.complete { color: #86efac; }
     .need.more { color: #7c8595; font-size: 10.5px; padding-left: 2px; }
+    ${hintCss}
   </style></head><body><div class="card">
     <div class="head"><div class="title" id="t"></div><button class="lib-btn" id="lib" title="在资料库中搜索匹配到的物品名（不是 OCR 原文）">搜</button></div>
     <div id="inventory-controls" hidden style="flex-direction:column;gap:4px;margin-bottom:6px;">
@@ -6821,7 +6938,9 @@ function ocrPriceHtml() {
       </div>
     </div>
     <div id="rows"></div>
+    <div id="conversion-hint" class="conversion-hint" hidden></div>
   </div>
+  <script type="text/javascript">${hintScript}</script>
   <script>
     var lastText = '';
     var curItem = null;   // 当前认到的钥匙 {id}；不是钥匙就是 null（见 render）
@@ -6853,6 +6972,7 @@ function ocrPriceHtml() {
       document.getElementById('inventory-fir').textContent = inventoryItem ? '带√ ' + inventory.fir : '';
       // 提示型浮窗：不渲染价格区，只显示一句说明（见 showOcrNotice）
       if (p.notice) {
+        document.getElementById('conversion-hint').hidden = true;
         lastText = '';
         curItem = null;
         document.getElementById('t').textContent = p.notice;
@@ -6861,6 +6981,7 @@ function ocrPriceHtml() {
         return;
       }
       var m=p.match||{};
+      window.AquaConversionHint?.render(document.getElementById('conversion-hint'), p.name ? p.conversionHint : null);
       // 「搜」= **OCR 最后截取到的原文**（p.text），不是匹配到的物品全名，也不是
       // 挑出来的短语（用户 2026-11-14："点击搜索不是要搜索识别出来的物品，
       // 是最后截取文字是什么就搜什么"）。
@@ -7050,7 +7171,6 @@ async function triggerOcrPrice() {
   try {
     // 识别任务截图期间禁用查价：PaddleOCR 是单进程串行服务，两条请求同时塞进管道
     // 会互相读到对方的输出（任务识别会少行、查价会认错东西）。给个浮窗说明，别静默。
-    if (questShotBusy) { showOcrNotice('任务截图识别中，查价暂时不可用'); return; }
     const pt = screen.getCursorScreenPoint();
     // 坐标换算：getCursorScreenPoint / BrowserWindow 用 DIP，截图（ImageGrab）用物理像素。
     // 用 Electron 的 dipToScreenPoint() 而不是 `pt.x * scaleFactor`：多显示器可以各自
@@ -7067,7 +7187,9 @@ async function triggerOcrPrice() {
         && lastOcrHit.mode === modeNow && lastOcrHit.econFetchedAt === econFetchedAt) {
       // 识别、价格快照可复用，任务完成及本地持有量必须按此次 F3 的模式实时计算。
       const cached = lastOcrHit.payload;
-      const payload = { ...cached, mode: modeNow, needs: needsOfItem(cached.itemId, modeNow) };
+      const item = econById?.get(cached.itemId);
+      const payload = { ...cached, mode: modeNow, needs: needsOfItem(cached.itemId, modeNow),
+        match: item ? priceSummary(item, modeNow) : cached.match, conversionHint: conversionHintForOcr(cached.itemId, modeNow) };
       if (runId !== ocrRunSeq) return;
       // 缓存命中没有新的截图框，收掉被本轮作废的识别框。
       hideOcrBox();
@@ -7243,6 +7365,7 @@ async function triggerOcrPrice() {
       // 不用整段原文（会带上右边的玩家名 / 旁边物品标签）。
       // 任务 / 藏身处需求：告诉玩家"这件东西要不要留"（FIR 的任务物品卖掉就废了）
       payload = { text, search: searchText, name: it.name, short: it.short || it.nameEn || '', match: m, count: items.length, needs: needsOfItem(it.id, mode),
+        conversionHint: conversionHintForOcr(it.id, mode),
         // 浮窗里的「搜」要知道这是不是钥匙：钥匙该落到资料库「钥匙」页（物品页已经不列钥匙了）。
         // isKeyItem 先看 keys 的 id 集合（权威），再看 types —— 只认 types 的话，
         // 哪天 items 里不再含钥匙就认不出来了。
@@ -7272,7 +7395,7 @@ async function triggerOcrPrice() {
     if (runId !== ocrRunSeq) return;
     if (payload.name) {
       // 缓存只持有识别及价格字段，避免将某一刻的进度/仓库视为价格快照的一部分。
-      const { needs, ...cached } = payload;
+      const { needs, conversionHint, ...cached } = payload;
       lastOcrHit = { payload: cached, x: pt.x, y: pt.y, at: Date.now(), mode, econFetchedAt };
     }
     // 最后一档跑完时可能又被顶掉了：别把旧结果弹出来
@@ -7593,6 +7716,20 @@ function setupIpc() {
   // 从查价浮窗点「搜」也要把识别框一起收掉（用户："按下搜按钮并没有让识别框消失啊"）。
   // 主窗口自己的「在资料库中打开」走的是同一条路，浮窗没显示时这里无副作用。
   ipcMain.handle('library:open', (_e, opts) => { hideOcrPriceWin(); openLibrary(opts); return true; });
+  ipcMain.handle('player-progress:scan', scanTraderStatus);
+  ipcMain.handle('player-progress:get', (event, mode) => {
+    verifyLibrarySender(event);
+    return playerProgressContext(mode);
+  });
+  ipcMain.handle('player-progress:set', (event, mode, status) => {
+    verifyLibrarySender(event);
+    if (!isMode(mode)) throw new Error('Invalid player progress mode');
+    settings.playerStatusByMode = { ...settings.playerStatusByMode, [mode]: normalizePlayerStatus(status) };
+    saveSettings();
+    notifyLibraryCollectionChanged();
+    broadcast({});
+    return playerProgressContext(mode);
+  });
   ipcMain.handle('library:collection-state', libraryCollectionState);
   ipcMain.handle('library:collection-adjust', libraryCollectionAdjust);
   ipcMain.handle('library:collection-shot', openCollectionShot);
@@ -7721,6 +7858,8 @@ function setupIpc() {
     settings = {
       ...settings,
       ...patch,
+      playerStatusByMode: settings.playerStatusByMode,
+      ritualPresets: Object.hasOwn(patch || {}, 'ritualPresets') ? normalizeRitualPresets(patch.ritualPresets) : settings.ritualPresets,
       markerToggles,
       labelToggles,
       screenshotsPath: resolveScreenshotDir({ ...settings, ...patch }, DOCUMENTS_DIR),
@@ -7846,9 +7985,11 @@ function setupIpc() {
       restartLocalServer().catch(() => {});
     }
     backpackHud.closeIfIneligible();
-    if (Object.keys(DEFAULT_BACKPACK_SETTINGS).some(key => Object.hasOwn(patch || {}, key))) {
+    const conversionDisplayChanged = ['profitableConversionHints', 'communityNames'].some(key => Object.hasOwn(patch || {}, key));
+    if (conversionDisplayChanged || Object.keys(DEFAULT_BACKPACK_SETTINGS).some(key => Object.hasOwn(patch || {}, key))) {
       backpackHud.refresh(backpackDisplaySettings());
     }
+    if (conversionDisplayChanged) refreshOcrConversion();
     const tMid = Date.now();
     broadcast({}); // 立刻把新配置推给所有窗口（雷达的透明度/方向/楼层/穿透等）
     const tEnd = Date.now();
@@ -7906,6 +8047,11 @@ function setupIpc() {
     return st;
   });
   // 我画的标注 -> 房间（渲染层只在"增/删"时发一条，不做全量同步）
+  ipcMain.handle('room:callout', (e, scope, request) => {
+    if (e.sender !== mainWin?.webContents || e.senderFrame !== e.sender.mainFrame ||
+        e.senderFrame?.url !== 'app://renderer/map.html') return false;
+    return room?.sendCallout(scope, request) ?? false;
+  });
   ipcMain.handle('room:anno', (_e, msg) => {
     if (!room || !msg || !msg.op) return false;
     if (msg.op === 'add' && msg.anno) return room.sendAnnoAdd(msg.anno);
@@ -8051,7 +8197,6 @@ function setupIpc() {
   });
   // ---- 截图添加任务 ----
   ipcMain.handle('quest-shot:start', (_e, mode) => {
-    if (questShotBusy && questShot?.mode === 'stash') return emptyShotSnapshot();
     return questShotStart(mode === 'stash' ? 'character' : mode);
   });
   ipcMain.handle('quest-shot:stop', () => questShot?.mode === 'stash' ? emptyShotSnapshot() : questShotStop());
@@ -8059,7 +8204,6 @@ function setupIpc() {
   ipcMain.handle('quest-shot:remove', (_e, name) => removeCollectedShot(name, false));
   ipcMain.handle('stash-shot:start', e => {
     verifyStashShotSender(e);
-    if (questShotBusy) return emptyShotSnapshot();
     if (questShot?.mode === 'stash' && stashShotOwner === e.sender) return questShotSnapshot();
     const result = questShotStart('stash');
     stashShotOwner = e.sender;
@@ -8082,7 +8226,7 @@ function setupIpc() {
     verifyStashShotSender(e);
     return stashShotOwner === e.sender ? removeCollectedShot(name, true) : emptyShotSnapshot();
   });
-  ipcMain.handle('quest-shot:ocr', async () => questShotRecognize());
+  ipcMain.handle('quest-shot:ocr', questShotRecognize);
   ipcMain.handle('hideout-levels:get', () => hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode);
   ipcMain.handle('hideout-levels:update', (_e, { mode, levels }) => {
     const result = hideoutLevelStore.update(mode, levels, settings?.hideoutLevelsByMode);

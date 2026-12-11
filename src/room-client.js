@@ -15,6 +15,7 @@
  */
 const http = require('http');
 const https = require('https');
+const { randomUUID } = require('node:crypto');
 const { roomKey } = require('./room-key');
 const P = require('../server/protocol');
 
@@ -207,6 +208,9 @@ const EMPTY_STATE = () => ({
   annos: {},          // mapId -> [笔画]（房间里已知的共享标注，可能含**此刻不在线**的人画的：
                       //   画不画由渲染层按"owner 在不在场"过滤，见 renderer/common/room.js）
   quests: {},         // peerId -> [任务 id]（只含别人的勾选；服务端支持才非空）
+  hostId: null,
+  callouts: [],       // 仅当前连接的房主报点
+  calloutScope: null, // 每次 welcome 换令牌，拦住旧窗口/旧对话框发来的分享
   caps: [],           // 服务端声明的能力（含 'quests' 才会共享勾选的任务）
   roomHint: null,     // 房间标识前 6 位（排查用，不是暗号）
   onlineSince: null,
@@ -287,7 +291,7 @@ class RoomClient {
       detachSocket(old);
     }
     const { wsUrl } = this.cfg.server;
-    this.setState({ status: this.state.attempts ? 'reconnecting' : 'connecting', error: null, server: { ...this.cfg.server } });
+    this.setState({ status: this.state.attempts ? 'reconnecting' : 'connecting', error: null, server: { ...this.cfg.server }, hostId: null, callouts: [], calloutScope: null });
     this.onLog(`连接房间 ${wsUrl}`);
     let ws;
     try {
@@ -502,6 +506,27 @@ class RoomClient {
   }
 
   /** 给设置页/状态栏看的快照 */
+  sendCallout(scope, request) {
+    const { status, caps, hostId, self, calloutScope } = this.state;
+    if (status !== 'online' || !caps.includes('callouts') || !self || hostId !== self.id ||
+        !calloutScope || scope !== calloutScope) return false;
+    const update = P.sanitizeCalloutOperation(request);
+    return !!update && this.send({ t: 'callout', ...update });
+  }
+
+  readCallouts(msg) {
+    const hostId = typeof msg.hostId === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(msg.hostId) ? msg.hostId : null;
+    this.state.hostId = hostId;
+    const byId = new Map();
+    if (hostId && Array.isArray(msg.callouts)) {
+      for (const raw of msg.callouts.slice(0, P.CALLOUT_MAX)) {
+        const entry = P.sanitizeCallout(raw);
+        if (entry) byId.set(entry.id, entry);
+      }
+    }
+    this.state.callouts = [...byId.values()];
+  }
+
   snapshot() {
     return {
       ...this.state,
@@ -616,8 +641,21 @@ class RoomClient {
         this.state.peers = (m.peers || []).map((p) => normalizePeer(p, this.now()));
         this.state.annos = normalizeAnnos(m.annos);
         this.state.quests = normalizeQuests(m.quests);
+        if (this.state.caps.includes('callouts')) {
+          this.state.calloutScope = randomUUID();
+          this.readCallouts(m);
+        } else {
+          this.state.calloutScope = null;
+          this.readCallouts({});
+        }
         this.onHello();
         this.onLog(`已在房间里：${(m.peers || []).length} 个队友，${countAnnos(m.annos)} 笔标注${this.state.caps.includes('quests') ? '，服务端支持共享勾选任务' : ''}`);
+        this.emit();
+        return;
+      }
+      case 'room-callouts': {
+        if (this.state.status !== 'online' || !this.state.caps.includes('callouts')) return;
+        this.readCallouts(m);
         this.emit();
         return;
       }
@@ -689,7 +727,7 @@ class RoomClient {
           // 重连也是同样的结果：标记成致命错误并停止重连，把原因显示给用户
           this.fatal = m.code;
           this.closedByUs = true;
-          this.setState({ status: 'error', error: m.msg || m.code });
+          this.setState({ status: 'error', error: m.msg || m.code, hostId: null, callouts: [], calloutScope: null });
         } else {
           this.setState({ error: m.msg || m.code });
         }
@@ -729,7 +767,7 @@ class RoomClient {
     }
     this.state.attempts += 1;
     const delay = backoffDelay(this.state.attempts - 1);
-    this.setState({ status: 'reconnecting', error: null, peers: [], annos: {}, quests: {}, caps: [] });
+    this.setState({ status: 'reconnecting', error: null, peers: [], annos: {}, quests: {}, caps: [], hostId: null, callouts: [], calloutScope: null });
     this.onLog(`${why}，${Math.round(delay / 1000)}s 后重连（第 ${this.state.attempts} 次）`);
     this.timers.reconnect = setTimeout(() => {
       this.timers.reconnect = null;

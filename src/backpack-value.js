@@ -4,6 +4,7 @@ const { DEFAULT_BACKPACK_VALUE_THRESHOLD } = require('./backpack-value-contract'
 const { detectBackpackRegions } = require('./backpack-value-roi');
 const { detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 const { itemsForLabel, slotBackground, beefCan, needsStackQuantity } = require('./stash-shot');
+const { isFlashDrivePair, resolveFlashDrivePair } = require('./stash-shot-icons');
 const { buildEconIndex } = require('./econ-index');
 
 const yieldToRenderer = () => new Promise(resolve => setImmediate(resolve));
@@ -143,7 +144,7 @@ async function readText(ocrBox, box) {
     .map(text => String(text ?? '').trim()).filter(Boolean).join(' ');
 }
 
-function parseLabel(byText, text, slot, image, cell, equipmentTypes = null) {
+async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadItemIcon) {
   let candidates = itemsForLabel(byText, text), count = null;
   if (!candidates.length) {
     const clipped = croppedLabels.get(text.toLowerCase().replace(/\s+/g, ''));
@@ -162,6 +163,7 @@ function parseLabel(byText, text, slot, image, cell, equipmentTypes = null) {
   let fits = candidates.filter(item => equipmentTypes
     ? equipmentTypes.some(type => type === item.cat || type === item.category || item.types?.includes(type))
     : ((item.w === slot.cols && item.h === slot.rows) || (item.h === slot.cols && item.w === slot.rows)));
+  if (isFlashDrivePair(slot, fits)) fits = [await resolveFlashDrivePair(image, slot, fits, loadItemIcon)];
   if (fits.length > 1 && fits.every(item => ['blue', 'green', 'red', 'black'].includes(item.bg))
     && new Set(fits.map(item => item.bg)).size === fits.length) {
     const bg = slotBackground(image, slot, cell);
@@ -184,7 +186,7 @@ function parseLabel(byText, text, slot, image, cell, equipmentTypes = null) {
  * The absence of a matching FIR badge is unknown. Both callbacks are synchronous.
  */
 async function analyzeBackpackImage({ width, height, pixels, detection, economyItems, byText,
-  mode = 'regular', threshold, ocrBox, getNeeds, protect, includeEquipment = false, onProvisional }) {
+  mode = 'regular', threshold, ocrBox, getNeeds, protect, includeEquipment = false, onProvisional, loadItemIcon }) {
   const image = { width, height, pixels };
   const { status, regions } = detection ?? detectBackpackRegions(image, { includeEquipment });
   const occurrences = [];
@@ -199,19 +201,19 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
       const position = { source: region.source, container: region.container, box, cell: region.cell };
       let label, count;
       try {
-        const parse = text => parseLabel(index, text, box, image, region.cell, region.equipmentTypes);
+        const parse = text => parseLabel(index, text, box, image, region.cell, region.equipmentTypes, loadItemIcon);
         const text = await readText(ocrBox, crop);
-        label = parse(text);
+        label = await parse(text);
         if (!label.item) {
           // Widen the strip downwards to recover clipped descenders and secondary pieces of the name.
           const retryCrop = { ...extended, h: Math.min(box.h, Math.max(extended.h, Math.round(region.cell * .24))) };
           const retryText = await readText(ocrBox, retryCrop);
-          let retry = parse(retryText);
+          let retry = await parse(retryText);
           if (!retry.item && region.equipmentTypes?.includes('gun')) {
             // Some custom weapon labels append a preset nickname after the base item.
             // Recover the base only when its exact standalone short name is unique.
             const lead = retryText.match(/^([\p{L}\d-]{3,})\s+\S/u)?.[1];
-            if (lead) retry = parse(lead);
+            if (lead) retry = await parse(lead);
           }
           if (retry.item || label.reason === '物品未识别') label = retry;
         }

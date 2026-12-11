@@ -22,8 +22,8 @@ const filter = () => import('../renderer/common/quest-filter.js');
 
 const SLUGS = ['prapor', 'therapist', 'fence', 'skier', 'peacekeeper',
   'mechanic', 'ragman', 'jaeger', 'btr-driver', 'lightkeeper', 'ref'];
-const NAMES = ['俄商', '医生', '黑商', '滑雪者', '维和者',
-  '机械师', '拉格曼', '猎人', 'BTR 司机', '灯塔商人', '竞技场裁判'];
+const NAMES = ['俄商', '大妈', '黑商', '配件商', '美商',
+  '机械师', '服装商', '猎人', 'BTR 司机', '灯塔商人', '裁判'];
 
 test('TRADER_ORDER 就是用户给的 11 个商人，顺序不能动', async () => {
   const m = await order();
@@ -35,10 +35,14 @@ test('TRADER_ORDER 就是用户给的 11 个商人，顺序不能动', async () 
   assert.strictEqual(m.traderOrderIndex({ slug: 'survivor' }), SLUGS.length, '没在清单里的排最后');
 });
 
-test('fence 显示成「黑商」，其余商人保持上游名字', async () => {
+test('商人显示名按开关在用户俗称和原名之间切换', async () => {
   const m = await order();
   assert.strictEqual(m.traderDisplayName({ slug: 'fence', name: '商人' }), '黑商');
   assert.strictEqual(m.traderDisplayName({ slug: 'prapor', name: '俄商' }), '俄商');
+  assert.strictEqual(m.traderDisplayName({ slug: 'therapist', name: '医生' }), '大妈');
+  assert.strictEqual(m.traderDisplayName({ slug: 'therapist', name: '医生' }, false), 'Therapist');
+  assert.strictEqual(m.traderDisplayName({ slug: 'fence', name: '商人' }, false), 'Fence');
+  assert.strictEqual(m.traderDisplayName({ slug: 'taran', name: '塔兰' }, false), '塔兰');
   assert.strictEqual(m.traderDisplayName(null), '');
 });
 
@@ -58,7 +62,10 @@ test('真实数据：任务栏分组也是同一个顺序', async () => {
   const traders = new Map(dump.traders.map((t) => [t.id, t]));
   const { groupTasks } = await filter();
   const groups = groupTasks(dump.tasks, traders);
-  assert.deepStrictEqual(groups.map((g) => g.trader.name), NAMES);
+  assert.deepStrictEqual(groups.map(g => g.trader.name), NAMES);
+  assert.deepStrictEqual(groupTasks(dump.tasks, traders, false).map(g => g.trader.name), [
+    'Prapor', 'Therapist', 'Fence', 'Skier', 'Peacekeeper', 'Mechanic', 'Ragman', 'Jaeger', 'BTR Driver', 'Lightkeeper', 'Ref',
+  ]);
   assert.ok(!groups.some((g) => g.trader.name === '其他'), '不该还留着「其他」分组');
 });
 
@@ -118,7 +125,7 @@ test('连线图：节点带商人顺序，独立的线按商人顺序自上而�
   const topDown = [...L.nodes].sort((x, y) => x.y - y.y || x.x - y.x).map((n) => n.traderName);
   const firstSeen = [];
   for (const name of topDown) if (!firstSeen.includes(name)) firstSeen.push(name);
-  assert.deepStrictEqual(firstSeen, ['俄商', '医生', '黑商'], '连线图没有按商人顺序聚拢：' + firstSeen.join(' → '));
+  assert.deepStrictEqual(firstSeen, ['俄商', '大妈', '黑商'], '连线图没有按商人顺序聚拢：' + firstSeen.join(' → '));
 });
 
 test('任务栏商人分组标题吸顶（sticky），且底色不透明', () => {

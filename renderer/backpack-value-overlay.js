@@ -109,6 +109,12 @@
         badge.textContent = recommendation;
         decision.append(badge);
       }
+      if (payload.display?.profitableConversionHints !== false && entry.conversionHint && window.AquaConversionHint) {
+        const hint = document.createElement('div');
+        hint.className = 'conversion-hint';
+        window.AquaConversionHint.render(hint, entry.conversionHint);
+        if (!hint.hidden) decision.append(hint);
+      }
       const details = reasons.filter(reason => reason !== '任务缺口' && reason !== '藏身处缺口'
         && (showNeeds || !reason.includes('战局中获取')));
       if (details.length) {

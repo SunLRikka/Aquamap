@@ -47,6 +47,9 @@ export const LIVE_FIELDS = [
   { sel: '#set-goon-alert', path: 'goonAlert', kind: 'bool' },
   // ---- 圆形小地图雷达（大小/透明度/半径都是实时变化的主力）----
   // 总开关（用户 2026-11-21）：关掉后下面这些设置全部变灰，行为拦截在主进程
+  { sel: '#set-community-names', path: 'communityNames', kind: 'bool' },
+  { sel: '#set-host-callouts', path: 'showHostCallouts', kind: 'bool' },
+  { sel: '#set-profitable-conversion-hints', path: 'profitableConversionHints', kind: 'bool' },
   { sel: '#set-mini-radar', path: 'miniRadar', kind: 'bool' },
   // 功能开关（用户 2026-11-26）：识物（含资料库刷新）、低性能模式
   { sel: '#set-ocr-enabled', path: 'ocrEnabled', kind: 'bool' },
@@ -112,7 +115,8 @@ export const LIVE_ACTIONS = [
   '#set-mini-hotkey-capture',
   '#set-fitness-hotkey-capture', '#set-fitness-delays',
   '#fitness-delays-reset', '#fitness-delays-cancel',
-  '#settings-about', '#settings-close',
+  '#settings-about',
+  '#settings-player-status', '#settings-close',
   '#room-test', '#room-connect', '#room-disconnect',
   // 成员颜色与动态队友列表共用 map.js 的校验和即时预览。
   '#set-member-color', '#set-member-color-reset',

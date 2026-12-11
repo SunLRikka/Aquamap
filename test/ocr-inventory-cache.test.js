@@ -57,6 +57,7 @@ function fixture(withHideout = false) {
     runOcr: () => { calls.push(pt); const res = nextOcr || Promise.resolve('物资'); nextOcr = null; return res; },
     ocrLineCandidates: () => [], sliceIsSpecific: () => true, sliceOcrText: raw => raw,
     findItemsByText: text => ({ items: [{ id: 'a', name: text }], phrase: text }),
+    conversionHintForOcr: () => null,
     priceSummary: (_item, mode) => ({ mode, avg24: mode === 'pvps' ? 30 : mode === 'regular' ? 40 : 50 }),
     isKeyItem: () => false, econKeyIds: new Set(), clockText: time => time,
     setTimeout: cb => { timers.push(cb); }, broadcast() {},

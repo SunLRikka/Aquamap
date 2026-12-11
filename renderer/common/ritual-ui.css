@@ -1,0 +1,14 @@
+.ritual-ui { padding: 12px; overflow: auto; height: 100%; }
+.ritual-ui button { font: inherit; }
+.ritual-ui .ritual-head input[type=number] { width: 7.5em; }
+.ritual-summary, .ritual-notice { color: var(--muted); margin-top: 8px; }
+.ritual-notice:not(:empty) { color: var(--accent); }
+.ritual-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.ritual-table th, .ritual-table td { text-align: left; border-bottom: 1px solid var(--line); padding: 6px; }
+.ritual-table td:nth-child(n+2) { font-variant-numeric: tabular-nums; }
+.ritual-table .ritual-copy { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
+.ritual-copy img { width: 26px; height: 26px; object-fit: contain; }
+.ritual-saved { margin-top: 16px; }
+.ritual-saved form, .ritual-preset-row { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+.ritual-preset-row span { color: var(--muted); }
+.ritual-preset-row button[aria-pressed=true] { border-color: var(--accent); }

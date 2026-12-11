@@ -93,7 +93,8 @@ test('资料库接线：搜索一律走 foldText', () => {
   assert.match(js, /const t = foldText\(text\);/, 'matchText 没折叠文本');
   // 每个页签的查询串都要拆词（漏一个页签就会出现"这个页签搜不到"）
   const folded = (js.match(/const q = queryTokens\(state\.q\);/g) || []).length;
-  assert.ok(folded >= 13, `只有 ${folded} 个页签拆了查询串`);
+  // 仪式圈独立为配方工具，其他搜索页仍共用折叠、分词。
+  assert.ok(folded >= 12, `只有 ${folded} 个页签拆了查询串`);
   assert.ok(!/const q = foldText\(state\.q\)/.test(js), '还有页签在用"整串"查询（多词搜不到）');
   assert.ok(!/state\.q\.trim\(\)\.toLowerCase\(\)/.test(js), '还有页签在用老的 toLowerCase 查询串');
 });

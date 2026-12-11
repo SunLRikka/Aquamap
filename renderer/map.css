@@ -127,6 +127,12 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
    所以它们的上沿 = 顶栏下沿（顶栏有两行：工具行 + 常驻标注工具条，将来再加行也不会盖住） */
 .workarea { flex: 1; position: relative; display: flex; min-height: 0; }
 #map-root { flex: 1; position: relative; overflow: hidden; min-width: 0; }
+#map-root.callout-picking, #map-root.callout-picking .map-marker { cursor: crosshair; }
+#callout-menu { position: fixed; inset: auto; margin: 0; padding: 4px; border-radius: 6px; border: 1px solid #425068; background: #161f30; }
+#callout-menu button { display: block; width: 100%; text-align: left; }
+#callout-menu button[hidden] { display: none; }
+#callout-dialog { width: min(460px, 94vw); }
+#callout-dialog .dialog-actions { flex-wrap: wrap; }
 .mapstage { position: absolute; inset: 0; cursor: grab; }
 .mapstage.route-start-pick { cursor: crosshair; }
 .mapstage.dragging { cursor: grabbing; }

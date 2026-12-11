@@ -111,6 +111,9 @@ contextBridge.exposeInMainWorld('api', {
   // 资料库窗口（物品/价格/弹药/藏身处/制作/交换/BOSS…）：tab/id 用来直接跳转
   openLibrary: (opts) => ipcRenderer.invoke('library:open', opts),
   libraryCollectionState: () => ipcRenderer.invoke('library:collection-state'),
+  getProgressContext: (mode) => ipcRenderer.invoke('player-progress:get', mode),
+  recognizeTraderStatus: () => ipcRenderer.invoke('player-progress:scan'),
+  setPlayerStatus: (mode, status) => ipcRenderer.invoke('player-progress:set', mode, status),
   onBackpackValue: (cb) => {
     const h = (_event, result) => cb(result);
     ipcRenderer.on('backpack-value:result', h);
@@ -163,7 +166,7 @@ contextBridge.exposeInMainWorld('api', {
   questShotStop: () => ipcRenderer.invoke('quest-shot:stop'),
   questShotState: () => ipcRenderer.invoke('quest-shot:state'),
   questShotRemove: (name) => ipcRenderer.invoke('quest-shot:remove', name),
-  questShotOcr: () => ipcRenderer.invoke('quest-shot:ocr'),
+  questShotOcr: ({ entry, requestId }) => ipcRenderer.invoke('quest-shot:ocr', { entry, requestId }),
   getHideoutLevels: () => ipcRenderer.invoke('hideout-levels:get'),
   updateHideoutLevels: (mode, levels) => ipcRenderer.invoke('hideout-levels:update', { mode, levels }),
   // 日志识别任务：按钮点击时立刻重扫；自动监听结果走 state.questLogProgress
@@ -177,7 +180,7 @@ contextBridge.exposeInMainWorld('api', {
   // 沙盒 preload 只加载 electron。通道字面量与共享契约由无界面测试校对。
   questInventoryQuest: ({ mode, questId }) => ipcRenderer.invoke('quest-inventory:quest', { mode, questId }),
   ocrInventoryAdjust: ({ mode, itemId, action, basis }) => ipcRenderer.invoke('ocr:inventory-adjust', { mode, itemId, action, ...(basis !== undefined ? { basis } : {}) }),
-  questInventoryStashPreview: ({ mode, roiMode, screenshotIds }) => ipcRenderer.invoke('quest-inventory:stash-preview', { mode, roiMode, screenshotIds }),
+  questInventoryStashPreview: ({ mode, roiMode, screenshotIds, requestId }) => ipcRenderer.invoke('quest-inventory:stash-preview', { mode, roiMode, screenshotIds, requestId }),
   stashShotStart: () => ipcRenderer.invoke('stash-shot:start'),
   stashShotStop: () => ipcRenderer.invoke('stash-shot:stop'),
   stashShotState: () => ipcRenderer.invoke('stash-shot:state'),
@@ -203,10 +206,10 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('quest-shot:file', h);
     return () => ipcRenderer.removeListener('quest-shot:file', h);
   },
-  onQuestShotProgress: (cb) => {
+  onOcrScanProgress: (cb) => {
     const h = (_e, p) => cb(p);
-    ipcRenderer.on('quest-shot:progress', h);
-    return () => ipcRenderer.removeListener('quest-shot:progress', h);
+    ipcRenderer.on('ocr-scan:progress', h);
+    return () => ipcRenderer.removeListener('ocr-scan:progress', h);
   },
   // 房间联机（v2.0，默认关）
   roomTest: (cfg) => ipcRenderer.invoke('room:test', cfg),
@@ -214,6 +217,7 @@ contextBridge.exposeInMainWorld('api', {
   roomReconnect: () => ipcRenderer.invoke('room:reconnect'),
   roomLeave: () => ipcRenderer.invoke('room:leave'),
   roomAnno: (msg) => ipcRenderer.invoke('room:anno', msg),
+  roomSendCallout: (scope, request) => ipcRenderer.invoke('room:callout', scope, request),
   // 本机房间服务端（设置页「启动服务端」）：打包后没有 node/npm，由主进程内嵌跑
   serverStatus: () => ipcRenderer.invoke('server:status'),
   serverStart: (opts) => ipcRenderer.invoke('server:start', opts),

@@ -60,7 +60,7 @@ test('截图一级 Tab：等待旧捕获停止，记忆任务模式，关闭仓�
   stop.resolve(true);
   await switching;
   assert.equal(questShot.mode, 'trader');
-  assert.deepEqual(calls, ['quest:stop', 'quest:start:trader', 'quest:stop', 'quest:start:hideout', 'quest:stop', 'stash:start', 'stash:stop', 'quest:start:trader']);
+  assert.deepEqual(calls, ['quest:stop', 'quest:start:trader', 'quest:start:hideout', 'stash:start', 'stash:stop', 'quest:start:trader']);
   await context.qsSwitchTab('stash');
   questShot.stash.deactivate = async () => false;
   await context.qsClose();
@@ -239,7 +239,7 @@ async function objectiveHarness(guide = null) {
   const state = { map: 'mapA', maps: task.maps.map(id => ({ id, name: id })) }, calls = [];
   const view = { clearKeyLink() {}, clearSwitchLink() {}, player: null, setQuestFocus(pin) { this.questFocus = pin; }, clearQuestFocus() { this.questFocus = null; } };
   const ctx = vm.createContext({
-    document: doc, $: () => doc.card,
+    document: doc, $: () => doc.card, traderDisplayName: trader => trader?.name || '',
     quest: { dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), completedObjectives: new Set(), guides: {}, priceIndex: {} },
     questLine: { ignored: new Set(), done: new Set() },
     api: { gotoMap: sel => calls.push(['goto', sel.id, sel.x, sel.z]), selectMap: sel => calls.push(['select', sel.id]), openLibrary: sel => calls.push(['library', sel.tab, sel.id]) },

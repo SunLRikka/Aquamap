@@ -143,6 +143,30 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .tag b { color: var(--text); font-weight: 600; }
 .muted { color: var(--muted); }
 
+/* ---------- 角色状态与解锁条件 ---------- */
+.missing-unlocks { padding-left: 1.15em; color: var(--yellow); min-width: 9em; }
+.unlocked-label { color: var(--green); white-space: nowrap; }
+[data-act="only-unlocked"], .player-status input[type=checkbox] { accent-color: var(--accent); }
+.player-status { overflow: auto; padding: 12px 16px; width: 100%; }
+.player-status h2 { font-size: 17px; margin-bottom: 4px; }
+.player-status fieldset { min-width: 0; max-width: 660px; border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; padding: 10px 14px; }
+.player-status legend { padding: 0 6px; font-weight: 600; }
+.player-status input[type=number] {
+  width: 96px; background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 7px; font: inherit;
+}
+.player-status input[type=number]:focus { outline: 1px solid var(--accent); }
+.player-pmc { display: inline-flex; gap: 8px; align-items: center; }
+.player-traders { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.player-traders th, .player-traders td { padding: 4px 0; text-align: left; border-bottom: 1px solid var(--line); }
+.player-traders thead th { font-size: 12px; color: var(--muted); }
+.player-status-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.player-status-message { color: var(--accent); margin-top: 6px; }
+.player-review-source { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.player-review-source h3 { font-size: 13px; overflow-wrap: anywhere; }
+.player-review-source pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; }
+.player-review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 3px 0; }
+
 /* ---------- 分页 ---------- */
 .pager { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 2px 0 2px; }
 .page-info { font-size: 12px; color: var(--muted); }

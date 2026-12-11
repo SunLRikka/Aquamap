@@ -6,6 +6,7 @@
   <title>淼图-Aqua Map</title>
   <link rel="stylesheet" href="map.css" />
   <link rel="stylesheet" href="common/stash-shot-ui.css" />
+  <link rel="stylesheet" href="common/ocr-scan-jobs.css" />
 </head>
 <body>
   <!-- 启动兜底（用户 2026-11-25 报「打开就黑」）：主进程首次扫日志目录可能同步卡几十秒，
@@ -52,6 +53,7 @@
       <button id="btn-measure" class="toggle" title="尺子：在地图上点两点测距（Esc 取消）">尺子</button>
       <button id="btn-route" class="toggle" aria-pressed="false" title="按直线距离排序本图任务点">规划顺路路线</button>
       <button id="btn-import" title="从本地截图文件导入位置">导入截图</button>
+      <button id="btn-map-callout" type="button" aria-pressed="false" title="在地图上点击位置添加本地报点">＋报点</button>
       <button id="btn-library" title="离线资料：物品与价格、弹药、藏身处、BOSS">资料库</button>
       <button id="btn-settings" title="高级设置">设置</button>
       <button id="btn-bigmap" title="大地图：几乎全屏显示（快捷键 F7，Esc 关闭）">大地图</button>
@@ -247,6 +249,24 @@
     <span id="st-exfil">最近撤离: -</span>
   </aside>
 
+  <div id="callout-menu" popover aria-label="地图报点">
+    <button type="button" id="callout-menu-add">添加自定义地名</button>
+    <button type="button" id="callout-menu-pin" hidden>撤销上一临时标点</button>
+  </div>
+  <dialog id="callout-dialog">
+    <form class="settings-form" id="callout-form">
+      <h2>地图报点</h2>
+      <label>名称 <input id="callout-name" type="text" required autocomplete="off" maxlength="64" /></label>
+      <p class="hint" id="callout-hint" role="status"></p>
+      <div class="dialog-actions">
+        <button type="submit" id="callout-save">保存到本地</button>
+        <button type="button" id="callout-share" hidden>分享到房间</button>
+        <button type="button" id="callout-unshare" hidden>撤回共享</button>
+        <button type="button" id="callout-delete" hidden>删除本地报点</button>
+        <button type="button" id="callout-close">关闭</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="settings-dialog">
     <form method="dialog" class="settings-form">
       <h2>高级设置<span class="settings-top-actions">
@@ -303,6 +323,11 @@
         <label class="row"><input type="checkbox" id="set-backpack-total" /> 物品总价</label>
         <label class="row"><input type="checkbox" id="set-backpack-source" /> 价格来源</label>
         <label class="row"><input type="checkbox" id="set-backpack-needs" /> 任务与藏身处需求</label>
+        <label class="row"><input type="checkbox" id="set-community-names" /> 使用社区叫法</label>
+        <label class="row"><input type="checkbox" id="set-host-callouts" /> 显示房主共享报点</label>
+        <p class="hint">成为房主时，本机最近保存的最多 48 个报点会同步到当前房间。</p>
+        <label class="row"><input type="checkbox" id="set-profitable-conversion-hints" /> 显示有利可图的转换提示</label>
+        <button type="button" id="settings-player-status">编辑角色状态（资料库）</button>
         <div class="hint">关掉省约 <b>300 MB 内存</b>（不再加载 OCR 模型）</div>
       </section>
       </div>
@@ -752,6 +777,7 @@
     </div>
   </dialog>
 
+  <script src="common/ocr-scan-jobs.js"></script>
   <script src="common/stash-shot-ui.js"></script>
   <script type="module" src="map.js"></script>
 </body>

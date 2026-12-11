@@ -176,11 +176,11 @@ function sortSeries(tasks) {
  * @returns {Array<{id:string,name:string,traderId:string,traderName:string,tasks:object[],series:boolean,kind:string}>}
  *   `kind`：'series' 系列线 / 'chain' 前置链 / 'single' 孤立任务
  */
-export function buildQuestLines(tasks, tradersById) {
+export function buildQuestLines(tasks, tradersById, communityNames = true) {
   const btrId = btrTraderId(tradersById);
   const traderNameOf = (id) => {
     const t = traderById(tradersById, id);
-    return t ? traderDisplayName(t) : '';   // fence → 黑商
+    return t ? traderDisplayName(t, communityNames) : '';   // fence → 黑商
   };
 
   const { nodes, byId } = normalizeQuestTasks(tasks);

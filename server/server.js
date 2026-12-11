@@ -7,8 +7,8 @@
  * 目标就一个字：轻。没有数据库、没有账号、没有落盘依赖（可选开关），
  * 一个 Node 进程 + 一张内存表，几十 MB 内存就能挂住整个小队甚至几百人。
  *
- * 房间里的每一个人都是平等的：没有房主、没有管理、没有踢人，
- * 唯一的约束是"只能删自己的标注"（防手滑，见 onAnno）。
+ * 最早仍在线的连接是报点房主，只管理临时共享报点。
+ * 成员各自管理自己的标注（见 onAnno）。
  *
  * 传输：WebSocket 文本帧 JSON。房间号不在 URL 里，也不落日志明文
  * （客户端发来的是 sha256 结果，日志只打前 6 位），所以反代的 access log 也不会泄房间。
@@ -211,6 +211,7 @@ function createRoomServer(opts = {}) {
     room = {
       key,
       peers: new Map(),
+      callouts: new Map(), // 仅属于当前房主连接，永不落盘
       annos: new Map(), // mapId -> Map(annoId -> stroke{...,owner})
       annoCount: 0,
       dirty: false,
@@ -266,6 +267,38 @@ function createRoomServer(opts = {}) {
     return out;
   }
 
+  function calloutState(room) {
+    return { hostId: room.peers.keys().next().value || null, callouts: [...room.callouts.values()] };
+  }
+
+  function removePeer(room, peer) {
+    const wasHost = room.peers.values().next().value === peer;
+    room.peers.delete(peer.id);
+    if (wasHost) {
+      room.callouts.clear();
+      broadcast(room, { t: 'room-callouts', ...calloutState(room) });
+    }
+  }
+
+  function onCallout(peer, msg) {
+    const room = peer.room;
+    if (room.peers.values().next().value !== peer) return;
+    const update = P.sanitizeCalloutOperation(msg);
+    if (!update) return;
+    const second = Math.floor(Date.now() / 1000);
+    if (peer.calloutSecond !== second) {
+      peer.calloutSecond = second;
+      peer.calloutWrites = 0;
+    }
+    if (++peer.calloutWrites > 12) return;
+    if (update.op === 'set') {
+      const entry = update.callout;
+      if (room.callouts.size >= P.CALLOUT_MAX && !room.callouts.has(entry.id)) return;
+      room.callouts.set(entry.id, entry);
+    } else if (!room.callouts.delete(update.id)) return;
+    broadcast(room, { t: 'room-callouts', ...calloutState(room) });
+  }
+
   // -------------------------------------------------------------- 消息
   function onHello(ws, m) {
     if (Number(m.v) !== P.PROTO) {
@@ -290,7 +323,7 @@ function createRoomServer(opts = {}) {
     // 同一个身份重连：把旧连接顶掉（手机切网/客户端重启时经常留下半死的旧连接一直占位）
     const old = room.peers.get(pid);
     if (old && old.ws !== ws) {
-      room.peers.delete(pid);
+      removePeer(room, old);
       old.room = null;
       old.ws.peer = null;
       send(old.ws, { t: 'err', code: 'replaced', msg: '相同身份在别处重连' });
@@ -332,6 +365,7 @@ function createRoomServer(opts = {}) {
       peers: [...room.peers.values()].filter((p) => p.id !== pid).map(peerPublic),
       annos: annosFor(room),
       quests: questsFor(room),
+      ...calloutState(room),
     });
     broadcast(room, { t: 'peer-join', peer: peerPublic(peer) }, pid);
     log('info', `join ${short(key)} nick=${nick} id=${pid} 人数=${room.peers.size}`);
@@ -481,6 +515,8 @@ function createRoomServer(opts = {}) {
         return onAnno(peer, m);
       case 'quests':
         return onQuests(peer, m);
+      case 'callout':
+        return onCallout(peer, m);
       case 'raid-context':
         return onRaidContext(peer, m);
       default:
@@ -495,7 +531,7 @@ function createRoomServer(opts = {}) {
     const room = peer.room;
     peer.room = null;
     if (room.peers.get(peer.id) === peer) {
-      room.peers.delete(peer.id);
+      removePeer(room, peer);
       broadcast(room, { t: 'peer-left', id: peer.id });
       log('info', `leave ${short(room.key)} id=${peer.id} 人数=${room.peers.size}`);
     }

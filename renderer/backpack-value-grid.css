@@ -13,3 +13,4 @@ body { margin: 0; overflow: hidden; pointer-events: none; }
 }
 .mark[data-advice="keep"] { color: #e5c474; }
 .mark[data-advice="low"] { color: #e8847b; }
+.mark[data-advice="conversion"] { color: #85dfbb; }

@@ -88,7 +88,7 @@ test('主进程：收图、两种模式识别、不限张数、退出清理都�
   assert.match(main, /mode: questShot \? questShot\.mode : 'character'/, '状态里没带当前模式');
   assert.match(main, /questShotCleanup\(\); \/\/ 截图添加任务/, '退出时没清理临时目录');
   // 删原图必须认设置页那个键；原来写成 autoDeleteShots，结果这个开关永远不生效
-  assert.match(main, /settings\.autoDeleteScreenshots && questShot/, '截图添加任务没认「自动删除截图文件」');
+  assert.match(main, /settings\?\.autoDeleteScreenshots && questShot/, '截图添加任务没认「自动删除截图文件」');
   assert.ok(!/settings\.autoDeleteShots\b/.test(main), '还在用不存在的 autoDeleteShots 配置键');
   // 后台定位截图只删局内用的；局外/藏身处截图不能被顺手清掉
   assert.match(main, /settings\.autoDeleteScreenshots && pos\.file && inRaidNow\(\)/, '局外截图也会被后台删除');
@@ -112,7 +112,7 @@ test('OCR 服务：只有 PaddleOCR，它得支持读图片文件', () => {
 
 test('preload 暴露了截图添加任务要用的接口', () => {
   const pre = read('preload.js');
-  for (const fn of ['questShotStart', 'questShotStop', 'questShotState', 'questShotRemove', 'questShotOcr', 'onQuestShotFile', 'onQuestShotProgress']) {
+  for (const fn of ['questShotStart', 'questShotStop', 'questShotState', 'questShotRemove', 'questShotOcr', 'onQuestShotFile', 'onOcrScanProgress']) {
     assert.ok(pre.includes(fn), `preload 缺 ${fn}`);
   }
 });
@@ -159,7 +159,7 @@ test('界面逻辑：模式切换、按状态落进度、任务线同步、一�
   assert.match(js, /function wireQuestShot\(/, '没有接线函数');
   assert.match(js, /api\.onQuestShotFile\(/, '没监听新截图');
   assert.match(js, /qsAppendThumb\(f\)/, '不限张数之后还整块重建缩略图会越截越卡');
-  assert.match(js, /api\.questShotOcr\(\)/, '没调用识别');
+  assert.match(js, /api\.questShotOcr\(request\)/, '没调用识别');
   assert.match(js, /api\.questShotStart\(questShot\.mode\)/, '开会话没带模式');
   assert.match(js, /function qsSwitchMode\(/, '没有模式切换');
   // 勾选统一走 setQuestChecked（唯一写入口：勾上时顺手摘掉「不想做\/失败」）
@@ -175,7 +175,7 @@ test('界面逻辑：模式切换、按状态落进度、任务线同步、一�
   assert.match(js, /quest\.checked\.delete\(id\)/, '取消时没有撤销');
   assert.match(js, /changes\.ignoredMarked/, '撤销清单漏了「不想做\/失败」');
   assert.match(js, /dlg\.addEventListener\('cancel'/, 'Esc 没有当成取消');
-  assert.match(js, /qsRenderResult\(res, questShot\.changes\)/, '识别完没展示结果');
+  assert.match(js, /qsRenderResult\(job\.result, questShot\.changes\)/, '识别完没展示结果');
   assert.match(js, /认不准是哪个/, '存疑项没有给用户提示');
 });
 

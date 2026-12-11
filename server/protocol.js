@@ -21,7 +21,10 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests', 'raid-context'];
+const CAPS = ['quests', 'raid-context', 'callouts'];
+const CALLOUT_MAX = 48;
+const CALLOUT_NAME_MAX = 32;
+const CALLOUT_COORD_MAX = 100000;
 
 const LIMITS = {
   NICK_MAX: 16,
@@ -251,7 +254,38 @@ function sanitizeStoredAnno(raw, owner) {
   };
 }
 
+// 报点使用严格数字类型，以免 null 或空字符串在网络上被转换成原点。
+function sanitizeCallout(msg) {
+  if (!msg || typeof msg !== 'object') return null;
+  const map = normMap(msg.map);
+  const id = typeof msg.id === 'string' && ID_RE.test(msg.id) ? msg.id : null;
+  if (!map || !id || typeof msg.name !== 'string') return null;
+  const name = msg.name.trim().replace(/\s+/gu, ' ');
+  if (!name || Array.from(name).length > CALLOUT_NAME_MAX || /[\p{Cc}\p{Cf}]/u.test(msg.name)) return null;
+  if (![msg.x, msg.y, msg.z].every(n => Number.isFinite(n) && Math.abs(n) <= CALLOUT_COORD_MAX)) return null;
+  if (msg.floor != null && (typeof msg.floor !== 'string' || !/^[A-Za-z0-9_ -]{1,64}$/.test(msg.floor))) return null;
+  if (msg.target != null && (typeof msg.target !== 'string' || !ID_RE.test(msg.target))) return null;
+  return {
+    id, map, name, x: round2(msg.x), y: round2(msg.y), z: round2(msg.z),
+    ...(msg.floor ? { floor: msg.floor } : {}),
+    ...(msg.target ? { target: msg.target } : {}),
+  };
+}
+
+function sanitizeCalloutOperation(msg) {
+  if (!msg || typeof msg !== 'object') return null;
+  if (msg.op === 'set') {
+    const callout = sanitizeCallout(msg.callout);
+    return callout ? { op: 'set', callout } : null;
+  }
+  if (msg.op === 'del' && typeof msg.id === 'string' && ID_RE.test(msg.id)) return { op: 'del', id: msg.id };
+  return null;
+}
+
 module.exports = {
+  CALLOUT_MAX,
+  sanitizeCallout,
+  sanitizeCalloutOperation,
   PROTO,
   CAPS,
   LIMITS,

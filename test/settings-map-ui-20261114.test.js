@@ -59,7 +59,9 @@ test('B1 右键长按 0.5 秒追加点；短按撤销最后一个；拖动不算
   assert.match(mapView, /const RIGHT_HOLD_MS = 500;/, '长按时长常量不是 500ms');
   assert.match(mapView, /setTimeout\(\(\) => \{[\s\S]{0,260}?this\.addRightPin\(\{ x: wp\.x, z: wp\.z \}\);[\s\S]{0,80}?\}, RIGHT_HOLD_MS\)/,
     '不是按住 RIGHT_HOLD_MS 才追加点');
-  assert.match(mapView, /this\.popRightPin\(\);\s*\/\/ 单击 = 取消刚刚标记的最后一个点/, '短按没有撤销最后一个点');
+  assert.match(mapView, /else if \(!this\.onCalloutContext\) this\.popRightPin\(\)/, '没有菜单的地图应保留短按撤销');
+  assert.match(fs.readFileSync(path.join(ROOT, 'renderer/common/map-callout-ui.js'), 'utf8'),
+    /contextPin\.addEventListener\('click',[^\n]*view\.popRightPin\(\)/, '主地图的右键菜单须提供撤销');
   assert.match(mapView, /Math\.hypot\(e\.clientX - rightHold\.startX/, '拖动没有取消长按计时');
 });
 

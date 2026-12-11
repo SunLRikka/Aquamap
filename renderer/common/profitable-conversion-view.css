@@ -1,0 +1,19 @@
+.conversion-hint {
+  margin-top: 4px;
+  color: #85dfbb;
+  font-size: 11px;
+  line-height: 16px;
+}
+.conversion-hint .conversion-route {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.conversion-hint strong { white-space: nowrap; }
+#conversion-hint {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(255,255,255,0.12);
+}
+.advice .conversion-hint { max-width: 140px; }

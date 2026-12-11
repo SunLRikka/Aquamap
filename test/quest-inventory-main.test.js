@@ -176,7 +176,7 @@ test('拒绝非地图页面、过期模式、未知物品和无效 delta；写�
 
 test('F3 浮窗脚本注入真实识别负载，任务已齐样式与藏身处和 FIR 信息同时存在', () => {
   const { ctx, event } = ipcFixture();
-  const htmlCtx = vm.createContext({});
+  const htmlCtx = vm.createContext({ fs, path, __dirname: path.resolve(__dirname, '..') });
   vm.runInContext(segment('function ocrPriceHtml()', '// 触发 OCR 查价（F3）'), htmlCtx);
   const page = htmlCtx.ocrPriceHtml();
   const script = /<script>([\s\S]+?)<\/script>/.exec(page)[1];

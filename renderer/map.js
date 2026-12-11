@@ -15,7 +15,8 @@ import { createNearbySpawnCard, nearbyTaskSpawns } from './common/nearby-spawn.j
 import { routeFloorKey } from './common/radar-navigation.js';
 import { mergeExtractFactions } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
-import { traderOrderIndex } from './common/trader-order.js';
+import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
+import { bindMapCallouts } from './common/map-callout-ui.js';
 import { buildQuestLines, lineProgress, inferDoneFromActive, lineMatchesQuery, stepsAfter, nextStepOf, activeShiftOnDone } from './common/quest-lines.js';
 import { buildQuestGraph, graphIdsFor, layoutQuestGraph, edgePath, inferDoneFromGraph, successorClosure, prereqClosure, isolatedIds, NODE_W, NODE_H, TITLE_W } from './common/quest-graph.js';
 import { burstFireworks, centerOf } from './common/fireworks.js';
@@ -101,6 +102,12 @@ const state = {
 // 每张地图各自记住缩放倍率：切回哪张图就用那张图上次的倍率（见 common/map-scale-store.js）。
 // 只给主窗口 —— 雷达的缩放由半径决定，切图后由 minimap.js#centerOnMap 重设。
 const view = new MapView($('#map-root'), { scaleStore: createScaleStore(window.localStorage) });
+const calloutUI = bindMapCallouts({
+  view,
+  getRoom: () => state.room,
+  showHostCallouts: () => state.cfg?.showHostCallouts !== false,
+  send: (scope, request) => api.roomSendCallout?.(scope, request),
+});
 // 主窗口是右键标点的发起方：通过主进程广播，让雷达窗口画同一个点和同一条人-点连线。
 // applyingRemotePin 防止 state 回灌时再触发回调、形成广播回环。
 let applyingRemotePin = false;
@@ -170,6 +177,8 @@ async function init() {
   for (const m of state.maps) if (m.id && m.name && !mapNames.has(m.id)) mapNames.set(m.id, m.name);
   view.setMapNames(mapNames);
   state.cfg = await api.getConfig();
+  view.setCommunityNames(state.cfg.communityNames !== false);
+  calloutUI.sync();
   state.applyState = await api.getState();
   // 赛季文件刷点（版本活动：在地图上找赛季文件）——静态快照，离线可用
   try {
@@ -246,6 +255,10 @@ async function init() {
   });
   $('#btn-settings').addEventListener('click', openSettings);
 $('#btn-library').addEventListener('click', () => api.openLibrary({}));
+  $('#settings-player-status').addEventListener('click', () => {
+    $('#settings-dialog').close();
+    api.openLibrary({ tab: 'player-status' });
+  });
   // 自动截图的键名捕获：点按钮 -> 在输入框里按下你要用的键（拿 e.code，和主进程那套键名一致）。
   // 支持**组合键**（Ctrl+Shift+P 这类，游戏里 PrintScreen 常被系统抢走，只能改绑组合键）：
   // 记 Ctrl/Alt/Shift/Win + 主键，存成 `Control+Shift+KeyP`（和主进程 normalizeKeyCombo 同一套写法）。
@@ -391,6 +404,8 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   });
   // 标记点击 -> 信息卡片
   view.onMarkerClick = (m) => {
+    if (view.onCalloutPoint) return;
+    if (m.callout) return calloutUI.edit(m.callout);
     if (routeStart && ['extract_pmc', 'extract_scav', 'extract_shared'].includes(m.group) && isRoutePoint(m)) {
       routeEnd = routePoint(m, m.label);
       $('#route-end').value = 'manual';
@@ -862,6 +877,9 @@ function openSettings() {
   // 功能开关（用户 2026-11-26）：不回填的话 checkbox 永远停在 HTML 默认（未勾选），
   // 用户看到的就是"每次打开设置识物都是取消状态"—— 配置其实没变，只是界面没同步。
   $('#set-ocr-enabled').checked = c.ocrEnabled !== false;
+  $('#set-community-names').checked = c.communityNames !== false;
+  $('#set-host-callouts').checked = c.showHostCallouts !== false;
+  $('#set-profitable-conversion-hints').checked = c.profitableConversionHints !== false;
   paintBackpackSettings(document, c);
   const offFloorStyle = offFloorOf(c);
   $('#set-offfloor').value = offFloorStyle;
@@ -1424,6 +1442,22 @@ function mergeSettings(base, patch) {
 /** 配置变了要立刻反映到主界面上（视图、顶栏按钮、任务面板） */
 function applyPatchToViews(patch) {
   if (!patch) return;
+  if ('communityNames' in patch) {
+    $('#set-community-names').checked = patch.communityNames !== false;
+    view.setCommunityNames(patch.communityNames !== false);
+    if (quest.dump) {
+      renderQuestTraderOptions();
+      questLine.lines = questLine.graph = null;
+      refreshQuests({ listOnly: true });
+      if ($('#questline-dialog').open) qlRender();
+      refreshQuestCardForMap(true);
+    }
+  }
+  if ('showHostCallouts' in patch) {
+    $('#set-host-callouts').checked = patch.showHostCallouts !== false;
+    calloutUI.sync();
+  }
+  if ('profitableConversionHints' in patch) $('#set-profitable-conversion-hints').checked = patch.profitableConversionHints !== false;
   // 其它楼层的标记：下拉框（offFloorStyle）是主，勾选框（showAllMarkers）是它的两个极端取值。
   // 两个都改时以下拉框为准（同一次补丁里 applyControlNow 只带其中一个，不会打架）。
   if ('offFloorStyle' in patch) {
@@ -1859,6 +1893,14 @@ async function applyMainState(s) {
     const backpackPatch = Object.fromEntries(LIVE_FIELDS.filter(field => field.path.startsWith('backpack'))
       .flatMap(({ path }) => Object.hasOwn(s.config || {}, path) ? [[path, s.config[path]]] : []));
     Object.assign(state.cfg, backpackPatch);
+    const displayPatch = {};
+    for (const key of ['communityNames', 'showHostCallouts', 'profitableConversionHints']) {
+      if (Object.hasOwn(s.config || {}, key) && (state.cfg[key] !== false) !== (s.config[key] !== false)) {
+        displayPatch[key] = s.config[key];
+      }
+    }
+    Object.assign(state.cfg, displayPatch);
+    applyPatchToViews(displayPatch);
   }
   if (hasConfig && Object.hasOwn(s.config || {}, 'memberColor')) {
     state.cfg.memberColor = s.config.memberColor;
@@ -2208,6 +2250,7 @@ async function loadMapDetail(entry, mapKey) {
     // 没有 SVG 的图（实验室/迷宫/破冰船）用本地瓦片当底图；有没有下过由主进程扫盘告诉我们
     const meta = entry || state.maps.find((m) => m.key === detail.key) || null;
     await view.setMap(detail, svgText, { tileDirs: meta?.tiles || null });
+    calloutUI.sync();
     // 地图真画出来了：撤掉"正在加载…"兜底（用户 2026-11-25 的黑屏保护）
     const bootHint = document.getElementById('boot-hint');
     if (bootHint) bootHint.classList.add('hidden');
@@ -2780,7 +2823,9 @@ function showQuestCard(item, zone) {
   const rows = [];
   // 商人等级：灯塔商人这类没有等级（level = 0）的不写「Lv0」—— 0 级不是"0 级解锁"，是"没有等级"
   const lvText = task.level > 0 ? ` · Lv${task.level}` : '';
-  rows.push(`<div class="row">${escapeHtml(trader ? `${trader.name}${trader.nickname ? ` · ${trader.nickname}` : ''}` : '未知商人')}${lvText}${task.stage ? ` · 前置链 ${task.stage}` : ''}${task.kappa ? ' · <b>Kappa</b>' : ''}${task.lightkeeper ? ' · <b>灯塔</b>' : ''}</div>`);
+  const traderLabel = traderDisplayName(trader, state.cfg?.communityNames !== false);
+  const traderNickname = trader?.nickname && trader.nickname !== traderLabel ? ` · ${trader.nickname}` : '';
+  rows.push(`<div class="row">${escapeHtml(traderLabel ? traderLabel + traderNickname : '未知商人')}${lvText}${task.stage ? ` · 前置链 ${task.stage}` : ''}${task.kappa ? ' · <b>Kappa</b>' : ''}${task.lightkeeper ? ' · <b>灯塔</b>' : ''}</div>`);
   if (zone) {
     const y = Number.isFinite(zone.y) ? zone.y : 0;
     const floor = zone.top != null && zone.bottom != null ? ` · 高度 ${zone.bottom.toFixed(1)}~${zone.top.toFixed(1)}m` : '';
@@ -4115,6 +4160,18 @@ function renderMapSelect() {
   if (cur) sel.value = cur;
 }
 
+function renderQuestTraderOptions() {
+  const used = new Map();
+  for (const t of quest.dump.tasks || []) used.set(t.trader, (used.get(t.trader) || 0) + 1);
+  const sel = $('#quest-trader');
+  const options = [...quest.tradersById.values()]
+    .filter(t => used.has(t.id))
+    .sort((a, b) => traderOrderIndex(a) - traderOrderIndex(b))
+    .map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(traderDisplayName(t, state.cfg?.communityNames !== false))}（${used.get(t.id)}）</option>`);
+  sel.innerHTML = `<option value="">全部商人</option>${options.join('')}`;
+  sel.value = quest.ui.trader || '';
+}
+
 /** 载入任务库（只需一次；走 app:// 静态协议，和图标/地图同一套） */
 function ensureQuestData() {
   if (quest.dump) return Promise.resolve(quest.dump);
@@ -4124,21 +4181,8 @@ function ensureQuestData() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const [dump, wiki] = await Promise.all([res.json(), loadTaskWikiData()]);
     quest.dump = normalizeQuestMaps(applyTaskWikiData(dump, wiki), state.maps);
-    // fence 上游叫「商人」，按用户要求显示成「黑商」（复制一份，别改原 dump）
-    quest.tradersById = new Map((dump.traders || []).map((t) => [
-      t.id, t.slug === 'fence' ? { ...t, name: '黑商' } : t,
-    ]));
-    // 商人下拉：只列真的有任务的商人
-    const used = new Map();
-    for (const t of dump.tasks || []) used.set(t.trader, (used.get(t.trader) || 0) + 1);
-    const sel = $('#quest-trader');
-    const opts = [...quest.tradersById.values()]
-      .filter((t) => used.has(t.id))
-      .sort((a, b) => traderOrderIndex(a) - traderOrderIndex(b))
-      .map((t) => `<option value="${t.id}">${t.name}（${used.get(t.id)}）</option>`)
-      .join('');
-    sel.innerHTML = `<option value="">全部商人</option>${opts}`;
-    sel.value = quest.ui.trader || '';
+    quest.tradersById = new Map((dump.traders || []).map(t => [t.id, t]));
+    renderQuestTraderOptions();
     $('#quest-level').value = String(quest.ui.levelMax || 0);
     return dump;
   })();
@@ -4169,6 +4213,8 @@ const questShot = {
   capturing: false,
   captureGeneration: 0,
   stash: null,
+  jobs: null,
+  review: null,
   hideoutMode: null,
   hideoutPreview: null,
   changes: null,    // 本次落到进度上的改动清单（撤销照单回滚）
@@ -4326,14 +4372,14 @@ function qsRenderResult(res, changes) {
     }
     el.appendChild(ul);
   }
-  if (trader) {
+  if (trader && changes) {
     const sync = document.createElement('div');
     sync.className = 'ok';
     sync.textContent = `已同步任务线：标记已完成 ${changes.doneMarked.length} 个、不想做/失败 ${changes.ignoredMarked.length} 个，`
       + `并按任务栏里的在做的任务推断出 ${changes.doneAdded.length} 个前置环节已完成。`;
     el.appendChild(sync);
   }
-  if (changes.skipped.length) {
+  if (changes?.skipped.length) {
     const tip = document.createElement('div');
     tip.className = 'warn';
     tip.textContent = `${changes.skipped.length} 个任务认不出状态，没改进度（右上角徽标没读到，或底色超出四种）：${changes.skipped.slice(0, 8).join('、')}${changes.skipped.length > 8 ? '…' : ''}`;
@@ -4377,6 +4423,7 @@ function qsTabStatus(message = '') {
 async function qsStartCapture() {
   questShot.mode = questShot.tab === 'hideout' ? 'hideout' : questShot.taskMode;
   const st = await api.questShotStart(questShot.mode);
+  if (!st?.active || st.mode !== questShot.mode) throw new Error('未能开始截图收集');
   questShot.capturing = true;
   questShot.captureGeneration++;
   questShot.files = (st && st.files) || [];
@@ -4398,6 +4445,37 @@ async function qsStopCapture() {
   questShot.captureGeneration++;
 }
 
+function qsEntryMode(entry) {
+  return entry === 'stash' ? normMode(state.gameMode) : hideoutMode();
+}
+
+function qsEntryPending(entry) {
+  return ['running', 'ready'].includes(questShot.jobs?.get(entry)?.phase);
+}
+
+function qsUpdateActions() {
+  if (questShot.switching || questShot.busy) return;
+  const ok = $('#qs-ok');
+  ok.disabled = questShot.stage === 'collect' && qsEntryPending(questShot.tab);
+  if (questShot.stage === 'collect') ok.textContent = questShot.capturing ? '开始识别' : '开始收集';
+  $('#qs-cancel').disabled = false;
+}
+
+async function qsActivateEntry() {
+  if (questShot.tab === 'stash') {
+    if (!questShot.stash) throw new Error('仓库识别模块未加载');
+    return questShot.stash.activate();
+  }
+  questShot.mode = questShot.tab === 'hideout' ? 'hideout' : questShot.taskMode;
+  if (qsEntryPending(questShot.tab)) {
+    questShot.files = [];
+    qsRenderGrid();
+    qsSetStatus('识别进度和核对入口在地图底部。');
+    return;
+  }
+  await qsStartCapture();
+}
+
 async function qsOpen(requestedTab = 'task') {
   const tab = ['stash', 'hideout'].includes(requestedTab) ? requestedTab : 'task';
   const dlg = $('#quest-shot-dialog');
@@ -4411,26 +4489,22 @@ async function qsOpen(requestedTab = 'task') {
   qsTabStatus();
   qsRenderMode();
   try {
-    if (tab === 'stash') {
-      if (!questShot.stash) throw new Error('仓库识别模块未加载');
-      await questShot.stash.activate();
-    } else await qsStartCapture();
-    if (typeof dlg.showModal === 'function') dlg.showModal();
+    await qsActivateEntry();
+    if (typeof dlg.show === 'function') dlg.show();
     else dlg.setAttribute('open', '');
   } catch (error) {
     qsTabStatus(`无法启动截图收集：${error.message || error}`);
-    if (!dlg.open) dlg.showModal();
+    if (!dlg.open) dlg.show();
   } finally {
     questShot.switching = false;
     qsRenderMode();
-    $('#qs-ok').disabled = !questShot.capturing;
-    $('#qs-cancel').disabled = false;
+    qsUpdateActions();
   }
 }
 
 /** 任务子模式互斥，切换时重开收集并记忆最近选择。 */
 async function qsSwitchMode(mode) {
-  if (questShot.tab !== 'task' || questShot.switching || questShot.busy || questShot.stage !== 'collect') return;
+  if (questShot.tab !== 'task' || questShot.switching || questShot.busy || questShot.stage !== 'collect' || qsEntryPending('task')) return;
   const m = mode === 'trader' ? 'trader' : 'character';
   if (m === questShot.taskMode && questShot.capturing) return;
   questShot.switching = true;
@@ -4444,8 +4518,7 @@ async function qsSwitchMode(mode) {
   finally {
     questShot.switching = false;
     qsRenderMode();
-    $('#qs-ok').disabled = !questShot.capturing;
-    $('#qs-cancel').disabled = false;
+    qsUpdateActions();
   }
 }
 
@@ -4462,16 +4535,12 @@ async function qsSwitchTab(tab) {
     } else await qsStopCapture();
     questShot.tab = tab;
     qsRenderMode();
-    if (tab === 'stash') {
-      if (!questShot.stash) throw new Error('仓库识别模块未加载');
-      await questShot.stash.activate();
-    } else await qsStartCapture();
+    await qsActivateEntry();
   } catch (error) { qsTabStatus(`无法切换识别类型：${error.message || error}`); }
   finally {
     questShot.switching = false;
     qsRenderMode();
-    $('#qs-ok').disabled = !questShot.capturing;
-    $('#qs-cancel').disabled = false;
+    qsUpdateActions();
   }
 }
 
@@ -4487,6 +4556,7 @@ async function qsClose() {
     } else await qsStopCapture();
     questShot.files = [];
     questShot.stage = 'collect';
+    questShot.review = null;
     questShot.changes = null;
     questShot.hideoutPreview = null;
     if (dlg && dlg.open) dlg.close();
@@ -4494,8 +4564,7 @@ async function qsClose() {
   finally {
     questShot.switching = false;
     qsRenderMode();
-    $('#qs-ok').disabled = !questShot.capturing;
-    $('#qs-cancel').disabled = false;
+    qsUpdateActions();
   }
 }
 
@@ -4641,69 +4710,101 @@ async function qsUndoHideout() {
   } catch (error) { qsSetStatus(`撤销失败：${error.message}`, 'bad'); return false; }
 }
 
-/** 确定：第一下开始识别并应用；识别完再按就是"完成" */
+async function qsOpenReview(entry) {
+  const job = questShot.jobs.get(entry);
+  if (questShot.busy || questShot.switching || questShot.stage !== 'collect' || job?.phase !== 'ready') return;
+  await qsOpen(entry);
+  if (questShot.tab !== entry || questShot.jobs.get(entry) !== job) return;
+  if (job.mode !== qsEntryMode(entry)) {
+    qsTabStatus('识别结果属于其他游戏模式，切回原模式后再核对。');
+    return;
+  }
+  if (entry === 'stash') {
+    if (questShot.stash.openReview(job)) questShot.jobs.clear(entry);
+    return;
+  }
+  questShot.busy = true;
+  questShot.stage = 'preview';
+  questShot.mode = job.result.mode;
+  questShot.hideoutMode = job.mode;
+  questShot.review = job;
+  qsRenderMode();
+  $('#qs-ok').disabled = $('#qs-cancel').disabled = true;
+  try {
+    if (entry === 'hideout') await qsRenderHideoutPreview(job.result);
+    else qsRenderResult(job.result, null);
+    questShot.jobs.clear(entry);
+    $('#qs-ok').textContent = '确认同步';
+    $('#qs-cancel').textContent = '取消';
+  } catch (error) {
+    questShot.stage = 'collect';
+    questShot.review = null;
+    qsSetStatus(`预览失败：${error.message || error}`, 'bad');
+  } finally {
+    questShot.busy = false;
+    qsRenderMode();
+    $('#qs-ok').disabled = questShot.stage === 'collect';
+    qsUpdateActions();
+  }
+}
+
 async function qsConfirm() {
-  if (questShot.busy || questShot.switching || questShot.tab === 'stash' || !questShot.capturing) return;
+  if (questShot.busy || questShot.switching || questShot.tab === 'stash') return;
   if (questShot.stage === 'done') { await qsClose(); return; }
   if (questShot.stage === 'preview') {
+    const job = questShot.review;
+    if (!job || job.mode !== qsEntryMode(job.entry)) {
+      qsSetStatus('游戏模式已切换，请切回识别时的模式。', 'bad');
+      return;
+    }
     questShot.busy = true;
     $('#qs-ok').disabled = $('#qs-cancel').disabled = true;
-    try { await qsApplyHideout(); }
-    catch (error) { alert(`保存失败：${error.message}`); }
-    finally { questShot.busy = false; $('#qs-ok').disabled = $('#qs-cancel').disabled = false; }
+    try {
+      if (job.entry === 'hideout') await qsApplyHideout();
+      else {
+        questShot.changes = qsApplyMatched(job.result);
+        questShot.stage = 'done';
+        $('#qs-ok').textContent = '完成';
+        $('#qs-cancel').textContent = '撤销';
+        qsRenderResult(job.result, questShot.changes);
+      }
+    } catch (error) { qsSetStatus(`同步失败：${error.message || error}`, 'bad'); }
+    finally { questShot.busy = false; qsUpdateActions(); qsRenderMode(); }
+    return;
+  }
+  const entry = questShot.tab;
+  if (qsEntryPending(entry)) return;
+  if (!questShot.capturing) {
+    questShot.switching = true;
+    qsRenderMode();
+    try { await qsStartCapture(); }
+    catch (error) { qsSetStatus(`无法开始收集：${error.message || error}`, 'bad'); }
+    finally { questShot.switching = false; qsUpdateActions(); qsRenderMode(); }
     return;
   }
   if (!questShot.files.length) {
-    // 用户 2026-11-15：这里原来写死 Print Screen，但截图键是可配的（游戏里改过就得填那个键）
     const shotKey = (state.cfg && state.cfg.autoShot && state.cfg.autoShot.key) || 'PrintScreen';
     qsSetStatus(`还没有截图：先在游戏里按【${shotKeyLabel(shotKey)}】`, 'bad');
     return;
   }
-
-  questShot.busy = true;
-  qsRenderMode();
-  $('#qs-ok').disabled = true;
-  $('#qs-cancel').disabled = true;
-  qsSetStatus(`识别中…（1/${questShot.files.length}）`);
-  let res = null;
-  try {
-    res = await api.questShotOcr();
-  } catch (e) {
-    res = { ok: false, error: String((e && e.message) || e) };
-  }
-  questShot.busy = false;
-  $('#qs-ok').disabled = false;
-  $('#qs-cancel').disabled = false;
-
-  if (!res || !res.ok) {
-    qsRenderMode();
-    qsSetStatus(`识别失败：${(res && res.error) || '未知原因'}`, 'bad');
-    return;
-  }
-  if (res.mode === 'hideout') {
-    questShot.busy = true;
-    $('#qs-ok').disabled = $('#qs-cancel').disabled = true;
-    try {
-      await qsRenderHideoutPreview(res);
-      questShot.stage = 'preview';
-      qsRenderMode();
-      $('#qs-ok').textContent = '确认同步';
-    } catch (error) { qsSetStatus(`预览失败：${error.message}`, 'bad'); }
-    finally { questShot.busy = false; $('#qs-ok').disabled = $('#qs-cancel').disabled = false; qsRenderMode(); }
-    return;
-  }
-  questShot.changes = qsApplyMatched(res);
-  questShot.stage = 'done';
-  qsRenderMode();
-  $('#qs-ok').textContent = '完成';
-  $('#qs-cancel').textContent = '撤销';
-  qsRenderResult(res, questShot.changes);
+  if (!questShot.jobs.start(entry, qsEntryMode(entry), request => api.questShotOcr(request))) return;
+  // Main owns the queued files after submission. Closing the local panel
+  // must not call stop against the next entry's capture session.
+  questShot.capturing = false;
+  questShot.captureGeneration++;
+  await qsClose();
 }
 
 function wireQuestShot() {
+  questShot.jobs = window.AquaScanJobs.createScanJobs({ subscribe: api.onOcrScanProgress });
+  window.AquaScanJobs.wireScanStatus(questShot.jobs, qsOpenReview);
+  questShot.jobs.onChange(entry => {
+    if (entry === questShot.tab && $('#quest-shot-dialog')?.open) qsUpdateActions();
+  });
   try { qsRememberTaskMode(localStorage.getItem('aquamap.questShot.taskMode')); } catch {}
   questShot.stash = window.AquaStashShotUI?.wire({
-    api, getMode: () => normMode(state.gameMode), panel: $('#stash-shot-panel'),
+    api, getMode: () => qsEntryMode('stash'), panel: $('#stash-shot-panel'),
+    jobs: questShot.jobs, onSubmitted: qsClose,
     // 仓库模块已在面板内展示状态，收到状态更新时清除外层过期错误。
     onStatus: () => qsTabStatus(),
   });
@@ -4716,7 +4817,11 @@ function wireQuestShot() {
   if (addBtn) addBtn.addEventListener('click', qsOpen);
   // 任务线工具栏也放一个入口：在任务线里看完前置关系，顺手就能截图更新进度（同一个对话框）
   const qlShot = $('#ql-shot');
-  if (qlShot) qlShot.addEventListener('click', qsOpen);
+  if (qlShot) qlShot.addEventListener('click', () => {
+    // A native modal would otherwise cover the nonmodal capture panel.
+    $('#questline-dialog')?.close();
+    void qsOpen();
+  });
   document.querySelectorAll('.qs-mode').forEach((b) => {
     b.addEventListener('click', () => qsSwitchMode(b.dataset.qsMode));
   });
@@ -4728,6 +4833,12 @@ function wireQuestShot() {
   if (dlg) {
     // Esc 等同取消（别让对话框关掉了、后台还在收集截图）
     dlg.addEventListener('cancel', (e) => { e.preventDefault(); qsCancel(); });
+    dlg.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void qsCancel();
+    });
   }
   // 新截图进弹窗（主进程在收到文件后推送；不是"收集阶段"就忽略）
   api.onQuestShotFile((f) => {
@@ -4736,13 +4847,7 @@ function wireQuestShot() {
     qsAppendThumb(f);
     qsCollectHint();
   });
-  api.onQuestShotProgress((p) => {
-    if (!questShot.busy || !p) return;
-    // 商人页是逐行 OCR（每行一次请求），光报"第几张"会像卡住，把行号也带上
-    qsSetStatus(p.phase === 'row' && p.rows
-      ? `识别中…（第 ${Math.min(p.total, p.done + 1)}/${p.total} 张 · 第 ${p.row}/${p.rows} 行）`
-      : `识别中…（${Math.min(p.total, p.done + 1)}/${p.total}）`);
-  });
+
 }
 
 /** 中文 Wiki 任务页地址（任务 id 与 tarkov.dev 同源，可直接拼） */
@@ -4812,7 +4917,7 @@ function qlEnsureLines() {
   if (QUEST_LINE_DETACHED) return [];
   if (questLine.lines) return questLine.lines;
   if (!quest.dump) return [];
-  questLine.lines = buildQuestLines(quest.dump.tasks || [], quest.tradersById);
+  questLine.lines = buildQuestLines(quest.dump.tasks || [], quest.tradersById, state.cfg?.communityNames !== false);
   return questLine.lines;
 }
 
@@ -5458,7 +5563,7 @@ function qlSyncHideDoneBtn() {
 function qlEnsureGraph() {
   if (questLine.graph) return questLine.graph;
   if (!quest.dump) return null;
-  questLine.graph = buildQuestGraph(quest.dump.tasks || [], quest.tradersById);
+  questLine.graph = buildQuestGraph(quest.dump.tasks || [], quest.tradersById, state.cfg?.communityNames !== false);
   return questLine.graph;
 }
 
@@ -7737,7 +7842,7 @@ function questMapSection(id, tasks, mapId, expanded) {
     for (const t of flat) rows.appendChild(questRow(t, mapId, { showTrader: true }));
     section.append(rows);
   } else {
-    for (const group of groupTasks(tasks, quest.tradersById)) section.appendChild(questTraderSection(group, mapId));
+    for (const group of groupTasks(tasks, quest.tradersById, state.cfg?.communityNames !== false)) section.appendChild(questTraderSection(group, mapId));
   }
   return section;
 }
@@ -8748,6 +8853,7 @@ function focusQuest(taskId, opts = {}) {
  * 跟着重建会把用户展开的分组一直打断。
  */
 function applyRoomView(roomState) {
+  calloutUI.sync(roomState);
   const mapId = (state.detail && state.detail.id) || state.applyState?.mapId || null;
   const peers = roomState && Array.isArray(roomState.peers)
     ? roomState.peers.map((p) => ({ ...p, mapName: mapNameOf((p.pos && p.pos.map) || p.map),

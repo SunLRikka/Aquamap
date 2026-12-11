@@ -1,7 +1,7 @@
 'use strict';
 const { foldText } = require('./search-fold');
 const { stashScrollEvidence, mergeStashResults } = require('./stash-shot-scroll');
-const { matchStashItemIcon } = require('./stash-shot-icons');
+const { matchStashItemIcon, isFlashDrivePair, resolveFlashDrivePair } = require('./stash-shot-icons');
 
 const CURRENCY = new Set(['Roubles', 'Dollars', 'Euros']);
 const isCurrency = item => CURRENCY.has(item.nameEn) || ['卢布', '美元', '欧元'].includes(item.name);
@@ -179,6 +179,7 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       }
       let fits = candidates.filter(item => !isQuestItem(item) && Number.isInteger(item.w) && Number.isInteger(item.h)
         && ((item.w === slot.cols && item.h === slot.rows) || (item.h === slot.cols && item.w === slot.rows)));
+      if (isFlashDrivePair(slot, fits)) fits = [await resolveFlashDrivePair(image, slot, fits, loadItemIcon)];
       if (fits.length > 1 && fits.every(item => ['blue', 'green', 'red', 'black'].includes(item.bg)) && new Set(fits.map(item => item.bg)).size === fits.length) {
         const bg = slotBackground(image, slot, region.cell);
         const colored = fits.filter(item => item.bg === bg);

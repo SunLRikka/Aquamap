@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  function wire({ api, getMode, panel, onStatus = () => {} }) {
+  function wire({ api, getMode, panel, jobs, onSubmitted = () => {}, onStatus = () => {} }) {
     const doc = panel.ownerDocument;
     const $ = id => panel.querySelector('#' + id);
     const pick = $('stash-shot-pick'), confirm = $('stash-shot-confirm');
@@ -44,12 +44,12 @@
     const none = button('全不选', () => setAll(false));
     compare.append(summary, all, none); rows.before(compare); compare.hidden = true;
     const selectedFiles = new Set();
-    let files = [], cards = [], result = null, active = false, busy = false, unsubscribe = null;
+    let files = [], cards = [], result = null, active = false, capturing = false, busy = false, unsubscribe = null;
     const report = message => { status.textContent = message || ''; onStatus(message || ''); };
     function updateButtons() {
-      pick.disabled = busy || !active;
+      pick.disabled = busy || !capturing;
       roi.disabled = countMode.disabled = busy;
-      scan.disabled = busy || !active || !selectedFiles.size;
+      scan.disabled = busy || !capturing || !selectedFiles.size;
       all.disabled = none.disabled = busy;
       const selected = cards.filter(card => card.checked.checked);
       const validCount = input => input.value !== '' && Number.isSafeInteger(Number(input.value)) && Number(input.value) >= 0;
@@ -154,18 +154,23 @@
       unresolved.querySelector('pre').textContent = review.map(r => `${r.text} · ${r.reason}`).join('\n');
       updateButtons();
     }
-    async function preview(screenshotIds) {
-      if (busy || !active || (screenshotIds && !screenshotIds.length)) return;
-      busy = true; clearPreview(); report('正在裁剪并识别仓库占格，请稍候…');
-      try {
-        const mode = getMode();
-        const data = await api.questInventoryStashPreview({ mode, roiMode: roi.value, ...(screenshotIds ? { screenshotIds } : {}) });
-        if (!data) { report('已取消选择'); return; }
-        if (mode !== getMode()) { report('游戏模式已切换，请重新识别'); return; }
-        showPreview(data);
-        report(cards.length ? '请核对数量。任一计数低于现有数量或堆叠数量需核对的项目默认未选中。' : '没有可确认的任务物品，请检查截图范围和清晰度。');
-      } catch (error) { report(error.message || String(error)); }
-      finally { busy = false; updateButtons(); }
+    function preview(screenshotIds) {
+      if (busy || !capturing || (screenshotIds && !screenshotIds.length)) return;
+      const mode = getMode(), roiMode = roi.value;
+      const submitted = jobs.start('stash', mode, async ({ requestId }) => {
+        return await api.questInventoryStashPreview({ mode, roiMode, requestId, ...(screenshotIds ? { screenshotIds } : {}) });
+      });
+      if (!submitted) return;
+      capturing = false;
+      clearPreview();
+      void onSubmitted();
+    }
+    function openReview(job) {
+      if (!active || job.phase !== 'ready' || result) return false;
+      if (job.mode !== getMode()) { report('游戏模式已切换，请重新识别。'); return false; }
+      showPreview(job.result);
+      report(cards.length ? '请核对数量。任一计数低于现有数量或堆叠数量需核对的项目默认未选中。' : '没有可确认的任务物品，请检查截图范围和清晰度。');
+      return true;
     }
     pick.addEventListener('click', () => preview());
     countMode.addEventListener('change', () => {
@@ -198,9 +203,15 @@
       if (active) return;
       active = true; busy = true; clearPreview(); report('');
       try {
+        if (['running', 'ready'].includes(jobs.get('stash')?.phase)) {
+          report('识别进度和核对入口在地图底部。');
+          return;
+        }
         unsubscribe = api.onStashShotFile(onFile);
         const state = await api.stashShotState();
-        syncFiles(state?.active ? state : await api.stashShotStart());
+        const captureState = state?.active ? state : await api.stashShotStart();
+        capturing = !!captureState?.active;
+        syncFiles(captureState);
       } catch (error) {
         active = false; if (typeof unsubscribe === 'function') unsubscribe(); unsubscribe = null; throw error;
       } finally { busy = false; updateButtons(); }
@@ -210,15 +221,15 @@
       if (!active) return true;
       busy = true; updateButtons();
       try {
-        const state = await api.stashShotStop();
+        const state = capturing ? await api.stashShotStop() : null;
         if (state?.active) { report('仓库截图仍在处理中，请稍候。'); return false; }
-        active = false;
+        active = capturing = false;
         if (typeof unsubscribe === 'function') unsubscribe(); unsubscribe = null;
         syncFiles({ files: [] }); clearPreview(); report(''); return true;
       } finally { busy = false; updateButtons(); }
     }
     updateButtons();
-    return { activate, deactivate };
+    return { activate, deactivate, openReview };
   }
   root.AquaStashShotUI = { wire };
   if (typeof module !== 'undefined' && module.exports) module.exports = { wire };
