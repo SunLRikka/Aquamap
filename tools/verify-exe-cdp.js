@@ -4,7 +4,7 @@
  * 真实读取地图/标记/图例状态，验证赛季文件刷点与 BTR 站点在 exe 里可用。
  *
  * 用法:
- *   dist\塔科夫离线地图-1.1.0.exe --remote-debugging-port=9222
+ *   dist\win-unpacked\SunMap.exe --remote-debugging-port=9222
  *   node tools/verify-exe-cdp.js [--port=9222] [--map=lighthouse]
  */
 const path = require('path');

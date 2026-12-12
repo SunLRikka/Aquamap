@@ -33,6 +33,12 @@ try {
 }
 const hasFile = (suffix) => files.some((f) => f === suffix || f.endsWith(`/${suffix}`));
 if (files.length) {
+  for (const entry of ['renderer/map.html', 'renderer/splash.html', 'package.json']) {
+    const text = asar.extractFile(p, entry).toString('utf8');
+    ok(text.includes('林瞳阳地图') && !/淼图|Aqua ?Map|原项目地址|二次开发|1048014387|ifdian|Water_?miao|NepPure/i.test(text),
+      `${entry} 使用 SunMap 品牌且没有旧推广入口`);
+  }
+  ok(hasFile('src/profile-migration.js'), '清单含首次启动存档迁移模块');
   ok(hasFile('server/protocol.js'), '清单含 server/protocol.js（客户端与服务端共用的协议定义）');
   ok(hasFile('node_modules/ws/package.json'), '清单含 node_modules/ws（Electron 主进程没有全局 WebSocket）');
   ok(files.some((f) => f.startsWith('/src/') && f.endsWith('room-client.js')), '清单含 src/room-client.js');
@@ -64,9 +70,11 @@ if (files.length) {
     ok(hasFile(entry), `清单含 ${entry}`);
   }
   const resources = path.dirname(p);
-  for (const entry of ['AquamapWindowState.exe', 'updater/aquamap-updater.exe']) {
+  for (const entry of ['../SunMap.exe', 'LICENSE-SunMap.txt', 'SunMapWindowState.exe', 'updater/sunmap-updater.exe']) {
     ok(fs.existsSync(path.join(resources, entry)), `资源含 ${entry}`);
   }
+  ok(fs.readFileSync(path.join(resources, 'LICENSE-SunMap.txt')).equals(
+    fs.readFileSync(path.join(import.meta.dirname, '..', 'LICENSE'))), '随包 MIT 许可与仓库原文一致');
   const externalOcrDirs = new Set([OCR_DIR, ...LEGACY_DIRS]);
   ok(!files.some(name => name.toLowerCase().split('/').some(part => externalOcrDirs.has(part))),
     '不应把 OCR 原生运行时或旧 PaddleOCR 收进 ASAR');
@@ -112,7 +120,7 @@ const need = [
   // 雷达出范围贴边方位指示
   'clampToRadar', 'data-off-range', 'peer-offrange-chevron',
   // 2.0.0 界面：改名 + 关于页
-  '淼图-Aqua Map', 'about-dialog', 'about-repo',
+  '林瞳阳地图', 'about-dialog', 'about-myrepo', 'about-issues', 'https://github.com/SunLRikka/SunMap/issues',
   // 2.0.1：状态提示行只说真话（由状态推导）+ 握手看门狗
   'roomHint', '已加入房间', 'handshakeTimeoutMs', 'roomHintManual',
   // 2.0.2：实验室/迷宫/破冰船的瓦片底图 + 设置页小地图开关真正开关窗口 + JSON 读取容错 BOM

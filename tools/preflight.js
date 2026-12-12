@@ -44,7 +44,7 @@ const srvPkg = readJson(path.join('server', 'package.json'));
 const version = pkg.version;
 const tag = `v${version}`;
 
-console.log(`淼图-Aqua Map ${version} —— 发布前检查\n`);
+console.log(`林瞳阳地图 ${version} —— 发布前检查\n`);
 
 // ---------------------------------------------------------------- 1) git
 const branch = sh('git', ['rev-parse', '--abbrev-ref', 'HEAD']).out;
@@ -54,11 +54,11 @@ check('工作区干净（没有未提交的改动）', dirty === '', dirty ? dir
 check('有可以发布的提交（领先 origin/main）', ahead.length > 0, `${ahead.length} 个提交：${ahead[0] || '-'}`);
 
 // ---------------------------------------------------------------- 2) 版本一致
-check('客户端与服务端版本号一致', pkg.version === srvPkg.version, `package.json ${pkg.version} / server ${srvPkg.version}`);
+check('客户端与服务端分别匹配自身锁文件版本', pkg.version === require('../package-lock.json').version && srvPkg.version === require('../server/package-lock.json').version, `客户端 ${pkg.version} / 服务端 ${srvPkg.version}`);
 const compose = fs.readFileSync(path.join(ROOT, 'server', 'docker-compose.yml'), 'utf-8');
-const imageTag = `ghcr.io/watermiao1/aquamap-server:${srvPkg.version}`;
+const imageTag = `ghcr.io/sunlrikka/sunmap-server:${srvPkg.version}`;
 check('docker-compose 指的镜像 tag = 当前版本', compose.includes(imageTag), imageTag);
-const artifact = `dist/淼图-Aqua Map-${version}.exe`;
+const artifact = `dist/SunMap-${version}-win-x64.zip`;
 
 // ---------------------------------------------------------------- 3) tag 是否已存在
 const localTag = sh('git', ['tag', '--list', tag]).out;
@@ -120,7 +120,7 @@ if (!fs.existsSync(exePath)) {
   );
   const fresh = exeMtime > srcMtime;
   check('打包产物比源码新（不是旧包）', fresh,
-    fresh ? `${artifact}（${(fs.statSync(exePath).size / 1048576).toFixed(1)}MB）` : '有源码改动晚于这个包，建议重新 npm run dist');
+    fresh ? `${artifact}（${(fs.statSync(exePath).size / 1048576).toFixed(1)}MB）` : '有源码改动晚于这个包，请重新运行 npm run dist 和 npm run dist:zip');
   const asar = path.join(ROOT, 'dist', 'win-unpacked', 'resources', 'app.asar');
   if (fs.existsSync(asar)) {
     const a = sh('node', ['tools/verify-asar.js', asar]);
@@ -132,7 +132,7 @@ if (!fs.existsSync(exePath)) {
 
 // 服务端单文件 exe（npm run dist:server）—— 可选交付路径，缺了只提醒不拦发布
 {
-  const srvName = `aquamap-server-${srvPkg.version}-win-x64.exe`;
+  const srvName = `sunmap-server-${srvPkg.version}-win-x64.exe`;
   const srvExe = path.join(ROOT, 'dist-server', srvName);
   if (fs.existsSync(srvExe)) {
     const srvMtime = fs.statSync(srvExe).mtimeMs;

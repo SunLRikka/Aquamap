@@ -3,7 +3,7 @@
 const BASE = 'https://member.kaedeori.com';
 
 async function get(p) {
-  const r = await fetch(BASE + p, { headers: { accept: 'application/json', 'user-agent': 'AquaMap-dev' } });
+  const r = await fetch(BASE + p, { headers: { accept: 'application/json', 'user-agent': 'SunMap-dev' } });
   const t = await r.text();
   let j;
   try { j = JSON.parse(t); } catch { j = t.slice(0, 300); }

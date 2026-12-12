@@ -112,14 +112,14 @@ test('portable 重启保留诊断参数，但不带临时应用路径、重复�
     process: {
       execPath: 'C:/Temp/unpacked/app.exe',
       argv: ['app.exe', '--relaunched-child', '--no-sandbox', '--enable-sandbox', '--sandbox-diag', '--remote-debugging-port=9339'],
-      env: { PORTABLE_EXECUTABLE_FILE: 'D:/淼图/AquaMap.exe' },
+      env: { PORTABLE_EXECUTABLE_FILE: 'D:/淼图/SunMap.exe' },
     },
     app: { isPackaged: true, getAppPath: () => 'C:/Temp/unpacked/resources/app.asar', releaseSingleInstanceLock() {}, exit() {} },
     sandboxDisabled: true,
   });
   h.run({ sandbox: true });
   const [exe, args, opts] = h.calls.spawns[0];
-  assert.strictEqual(exe, 'D:/淼图/AquaMap.exe');
+  assert.strictEqual(exe, 'D:/淼图/SunMap.exe');
   assert.ok(args.includes('--sandbox-diag') && args.includes('--remote-debugging-port=9339'), 'portable 参数被全部丢掉了');
   assert.ok(!args.includes('--enable-sandbox'), '自救重启带相反开关，子进程又误判沙箱开启');
   assert.strictEqual(args.filter((x) => x === '--relaunched-child').length, 1);
@@ -169,15 +169,15 @@ test('失败后锁被另一实例取得，不得继续双实例运行', () => {
 
 test('目录版重启不把 app.asar 当 Electron 应用路径传给已打包 exe', () => {
   const h = relaunchHarness({
-    app: { isPackaged: true, getAppPath: () => 'D:/AquaMap/resources/app.asar', releaseSingleInstanceLock() {}, exit() {} },
-    process: { execPath: 'D:/AquaMap/AquaMap.exe', argv: ['AquaMap.exe', '--autoshot-dry'], env: {} },
+    app: { isPackaged: true, getAppPath: () => 'D:/SunMap/resources/app.asar', releaseSingleInstanceLock() {}, exit() {} },
+    process: { execPath: 'D:/SunMap/SunMap.exe', argv: ['SunMap.exe', '--autoshot-dry'], env: {} },
   });
   h.run();
   const [exe, args, opts] = h.calls.spawns[0];
-  assert.strictEqual(exe, 'D:/AquaMap/AquaMap.exe');
+  assert.strictEqual(exe, 'D:/SunMap/SunMap.exe');
   assert.ok(!args.some((a) => a.endsWith('app.asar')));
   assert.ok(args.includes('--autoshot-dry'), '重启不得丢掉干跑参数误发游戏按键');
-  assert.strictEqual(opts.cwd, 'D:/AquaMap');
+  assert.strictEqual(opts.cwd, 'D:/SunMap');
 });
 
 test('同时传开/关沙箱不能误报开启而建立不可见透明浮窗', () => {

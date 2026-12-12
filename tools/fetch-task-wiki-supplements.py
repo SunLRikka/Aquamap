@@ -16,7 +16,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
 BASE = 'https://www.eftarkov.com'
-UA = 'AquaMap/2.5 (+https://github.com/Watermiao1/Aquamap; open-source offline companion)'
+UA = 'SunMap (+https://github.com/SunLRikka/SunMap; open-source offline companion)'
 ID = re.compile(r'[0-9a-f]{24}')
 SHOT = re.compile(r'[A-Za-z0-9_-]+')
 ASSET = re.compile(r'/uploads/(?:base|512|task|infoImg)/[A-Za-z0-9_.-]+')

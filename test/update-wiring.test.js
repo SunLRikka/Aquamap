@@ -98,11 +98,11 @@ test('主进程：检查在首屏之后才排期（不抢启动时间）', () =>
 
 test('打包：更新器 exe 被带进安装包，且路径与 main.js 的查找一致', () => {
   const extra = (PKG.build && PKG.build.extraResources) || [];
-  const hit = extra.find((e) => e && e.to === 'updater/aquamap-updater.exe');
-  assert.ok(hit, 'package.json extraResources 里没有 aquamap-updater.exe');
-  assert.strictEqual(hit.from, 'updater/out/aquamap-updater.exe');
-  // main.js 按 process.resourcesPath/updater/aquamap-updater.exe 找，两处必须对上
-  assert.ok(MAIN.includes("path.join(process.resourcesPath, 'updater', 'aquamap-updater.exe')"),
+  const hit = extra.find((e) => e && e.to === 'updater/sunmap-updater.exe');
+  assert.ok(hit, 'package.json extraResources 里没有 sunmap-updater.exe');
+  assert.strictEqual(hit.from, 'updater/out/sunmap-updater.exe');
+  // main.js 按 process.resourcesPath/updater/sunmap-updater.exe 找，两处必须对上
+  assert.ok(MAIN.includes("path.join(process.resourcesPath, 'updater', 'sunmap-updater.exe')"),
     'main.js 查找路径与 extraResources 的 to 不一致');
 });
 
@@ -125,7 +125,7 @@ test('CI：先编更新器、再打 app、最后出 zip 与 SHA256', () => {
   assert.ok(CI.includes('sha256sum *.zip > SHA256SUMS.txt'), 'CI 没生成 SHA256SUMS.txt');
   // SHA256 必须进 Release 正文 —— 自动更新的完整性校验靠它
   assert.ok(/SHA=\$\(sha256sum/.test(CI), 'Release 正文里没有写 SHA256');
-  assert.ok(CI.includes('AQUAMAP_UPDATE_REPO'), 'CI 没给更新源传仓库名');
+  assert.ok(CI.includes('SUNMAP_UPDATE_REPO'), 'CI 没给更新源传仓库名');
   assert.ok(!/dist\/\*\.exe/.test(CI), 'CI 里不该还在找 dist/*.exe（已经不发 exe 了）');
 });
 
@@ -140,40 +140,33 @@ test('渲染层：不可联网时不撒谎——关掉开关的提示要说明"�
 
 // 2026-12-01 上传到用户自己的仓库时补的守卫。
 //
-// 背景：这个项目是在 NepPure/tarkov-offline-map 上二次开发的，全仓库到处都有
-// 指向原作者仓库的链接。其中**只有更新源必须是用户自己的**——指错了程序就会去问
-// 别人的仓库有没有新版本，用户发了 Release 也不会有人收到更新，而且不报错，
-// 静默失效。所以单独钉死这一处，顺便校验 README / package.json 这些"用户会点"的
-// 链接没有漏改。
-test('更新源指向用户自己的仓库（SunLRikka/Aquamap），不是上游', () => {
+test('更新源指向用户自己的仓库（SunLRikka/SunMap），不是上游', () => {
   const SRC = read('src/update-check.js');
   const m = /const DEFAULT_REPO = '([^']+)';/.exec(SRC);
   assert.ok(m, '找不到 DEFAULT_REPO 常量');
-  assert.strictEqual(m[1], 'SunLRikka/Aquamap',
+  assert.strictEqual(m[1], 'SunLRikka/SunMap',
     '更新源必须指向用户自己的仓库；指到上游等于永远收不到自己发的更新');
 
-  // 原项目及上游仓库保留署名，默认更新源必须指向本 Fork
+  // 更新只从项目自己的发布页读取。
   assert.ok(!/DEFAULT_REPO = '(?:NepPure|Watermiao1)\//.test(SRC), 'DEFAULT_REPO 又被改回上游了');
 });
 
 test('功能性链接指向用户自己的仓库（README / package.json / 关于页）', () => {
   const README = read('README.md');
-  assert.ok(README.includes('github.com/SunLRikka/Aquamap/actions/workflows/build.yml'),
+  assert.ok(README.includes('github.com/SunLRikka/SunMap/actions/workflows/build.yml'),
     'README 的 CI 徽章应指向自己的仓库（否则显示的是别人的构建状态）');
-  assert.ok(README.includes('github.com/SunLRikka/Aquamap/releases/latest'),
+  assert.ok(README.includes('github.com/SunLRikka/SunMap/releases/latest'),
     'README 的下载链接应指向自己的 Releases');
   assert.ok(!/NepPure\/tarkov-offline-map\/releases\/latest/.test(README),
     'README 不该再让用户去上游下载（那边没有你的版本）');
 
-  assert.strictEqual(PKG.repository.url, 'git+https://github.com/SunLRikka/Aquamap.git');
-  assert.strictEqual(PKG.homepage, 'https://github.com/SunLRikka/Aquamap');
-  assert.strictEqual(PKG.bugs.url, 'https://github.com/SunLRikka/Aquamap/issues');
+  assert.strictEqual(PKG.repository.url, 'git+https://github.com/SunLRikka/SunMap.git');
+  assert.strictEqual(PKG.homepage, 'https://github.com/SunLRikka/SunMap');
+  assert.strictEqual(PKG.bugs.url, 'https://github.com/SunLRikka/SunMap/issues');
 
-  // 关于页两行都要有：本项目（自己的）+ 原项目（署名，不能删）
-  assert.ok(HTML.includes('id="about-myrepo" href="https://github.com/SunLRikka/Aquamap"'),
-    '关于页缺少「本项目地址」');
-  assert.ok(HTML.includes('id="about-repo" href="https://github.com/NepPure/tarkov-offline-map"'),
-    '关于页的「原项目地址」被删了（二次开发要保留署名）');
+  assert.ok(HTML.includes('id="about-myrepo" href="https://github.com/SunLRikka/SunMap"'));
+  assert.ok(HTML.includes('id="about-issues" href="https://github.com/SunLRikka/SunMap/issues"'));
+  assert.doesNotMatch(HTML, /about-repo|about-qq|about-ifdian/);
 });
 
 test('LICENSE 的版权行保持上游署名（不能改成自己的名字）', () => {

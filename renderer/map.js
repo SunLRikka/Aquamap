@@ -392,7 +392,7 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
       if (dlg && dlg.open) renderUpdateState(u);
     });
   }
-  // 关于页里的外部链接（原项目地址 / tarkov.dev / 中文 Wiki）：一律交给系统浏览器，渲染层不做任何跳转
+  // 关于页里的外部链接（项目地址与反馈 / tarkov.dev / 中文 Wiki）：一律交给系统浏览器，渲染层不做任何跳转
   for (const a of document.querySelectorAll('#about-dialog a[href^="http"]')) {
     a.addEventListener('click', (e) => {
       e.preventDefault();
@@ -1722,7 +1722,7 @@ const SANDBOX_TROUBLE_TEXT = {
     body: '这说明问题不在沙箱，而在更深一层（显卡驱动、系统组件或被安全软件拦截）。'
       + '程序已尝试清缓存和切换软件渲染。',
     how: '下一步：点「打开诊断」把最新的文件夹发给开发者；'
-      + '也可以更新显卡驱动后，删除 <code>Aquamap_data\\no-sandbox.flag</code> 和 '
+      + '也可以更新显卡驱动后，删除 <code>SunMap_data\\no-sandbox.flag</code> 和 '
       + '<code>gpu-crash.flag</code> 再启动，让程序重新用正常模式试一次。',
   },
 };

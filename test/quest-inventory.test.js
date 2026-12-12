@@ -13,7 +13,7 @@ const { emptyQuestInventory, QUEST_INVENTORY_FILENAME } = require('../src/quest-
 const { buildHideoutIndex, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds } = require('../src/ocr-needs');
 
 function temp(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aquamap-inventory-test-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-inventory-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -176,18 +176,17 @@ function runMainMigration(dir, legacy, fallback) {
   const main = fs.readFileSync(require.resolve('../main'), 'utf8').replace(/\r\n/g, '\n');
   const fallbackStart = main.indexOf('function migrateUserData(from, to) {');
   const fallbackEnd = main.indexOf('const USER_DATA_DIR =', fallbackStart);
-  const siblingStart = main.indexOf('try {\n  if (process.env.TAKOV_USER_DATA) throw { skip: true };');
+  const siblingStart = main.indexOf('for (const dir of legacyUserDataDirs) migrateUserData(');
   const siblingEnd = main.indexOf("app.setPath('userData', USER_DATA_DIR);", siblingStart);
   for (const offset of [fallbackStart, fallbackEnd, siblingStart, siblingEnd]) assert.ok(offset >= 0);
   const errors = [];
   const context = {
-    fs, path, USER_DATA_DIR: dir, legacyUserDataDir: legacy, USER_DATA_FALLBACK: fallback,
+    fs, path, USER_DATA_DIR: dir, legacyUserDataDirs: [legacy, fallback],
     USER_DATA_KEEP: ['settings.json', 'annotations.json', 'state.json', QUEST_INVENTORY_FILENAME],
     process: { env: {} }, appLog: (message) => { if (message.includes('失败')) errors.push(message); },
     console: { log() {}, error(...args) { errors.push(args.join(' ')); } },
   };
-  vm.runInNewContext(main.slice(fallbackStart, fallbackEnd) + '\n' + main.slice(siblingStart, siblingEnd)
-    + '\nmigrateUserData(USER_DATA_FALLBACK, USER_DATA_DIR);', context);
+  vm.runInNewContext(main.slice(fallbackStart, fallbackEnd) + '\n' + main.slice(siblingStart, siblingEnd), context);
   assert.deepEqual(errors, []);
 }
 
@@ -196,7 +195,7 @@ test('internal backup creates destination without settings and both real old mig
   for (const kind of ['sibling', 'appdata']) {
     const install = path.join(root, kind);
     fs.mkdirSync(install);
-    const dir = path.join(install, 'Aquamap_data');
+    const dir = path.join(install, 'SunMap_data');
     const legacy = path.join(install, 'tarkov-offline-map-temp');
     const fallback = path.join(install, 'appdata');
     const source = kind === 'sibling' ? legacy : fallback;
@@ -225,7 +224,7 @@ test('internal backup creates destination without settings and both real old mig
 
 test('empty install publishes no backup marker and later creates a real original-byte backup', (t) => {
   const root = temp(t);
-  const dir = path.join(root, 'Aquamap_data');
+  const dir = path.join(root, 'SunMap_data');
   const legacy = path.join(root, 'tarkov-offline-map-temp');
   const fallback = path.join(root, 'appdata');
   const store = createQuestInventoryStore(dir);
@@ -415,13 +414,13 @@ test('process exit before or after backup publish preserves original and restart
 
 test('moving a portable profile preserves its original backup and refuses a new unbacked legacy source', (t) => {
   const root = temp(t);
-  const dir = path.join(root, 'original', 'Aquamap_data');
+  const dir = path.join(root, 'original', 'SunMap_data');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'settings.json'), 'first original');
   const initial = createQuestInventoryStore(dir).prepare();
   const originalManifest = fs.readFileSync(path.join(initial.backupDir, 'manifest.json'));
   fs.writeFileSync(path.join(dir, 'settings.json'), 'updated settings');
-  const dest = path.join(root, 'moved', 'Aquamap_data');
+  const dest = path.join(root, 'moved', 'SunMap_data');
   fs.mkdirSync(path.dirname(dest));
   fs.renameSync(dir, dest);
   const legacy = path.join(root, 'moved', 'tarkov-offline-map-temp');

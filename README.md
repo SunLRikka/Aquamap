@@ -1,20 +1,23 @@
-# 淼图 · Aqua Map
+# 林瞳阳地图 (SunMap)
 
-《逃离塔科夫》Windows x64 地图助手。用游戏日志识别地图和任务，用截图文件名定位，离线识别撤离列表、背包、仓库和商人信息。可以单独使用，也可以和小队共享本局计划。
+林瞳阳地图是为《逃离塔科夫》设计的 Windows x64 地图助手。用游戏日志识别地图和任务，用截图文件名定位，离线识别撤离列表、背包、仓库和商人信息。可以单独使用，也可以和小队共享本局计划。
 
-[![Build & Release (Windows)](https://github.com/SunLRikka/Aquamap/actions/workflows/build.yml/badge.svg)](https://github.com/SunLRikka/Aquamap/actions/workflows/build.yml)
+[![Build & Release (Windows)](https://github.com/SunLRikka/SunMap/actions/workflows/build.yml/badge.svg)](https://github.com/SunLRikka/SunMap/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![爱发电](https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-Water_miao-ff69b4?logo=ifdian&logoColor=white)](https://ifdian.net/a/Water_miao)
 
-[下载免安装版](https://github.com/SunLRikka/Aquamap/releases/latest) · [更新日志](CHANGELOG.md) · [房间部署](server/README.md) · [构建和验证](docs/稳定版维护.md) · [反馈问题](https://github.com/SunLRikka/Aquamap/issues)
+[下载免安装版](https://github.com/SunLRikka/SunMap/releases/latest) · [更新日志](CHANGELOG.md) · [房间部署](server/README.md) · [构建和验证](docs/稳定版维护.md) · [反馈问题](https://github.com/SunLRikka/SunMap/issues)
 
 ## 第一次使用
 
-1. 从 Release 下载 `AquaMap-2.8.0-win-x64.zip`，在 PowerShell 运行 `Get-FileHash .\AquaMap-2.8.0-win-x64.zip -Algorithm SHA256`，与同一发布页的校验值比对。
-2. 完整解压到固定、可写的文件夹，再启动 `淼图-Aqua Map.exe`。请保留同目录的 `resources` 和 `locales`。备份时优先保存用户数据目录 `Aquamap_data`。
+1. 在发布页选择 `SunMap-<版本>-win-x64.zip`。在下载目录打开 PowerShell，运行 `Get-FileHash .\SunMap-*-win-x64.zip -Algorithm SHA256`，核对目标文件与发布页的 SHA-256。
+2. 将完整 ZIP 解压到固定、可写的独立文件夹。保留 `resources`、`locales` 等所有文件，双击 `SunMap.exe`。
 3. 游戏使用无边框或窗口化模式。在设置里核对游戏日志和截图目录。进局后用游戏截图键截一张图，查看底部状态和地图箭头。定位随新截图刷新。
 
-<img width="767" height="47" alt="image" src="https://github.com/user-attachments/assets/c68acf1e-3597-4381-b60b-3231dfe4f68f" />
+### 从 2.8.0 及更早版本迁移
+
+请关闭旧版，先备份整个旧数据文件夹。首次跨品牌升级请手动下载完整 ZIP，旧更新器要求新包沿用旧的程序文件名。解压到新文件夹后，**首次启动前**把旧程序旁的 `*_data` 文件夹原样复制到 `SunMap.exe` 旁，保留文件夹原名。曾使用系统目录保存配置的用户可直接启动。
+
+SunMap 会在首次启动时复制并校验设置、任务进度、标注、库存和本地存储，旧目录保持原样。新存档位于 `SunMap_data`，无写权限时使用 `%APPDATA%\SunMap`。已有档案优先，迁移失败请检查空间、权限与文件占用后重试。确认任务与标注完整后再处理旧副本。今后备份整个新存档目录即可。
 
 ## 出发前，先看任务栏
 
@@ -45,11 +48,9 @@
 - **一张图识别商人**在商人总览显示完整时截图，进入商人识图核对九位商人的信任度等级与声望。可全选或只确认部分结果。
 - **资料库**可查物品、钥匙用途和刷新点、任务攻略、藏身处需求、Boss 与 BTR 路线。地图和资料库快照随包提供。
 
-<img width="1126" height="722" alt="image" src="https://github.com/user-attachments/assets/cbc461af-a19b-4acf-ab20-87b603a13e3b" />
-
 ## 更新与网络
 
-设置中点「检查更新」，下载完成后确认「重启并安装」。从 2.7.0 及更早版本升级时使用完整 ZIP。自 2.8.0 起，更新器会为后续匹配版本优先选用 `.delta`，在本机重建完整 ZIP 并复核校验值。运行时变化、文件缺失、摘要不符或没有匹配包时会改用完整 ZIP。无需手动解压 `.delta`。
+设置中点「检查更新」，下载完成后确认「重启并安装」。SunMap 版本之间升级时，更新器优先选用匹配的 `.delta`，在本机重建完整 ZIP 并复核校验值。运行时变化、文件缺失、摘要不符或没有匹配包时会改用完整 ZIP。无需手动解压 `.delta`。
 
 更新网络可跟随系统代理、直连或手动指定 `http://127.0.0.1:7897`、`socks5://127.0.0.1:1080` 等地址。请勿填写账号和密码。只影响版本检查和更新下载。下载中可查看速度、取消或重试。请为完整 ZIP 和解压暂存留足磁盘空间。
 
@@ -62,8 +63,10 @@
 - **队友状态没更新**时检查两端版本、服务器地址与房间号、共享开关和当前地图，必要时重新入房。自建服务可检查 `/healthz`。
 - **更新失败**时检查代理、空间和目录写权限。仍无法完成可从发布页手动下载，退出程序后解压到新目录并迁移备份的用户数据。
 
-## 来源与许可
+## 许可与数据来源
 
-基于 [Watermiao1/Aquamap](https://github.com/Watermiao1/Aquamap) 和 [NepPure/tarkov-offline-map](https://github.com/NepPure/tarkov-offline-map) 开发，遵循 [MIT 许可](LICENSE)。地图和资料快照来自 [tarkov.dev](https://tarkov.dev) 与[逃离塔科夫中文 Wiki](https://www.eftarkov.com)。游戏更新可能造成名称、点位和价格变化。
+程序采用 [MIT 许可](LICENSE)。地图和资料快照来自 [tarkov.dev](https://tarkov.dev) 与[逃离塔科夫中文 Wiki](https://www.eftarkov.com)。点位、名称与价格可能随游戏更新变化。游戏素材归 Battlestate Games 所有，攻略与截图归相应权利人所有。本工具与 Battlestate Games 无隶属关系。
 
-[上游视频教程](https://www.bilibili.com/video/BV1g7sA6REkU) · [通过爱发电支持上游作者](https://ifdian.net/a/Water_miao)
+## 致谢 / Credits
+
+Originally forked from Aquamap

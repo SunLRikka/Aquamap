@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: https:; connect-src 'self' app:" />
-  <title>淼图-Aqua Map</title>
+  <title>林瞳阳地图</title>
   <link rel="stylesheet" href="map.css" />
   <link rel="stylesheet" href="common/stash-shot-ui.css" />
   <link rel="stylesheet" href="common/ocr-scan-jobs.css" />
@@ -18,7 +18,7 @@
   <header class="topbar">
     <div class="brand">
       <span class="brand-dot"></span>
-      <h1>淼图-Aqua Map</h1>
+      <h1>林瞳阳地图</h1>
       <!-- 软件缩放倍率（用户 2026-11-26）：只缩放主窗口，方便年龄大的用户看清字 -->
       <label class="ui-scale" title="软件缩放：整个界面的显示倍率（小地图有自己的大小设置，不受这里影响）">
         <select id="set-ui-scale">
@@ -58,7 +58,7 @@
       <button id="btn-library" title="离线资料：物品与价格、弹药、藏身处、BOSS">资料库</button>
       <button id="btn-settings" title="高级设置">设置</button>
       <button id="btn-bigmap" title="大地图：几乎全屏显示（快捷键 F7，Esc 关闭）">大地图</button>
-      <button id="btn-about" title="关于：版本、原项目地址与功能简介">关于</button>
+      <button id="btn-about" title="关于林瞳阳地图、检查版本与问题反馈">关于</button>
     </div>
     <!-- 手动标注工具条：常驻顶栏第二行（不悬浮在地图上；点工具即进入标注，「取消」/ Esc / 再点一次退出） -->
     <div id="anno-bar" class="anno-bar">
@@ -91,7 +91,7 @@
     <span class="sb-text">
       <b>已自动进入兼容模式</b>：上次启动时显卡沙箱崩溃，程序关掉了沙箱，并把小地图切成方形
       —— 不透明窗口下圆形雷达会在圆外露出一圈底色，方形正好填满。
-      <span class="sb-how">想恢复圆形雷达：更新显卡驱动 → 在显卡控制面板把本程序设为「高性能独显」→ 删除 <code>Aquamap_data\no-sandbox.flag</code> 后重启即可。</span>
+      <span class="sb-how">想恢复圆形雷达：更新显卡驱动 → 在显卡控制面板把本程序设为「高性能独显」→ 删除 <code>SunMap_data\no-sandbox.flag</code> 后重启即可。</span>
     </span>
     <button type="button" id="sandbox-banner-close" title="关闭提示（不影响任何功能）">知道了</button>
   </div>
@@ -601,43 +601,34 @@
       <h2>关于</h2>
       <div class="about-title">
         <span class="brand-dot"></span>
-        <b>淼图-Aqua Map</b>
+        <b>林瞳阳地图</b>
         <span id="about-ver" class="about-ver">v-</span>
       </div>
-      <p class="about-desc">《逃离塔科夫》的第三方地图辅助工具，在开源原项目的基础上二次开发得到。个人/小队自用版，基于 Watermiao1/Aquamap 修改，感谢原项目及上游贡献者。</p>
+      <p class="about-desc">林瞳阳地图 (SunMap) 是《逃离塔科夫》的第三方地图工具，支持截图定位、离线识别与小队协作。</p>
       <ul class="about-feats">
         <li><b>日志识图</b>：启动游戏后会自动识别你所在的图；局内按 <b>你绑定的键</b> 即可在图上定位</li>
-        <li><b>悬浮小地图</b>：可拖动的圆形雷达置顶在游戏上，滚轮缩放、Ctrl 拖动平移、支持点击穿透</li>
+        <li><b>悬浮小地图</b>：可拖动的圆形雷达置顶在游戏上，支持滚轮缩放与点击穿透</li>
         <li><b>标记与图例</b>：撤离点 / Boss / 钥匙锁 / 物资箱等分类开关，还能按大类只留图标不显示文字</li>
         <li><b>任务清单</b>：搜索勾选任务，把目标地点画在地图上，并查看中文任务描述、攻略与截图</li>
         <li><b>资料库</b>：离线查物品价格、弹药、防具、钥匙、藏身处与制作 / 交换、BOSS</li>
         <li><b>手动标注</b>：画笔 / 路径 / 直线 / 箭头 / 椭圆 / 矩形，按地图保存</li>
-        <li><b>房间联机</b>：填自己的服务器地址，和队友互看位置与标注（可选）</li>
+        <li><b>房间联机</b>：填自己的服务器地址，与队友同步位置、标注、任务和「我已带」状态（可选）</li>
+        <li><b>离线识别</b>：查看撤离点、背包估值与商人等级，核对后再导入库存</li>
       </ul>
       <div class="about-row">
         <span class="about-label">本项目地址</span>
-        <a id="about-myrepo" href="https://github.com/SunLRikka/Aquamap">github.com/SunLRikka/Aquamap</a>
+        <a id="about-myrepo" href="https://github.com/SunLRikka/SunMap">github.com/SunLRikka/SunMap</a>
       </div>
       <div class="about-row">
-        <span class="about-label">原项目地址</span>
-        <a id="about-repo" href="https://github.com/NepPure/tarkov-offline-map">github.com/NepPure/tarkov-offline-map</a>
-      </div>
-      <div class="about-row">
-        <span class="about-label">QQ 群</span>
-        <span><b id="about-qq">1048014387</b> · 可以获得最新的版本，也能来跟我交流</span>
-      </div>
-      <div class="about-row">
-        <span class="about-label">赞助</span>
-        <span>如果这个工具帮到了你，可以来
-          <a id="about-ifdian" href="https://ifdian.net/a/Water_miao">爱发电支持一下</a>
-          —— 服务器和域名都靠这两块钱撑着</span>
+        <span class="about-label">问题反馈</span>
+        <a id="about-issues" href="https://github.com/SunLRikka/SunMap/issues">GitHub Issues</a>
       </div>
       <div class="about-row">
         <span class="about-label">内容来源</span>
         <span>地图与物品资料来自 <a id="about-tarkovdev" href="https://tarkov.dev">tarkov.dev</a>；
           任务描述、攻略与截图来自 <a id="about-wiki" href="https://www.eftarkov.com">逃离塔科夫中文Wiki</a></span>
       </div>
-      <p class="about-note">默认不联网：不填房间服务器地址就不会发起任何网络请求。
+      <p class="about-note">地图与识别可离线使用。检查更新、刷新资料与加入房间时会联网。
         本项目与 Battlestate Games 无关，游戏素材版权归 Battlestate Games 所有；
         攻略与截图版权归原站与原作者所有，本项目开源非商业。</p>
       <div class="dialog-actions">

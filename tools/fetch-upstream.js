@@ -28,7 +28,7 @@ const NAMES = (ONLY ? ONLY.split(',') : ['items', 'items_zh', 'barters', 'crafts
 const FORCE = process.argv.includes('--force');
 const JOBS = Number(arg('jobs', 3));
 
-const UA = 'AquaMap/2.5 (+https://github.com/Watermiao1/Aquamap)';
+const UA = 'SunMap (+https://github.com/SunLRikka/SunMap)';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function good(file) {

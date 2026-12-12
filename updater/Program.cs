@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 // 主进程先退出，再由用户数据目录里的独立副本替换安装文件。
-const string rollbackPrefix = ".aquamap-update-rollback-";
+const string rollbackPrefix = ".sunmap-update-rollback-";
 try
 {
     if (args.Length is 2 or 3 && args[0] == "--prune-legacy-empty-dirs")
@@ -26,14 +26,14 @@ static int Run(string[] args, string rollbackPrefix)
         new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? throw new IOException("更新计划为空");
     var target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(plan.TargetDir));
     var stage = Path.TrimEndingDirectorySeparator(Path.GetFullPath(plan.StagingDir));
-    var keep = new HashSet<string>(plan.Keep, StringComparer.OrdinalIgnoreCase) { "Aquamap_data", "tarkov-offline-map-temp" };
+    var keep = new HashSet<string>(plan.Keep, StringComparer.OrdinalIgnoreCase) { "SunMap_data", "Aquamap_data", "tarkov-offline-map-temp" };
     if (!Directory.Exists(stage) || !Directory.Exists(target) ||
         !string.Equals(Path.GetDirectoryName(planPath), Path.GetDirectoryName(stage), StringComparison.OrdinalIgnoreCase) ||
         !string.Equals(Path.GetFileName(planPath), "plan.json", StringComparison.OrdinalIgnoreCase) ||
         !string.Equals(Path.GetFileName(stage), "staging", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(target, stage, StringComparison.OrdinalIgnoreCase) || IsChild(stage, target) ||
-        (IsChild(target, stage) && !string.Equals(stage, Path.Combine(target, "Aquamap_data", "updates", "staging"),
-            StringComparison.OrdinalIgnoreCase)))
+        (IsChild(target, stage) && !new[] { "SunMap_data", "Aquamap_data" }.Any(dir =>
+            string.Equals(stage, Path.Combine(target, dir, "updates", "staging"), StringComparison.OrdinalIgnoreCase))))
         throw new IOException("暂存目录或计划位置不安全");
     EnsureNoReparse(stage);
     EnsureNoReparse(target);
@@ -153,7 +153,8 @@ static string SafeJoin(string root, string rel, HashSet<string> keep, string rol
     if (parts.Any(part => part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ') ||
         part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || part.IndexOfAny(":<>\"|?*".ToCharArray()) >= 0 ||
         Regex.IsMatch(part, @"^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)|~[0-9]+(?:\.|$)", RegexOptions.IgnoreCase)) ||
-        keep.Contains(parts[0]) || parts[0].StartsWith(rollbackPrefix, StringComparison.OrdinalIgnoreCase))
+        keep.Contains(parts[0]) || parts[0].StartsWith(".aquamap-update-rollback-", StringComparison.OrdinalIgnoreCase) ||
+        parts[0].StartsWith(".sunmap_data.import-", StringComparison.OrdinalIgnoreCase) || parts[0].StartsWith(rollbackPrefix, StringComparison.OrdinalIgnoreCase))
         throw new IOException("路径不安全或受保护：" + rel);
     var full = Path.GetFullPath(Path.Combine(root, Path.Combine(parts)));
     if (!IsChild(root, full)) throw new IOException("路径不在目标目录中：" + rel);

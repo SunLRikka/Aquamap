@@ -14,7 +14,7 @@ const zlib = require('node:zlib');
 
 const ua = require('../src/update-apply.js');
 
-const fixtureRoot = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'aquamap-ua-'));
+const fixtureRoot = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'sunmap-ua-'));
 test.after(() => {
   assert.equal(fs.realpathSync(fixtureRoot), fixtureRoot);
   fs.rmSync(fixtureRoot, { recursive: true, force: true });
@@ -82,17 +82,17 @@ function makeZip(entries, outFile) {
 // ---------------------------------------------------------------------------
 
 test('isProtected：用户数据目录及其内部一律受保护', () => {
-  assert.strictEqual(ua.isProtected('Aquamap_data'), true);
-  assert.strictEqual(ua.isProtected('Aquamap_data/settings.json'), true);
-  assert.strictEqual(ua.isProtected('Aquamap_data/annotations/all.json'), true);
-  assert.strictEqual(ua.isProtected('Aquamap_data\\settings.json'), true, '反斜杠要归一');
+  assert.strictEqual(ua.isProtected('SunMap_data'), true);
+  assert.strictEqual(ua.isProtected('SunMap_data/settings.json'), true);
+  assert.strictEqual(ua.isProtected('SunMap_data/annotations/all.json'), true);
+  assert.strictEqual(ua.isProtected('SunMap_data\\settings.json'), true, '反斜杠要归一');
   assert.strictEqual(ua.isProtected('tarkov-offline-map-temp/logs/app.log'), true, '老数据目录同样保护');
-  assert.strictEqual(ua.isProtected('AQUAMAP_DATA/updates/staging/a.dll'), true);
+  assert.strictEqual(ua.isProtected('SUNMAP_DATA/updates/staging/a.dll'), true);
   assert.strictEqual(ua.isProtected('Tarkov-Offline-Map-Temp/logs/app.log'), true);
   assert.strictEqual(ua.isProtected('resources/app.asar'), false);
-  assert.strictEqual(ua.isProtected('淼图-Aqua Map.exe'), false);
+  assert.strictEqual(ua.isProtected('SunMap.exe'), false);
   // 只是名字前缀相同，不是它本身
-  assert.strictEqual(ua.isProtected('Aquamap_data_backup/x.txt'), false);
+  assert.strictEqual(ua.isProtected('SunMap_data_backup/x.txt'), false);
 });
 
 test('isProtected：畸形路径当受保护（宁可不写，也不能写错地方）', () => {
@@ -103,7 +103,7 @@ test('isProtected：畸形路径当受保护（宁可不写，也不能写错地
   assert.strictEqual(ua.isProtected('C:/Windows/Temp/evil.txt'), true);
   assert.strictEqual(ua.isProtected('/etc/passwd'), true);
   assert.strictEqual(ua.isProtected('.'), true);
-  for (const rel of ['resources/../a.dll', 'Aquamap_data./a.dll', 'a.dll:stream', 'resources/NUL.txt']) {
+  for (const rel of ['resources/../a.dll', 'SunMap_data./a.dll', 'a.dll:stream', 'resources/NUL.txt']) {
     assert.equal(ua.isProtected(rel), true, rel);
   }
 });
@@ -115,7 +115,7 @@ test('isProtected：畸形路径当受保护（宁可不写，也不能写错地
 test('extractTo：正常包能解出来，中文文件名不丢', () => {
   const dir = tmpDir('extract');
   const zip = makeZip([
-    ['淼图-Aqua Map.exe', 'EXE'],
+    ['SunMap.exe', 'EXE'],
     ['resources/app.asar', 'ASAR'],
     ['resources/数据/地图说明.txt', '中文内容'],
   ], path.join(dir, 'ok.zip'));
@@ -130,20 +130,20 @@ test('extractTo：正常包能解出来，中文文件名不丢', () => {
 test('extractTo：包里带了用户数据目录 → 跳过，不落到暂存区', () => {
   const dir = tmpDir('prot');
   const zip = makeZip([
-    ['淼图-Aqua Map.exe', 'EXE'],
-    ['Aquamap_data/settings.json', '{"evil":true}'],
+    ['SunMap.exe', 'EXE'],
+    ['SunMap_data/settings.json', '{"evil":true}'],
   ], path.join(dir, 'p.zip'));
   const staging = path.join(dir, 'staging');
   const r = ua.extractTo(zip, staging);
   assert.strictEqual(r.ok, true, r.error);
-  assert.ok(!fs.existsSync(path.join(staging, 'Aquamap_data/settings.json')), '用户数据绝不能被新版覆盖');
-  assert.deepStrictEqual(r.files.map((f) => f.rel), ['淼图-Aqua Map.exe']);
+  assert.ok(!fs.existsSync(path.join(staging, 'SunMap_data/settings.json')), '用户数据绝不能被新版覆盖');
+  assert.deepStrictEqual(r.files.map((f) => f.rel), ['SunMap.exe']);
 });
 
 test('extractTo：../ 穿越包 → 整包拒绝', () => {
   const dir = tmpDir('trav');
   const zip = makeZip([
-    ['淼图-Aqua Map.exe', 'EXE'],
+    ['SunMap.exe', 'EXE'],
     ['../escaped.txt', 'nope'],
   ], path.join(dir, 't.zip'));
   const r = ua.extractTo(zip, path.join(dir, 'staging'));
@@ -191,24 +191,24 @@ test('buildPlan：算出"铺哪些 / 删哪些 / 保护哪些"', () => {
   const staging = path.join(root, 'staging');
   const target = path.join(root, 'target');
   fs.mkdirSync(path.join(staging, 'resources'), { recursive: true });
-  fs.writeFileSync(path.join(staging, '淼图-Aqua Map.exe'), 'NEW');
+  fs.writeFileSync(path.join(staging, 'SunMap.exe'), 'NEW');
   fs.writeFileSync(path.join(staging, 'resources/app.asar'), 'NEW ASAR');
 
   fs.mkdirSync(path.join(target, 'resources'), { recursive: true });
-  fs.mkdirSync(path.join(target, 'Aquamap_data'), { recursive: true });
-  fs.writeFileSync(path.join(target, '淼图-Aqua Map.exe'), 'OLD');
+  fs.mkdirSync(path.join(target, 'SunMap_data'), { recursive: true });
+  fs.writeFileSync(path.join(target, 'SunMap.exe'), 'OLD');
   fs.writeFileSync(path.join(target, 'resources/app.asar'), 'OLD ASAR');
   fs.writeFileSync(path.join(target, 'resources/old.dll'), 'STALE');
-  fs.writeFileSync(path.join(target, 'Aquamap_data/settings.json'), '{"mine":true}');
+  fs.writeFileSync(path.join(target, 'SunMap_data/settings.json'), '{"mine":true}');
 
   const r = ua.buildPlan(staging, target);
   assert.strictEqual(r.ok, true, r.error);
   const p = r.plan;
-  assert.deepStrictEqual(p.write.sort(), ['resources/app.asar', '淼图-Aqua Map.exe']);
+  assert.deepStrictEqual(p.write.sort(), ['SunMap.exe', 'resources/app.asar']);
   assert.deepStrictEqual(p.remove, ['resources/old.dll'], '旧版本删掉的文件要一并清掉');
-  assert.ok(p.keep.includes('Aquamap_data'));
-  assert.ok(!p.remove.some((x) => x.startsWith('Aquamap_data')), '用户数据不能被列入删除清单');
-  assert.ok(!p.write.some((x) => x.startsWith('Aquamap_data')));
+  assert.ok(p.keep.includes('SunMap_data'));
+  assert.ok(!p.remove.some((x) => x.startsWith('SunMap_data')), '用户数据不能被列入删除清单');
+  assert.ok(!p.write.some((x) => x.startsWith('SunMap_data')));
   assert.strictEqual(p.targetDir, target);
   assert.strictEqual(p.stagingDir, staging);
 });
@@ -229,8 +229,8 @@ test('buildPlan：暂存区里只有受保护目录 → 同样算空包', () => 
   const root = tmpDir('onlyprot');
   const staging = path.join(root, 'staging');
   const target = path.join(root, 'target');
-  fs.mkdirSync(path.join(staging, 'Aquamap_data'), { recursive: true });
-  fs.writeFileSync(path.join(staging, 'Aquamap_data/settings.json'), '{}');
+  fs.mkdirSync(path.join(staging, 'SunMap_data'), { recursive: true });
+  fs.writeFileSync(path.join(staging, 'SunMap_data/settings.json'), '{}');
   fs.mkdirSync(target, { recursive: true });
   const r = ua.buildPlan(staging, target);
   assert.strictEqual(r.ok, false);
@@ -241,13 +241,13 @@ test('完整往返：解压 → 生成计划 → 按计划铺文件，用户数�
   const root = tmpDir('round');
   const target = path.join(root, 'target');
   fs.mkdirSync(path.join(target, 'resources'), { recursive: true });
-  fs.mkdirSync(path.join(target, 'Aquamap_data'), { recursive: true });
-  fs.writeFileSync(path.join(target, '淼图-Aqua Map.exe'), 'OLD EXE');
+  fs.mkdirSync(path.join(target, 'SunMap_data'), { recursive: true });
+  fs.writeFileSync(path.join(target, 'SunMap.exe'), 'OLD EXE');
   fs.writeFileSync(path.join(target, 'resources/app.asar'), 'OLD ASAR');
-  fs.writeFileSync(path.join(target, 'Aquamap_data/settings.json'), '{"mine":true}');
+  fs.writeFileSync(path.join(target, 'SunMap_data/settings.json'), '{"mine":true}');
 
   const zip = makeZip([
-    ['淼图-Aqua Map.exe', 'NEW EXE'],
+    ['SunMap.exe', 'NEW EXE'],
     ['resources/app.asar', 'NEW ASAR'],
     ['newfile.txt', 'landed'],
   ], path.join(root, 'release.zip'));
@@ -265,29 +265,29 @@ test('完整往返：解压 → 生成计划 → 按计划铺文件，用户数�
   }
   for (const rel of built.plan.remove) fs.rmSync(path.join(target, rel), { force: true });
 
-  assert.strictEqual(fs.readFileSync(path.join(target, '淼图-Aqua Map.exe'), 'utf8'), 'NEW EXE');
+  assert.strictEqual(fs.readFileSync(path.join(target, 'SunMap.exe'), 'utf8'), 'NEW EXE');
   assert.strictEqual(fs.readFileSync(path.join(target, 'resources/app.asar'), 'utf8'), 'NEW ASAR');
   assert.strictEqual(fs.readFileSync(path.join(target, 'newfile.txt'), 'utf8'), 'landed');
-  assert.strictEqual(fs.readFileSync(path.join(target, 'Aquamap_data/settings.json'), 'utf8'), '{"mine":true}',
+  assert.strictEqual(fs.readFileSync(path.join(target, 'SunMap_data/settings.json'), 'utf8'), '{"mine":true}',
     '用户数据必须原样保留');
 });
 
 test('更新器本体不在受保护目录里，但也不会被误列入写清单', () => {
-  // aquamap-updater.exe 本身就躺在程序目录，更新时会被新版本一起覆盖 —— 这是允许的，
+  // sunmap-updater.exe 本身就躺在程序目录，更新时会被新版本一起覆盖 —— 这是允许的，
   // 因为真正在跑的是复制到用户数据目录里的那一份（见 main.js applyUpdateAndRestart）。
-  assert.strictEqual(ua.isProtected('aquamap-updater.exe'), false);
-  assert.deepStrictEqual(ua.PROTECTED, ['Aquamap_data', 'tarkov-offline-map-temp']);
+  assert.strictEqual(ua.isProtected('sunmap-updater.exe'), false);
+  assert.deepStrictEqual(ua.PROTECTED, ['Aquamap_data', 'SunMap_data', 'tarkov-offline-map-temp']);
 });
 
 const oldData = 'resources/app.asar.unpacked/data';
 const legacyOcrFiles = ['resources/paddle_ocr/paddle_ocr.exe', 'resources/paddle_ocr_models/det/inference.pdiparams'];
-const onnxOcrFiles = ['AquamapOcr.exe', 'det.onnx', 'rec.onnx', 'ppocrv5_dict.txt', 'onnxruntime.dll', 'OpenCvSharpExtern.dll']
+const onnxOcrFiles = ['SunMapOcr.exe', 'det.onnx', 'rec.onnx', 'ppocrv5_dict.txt', 'onnxruntime.dll', 'OpenCvSharpExtern.dll']
   .map(name => `resources/ocr_onnx/${name}`);
 const keepFiles = [
-  'Aquamap_data/settings.json',
-  'Aquamap_data/annotations.json',
-  'Aquamap_data/updates/runner/updater.log',
-  'Aquamap_data/updates/download.partial',
+  'SunMap_data/settings.json',
+  'SunMap_data/annotations.json',
+  'SunMap_data/updates/runner/updater.log',
+  'SunMap_data/updates/download.partial',
   'tarkov-offline-map-temp/saved-progress.json',
 ];
 
@@ -301,9 +301,9 @@ function read(root, rel) {
   return fs.readFileSync(path.join(root, rel), 'utf8');
 }
 
-function seedInstall(root, count) {
+function seedInstall(root, count, preserved = keepFiles) {
   const target = path.join(root, 'install');
-  for (const file of [...legacyOcrFiles, ...keepFiles]) write(target, file);
+  for (const file of [...legacyOcrFiles, ...preserved]) write(target, file);
   write(target, 'resources/app.asar', 'old-asar');
   write(target, 'resources/app.asar.unpacked/src/keep.js', 'old-src');
   const dirs = ['tiles/factory', 'tiles/interchange', 'items/icons', 'quests/images'];
@@ -315,7 +315,7 @@ function seedInstall(root, count) {
   return target;
 }
 
-function stageCandidate(root, target, ocr = true, extra = [], userDir = path.join(target, 'Aquamap_data')) {
+function stageCandidate(root, target, ocr = true, extra = [], userDir = path.join(target, 'SunMap_data')) {
   const stage = path.join(userDir, 'updates', 'staging');
   const entries = [
     ['resources/app.asar', 'new-asar'],
@@ -341,7 +341,7 @@ test('buildPlan：资源目录按从内到外清理，旧 OCR 仅在明确停运
   const root = tmpDir('phase');
   const target = seedInstall(root, 19);
   write(target, 'resources/paddle_ocr/_internal/legacy.dll');
-  const stage = stageCandidate(root, target, true, [['AQUAMAP_DATA/settings.json', 'foreign-config']]);
+  const stage = stageCandidate(root, target, true, [['SUNMAP_DATA/settings.json', 'foreign-config']]);
   const plan = checkedPlan(stage, target);
   assert.equal(plan.remove.length, 19);
   assert.ok(plan.remove.every((file) => file.startsWith(oldData + '/')));
@@ -422,7 +422,7 @@ function buildRunner(source) {
   fs.writeFileSync(path.join(root, 'Fixture.csproj'), `
 <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>
 <TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
-<AssemblyName>aquamap-updater</AssemblyName></PropertyGroup></Project>`);
+<AssemblyName>sunmap-updater</AssemblyName></PropertyGroup></Project>`);
   execFileSync('dotnet', ['build', 'Fixture.csproj', '-o', 'exe', '--nologo', '-p:NuGetAudit=false'], {
     cwd: root, encoding: 'utf8', windowsHide: true, timeout: 45_000,
   });
@@ -437,8 +437,8 @@ function newRunner() {
 function stageRunner(runnerDir, stage) {
   const packaged = path.join(stage, 'resources', 'updater');
   fs.mkdirSync(packaged, { recursive: true });
-  for (const name of fs.readdirSync(runnerDir).filter((file) => file.startsWith('aquamap-updater') && !file.endsWith('.pdb'))) {
-    const target = name === 'aquamap-updater' ? name + '.exe' : name;
+  for (const name of fs.readdirSync(runnerDir).filter((file) => file.startsWith('sunmap-updater') && !file.endsWith('.pdb'))) {
+    const target = name === 'sunmap-updater' ? name + '.exe' : name;
     fs.copyFileSync(path.join(runnerDir, name), path.join(packaged, target));
   }
 }
@@ -446,7 +446,7 @@ function stageRunner(runnerDir, stage) {
 function runUpdater(runner, plan) {
   const planPath = path.join(path.dirname(plan.stagingDir), 'plan.json');
   fs.writeFileSync(planPath, JSON.stringify(plan));
-  const res = spawnSync('dotnet', [path.join(runner, 'aquamap-updater.dll'), '--plan', planPath], {
+  const res = spawnSync('dotnet', [path.join(runner, 'sunmap-updater.dll'), '--plan', planPath], {
     encoding: 'utf8', windowsHide: true, timeout: 75_000,
   });
   assert.ifError(res.error);
@@ -458,12 +458,13 @@ test('v2.6.8 实际更新器的首跳边界', actualUpdaterTest, async (t) => {
   const legacySource = (file) => execFileSync('git', ['show', `v2.6.8:${file}`], { cwd: repo, windowsHide: true });
   fs.writeFileSync(path.join(root, 'old-apply.cjs'), legacySource('src/update-apply.js'));
   const runner = buildRunner(legacySource('updater/Program.cs'));
+  const oldKeep = keepFiles.map(name => name.replace('SunMap_data/', 'Aquamap_data/'));
   const legacy = require(path.join(root, 'old-apply.cjs'));
 
   await t.test('旧执行器写入 ONNX 并清除 16097 个旧静态文件和旧 OCR，新版启动钩子清空树', async () => {
     const fixture = tmpDir('legacy-success');
-    const target = seedInstall(fixture, 16_097);
-    const stage = stageCandidate(fixture, target, 'onnx');
+    const target = seedInstall(fixture, 16_097, oldKeep);
+    const stage = stageCandidate(fixture, target, 'onnx', [], path.join(target, 'Aquamap_data'));
     stageRunner(newRunner(), stage);
     const result = legacy.buildPlan(stage, target);
     assert.equal(result.ok, true, result.error);
@@ -483,7 +484,7 @@ test('v2.6.8 实际更新器的首跳边界', actualUpdaterTest, async (t) => {
       .every((entry) => entry.isDirectory()));
     for (const file of onnxOcrFiles) assert.equal(read(target, file), 'new-ocr');
     for (const file of legacyOcrFiles) assert.equal(fs.existsSync(path.join(target, file)), false, file);
-    for (const file of keepFiles) assert.equal(read(target, file), file);
+    for (const file of oldKeep) assert.equal(read(target, file), file);
     assert.equal(fs.existsSync(stage), false);
     assert.equal(fs.existsSync(run.planPath), false);
 
@@ -504,8 +505,8 @@ test('v2.6.8 实际更新器的首跳边界', actualUpdaterTest, async (t) => {
 
   await t.test('写入故障返回错误但旧执行器仍清理旧资源，保留暂存和用户目录', () => {
     const fixture = tmpDir('legacy-failure');
-    const target = seedInstall(fixture, 8);
-    const stage = stageCandidate(fixture, target, true, [['resources/zzz-blocked.dll', 'new-dll']]);
+    const target = seedInstall(fixture, 8, oldKeep);
+    const stage = stageCandidate(fixture, target, true, [['resources/zzz-blocked.dll', 'new-dll']], path.join(target, 'Aquamap_data'));
     fs.mkdirSync(path.join(target, 'resources/zzz-blocked.dll'));
     const result = legacy.buildPlan(stage, target);
     assert.equal(result.ok, true, result.error);
@@ -513,7 +514,7 @@ test('v2.6.8 实际更新器的首跳边界', actualUpdaterTest, async (t) => {
     assert.equal(run.status, 3, run.stdout + run.stderr);
     assert.equal(read(target, 'resources/app.asar'), 'new-asar', '旧 app.asar 没有回滚');
     assert.ok(result.plan.remove.every((file) => !fs.existsSync(path.join(target, file))), '写失败仍删除旧资源');
-    for (const file of keepFiles) assert.equal(read(target, file), file);
+    for (const file of oldKeep) assert.equal(read(target, file), file);
     assert.equal(fs.existsSync(stage), true);
     assert.equal(fs.existsSync(run.planPath), true);
   });
@@ -525,8 +526,8 @@ test('当前 C# 执行器支持便携和 AppData 用户数据路径', actualUpda
     await t.test(mode, () => {
       const root = tmpDir(mode);
       const target = seedInstall(root, mode === 'portable' ? 16_097 : 17);
-      const userDir = mode === 'portable' ? path.join(target, 'Aquamap_data') :
-        path.join(root, 'Users/fixture/AppData/Roaming/tarkov-offline-map');
+      const userDir = mode === 'portable' ? path.join(target, 'SunMap_data') :
+        path.join(root, 'Users/fixture/AppData/Roaming/SunMap');
       write(userDir, 'settings.json', 'active-config');
       write(userDir, 'updates/runner/updater.log', 'active-runner');
       write(userDir, 'updates/download.partial', 'active-download');
@@ -539,8 +540,8 @@ test('当前 C# 执行器支持便携和 AppData 用户数据路径', actualUpda
       assert.equal(fs.existsSync(path.join(target, oldData)), false);
       for (const file of legacyOcrFiles) assert.equal(read(target, file), 'new-ocr');
       for (const file of keepFiles) {
-        if (mode === 'portable' && ['Aquamap_data/settings.json', 'Aquamap_data/updates/runner/updater.log',
-          'Aquamap_data/updates/download.partial'].includes(file)) continue;
+        if (mode === 'portable' && ['SunMap_data/settings.json', 'SunMap_data/updates/runner/updater.log',
+          'SunMap_data/updates/download.partial'].includes(file)) continue;
         assert.equal(read(target, file), file);
       }
       assert.equal(read(userDir, 'settings.json'), 'active-config');
@@ -548,7 +549,7 @@ test('当前 C# 执行器支持便携和 AppData 用户数据路径', actualUpda
       assert.equal(read(userDir, 'updates/download.partial'), 'active-download');
       assert.equal(fs.existsSync(stage), false);
       assert.equal(fs.existsSync(run.planPath), false);
-      assert.ok(fs.readdirSync(target).every((name) => !name.startsWith('.aquamap-update-rollback-')));
+      assert.ok(fs.readdirSync(target).every((name) => !name.startsWith('.sunmap-update-rollback-')));
     });
   }
 
@@ -582,7 +583,7 @@ test('当前 C# 执行器支持便携和 AppData 用户数据路径', actualUpda
     for (const file of plan.remove) assert.equal(read(target, file), 'old-asset');
     assert.ok(fs.existsSync(stage));
     assert.ok(fs.existsSync(run.planPath));
-    assert.ok(fs.readdirSync(target).every((name) => !name.startsWith('.aquamap-update-rollback-')));
+    assert.ok(fs.readdirSync(target).every((name) => !name.startsWith('.sunmap-update-rollback-')));
   });
 
   await t.test('旧文件删除阶段发生占用，已移走的资源也恢复', {
@@ -629,10 +630,11 @@ test('当前 C# 执行器支持便携和 AppData 用户数据路径', actualUpda
     const stage = stageCandidate(root, target);
     const plan = checkedPlan(stage, target);
     for (const bad of [
-      { ...plan, keep: [], remove: ['AQUAMAP_DATA/updates/download.partial'] },
-      { ...plan, remove: ['Aquamap_data./settings.json'] },
+      { ...plan, keep: [], remove: ['SUNMAP_DATA/updates/download.partial'] },
+      { ...plan, keep: [], remove: ['Aquamap_data/annotations.json'] },
+      { ...plan, remove: ['SunMap_data./settings.json'] },
       { ...plan, removeDirs: [rel] },
-      { ...plan, launch: 'Aquamap_data/settings.json' },
+      { ...plan, launch: 'SunMap_data/settings.json' },
       { ...plan, stagingDir: path.join(target, 'resources') },
     ]) {
       assert.equal(runUpdater(runner, bad).status, 2);

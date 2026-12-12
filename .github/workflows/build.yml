@@ -108,7 +108,7 @@ jobs:
           if ! git diff --quiet "$TAG" HEAD -- updater ocr-helper; then exit 0; fi
           git show "$TAG:package-lock.json" > previous-lock.json
           node -e "if (require('./previous-lock.json').packages['node_modules/electron'].version !== require('./package-lock.json').packages['node_modules/electron'].version) process.exit(1)" || exit 0
-          ZIP="AquaMap-${TAG#v}-win-x64.zip"
+          ZIP="SunMap-${TAG#v}-win-x64.zip"
           if ! gh api "repos/${{ github.repository }}/releases/tags/$TAG" > previous-release.json; then exit 0; fi
           HASH=$(node -e "console.log(require('./previous-release.json').assets.find(a=>a.name===process.argv[1])?.digest?.replace(/^sha256:/,'')||'')" "$ZIP")
           if [[ ! "$HASH" =~ ^[a-f0-9]{64}$ ]]; then exit 0; fi
@@ -117,13 +117,13 @@ jobs:
           node -e "const r=require('./src/update-apply').extractTo(process.argv[1],'previous');if(!r.ok)throw Error(r.error)" "$ZIP"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Build updater (aquamap-updater.exe)
+      - name: Build updater (sunmap-updater.exe)
         shell: bash
         run: |
           set -e
           dotnet publish updater/updater.csproj -c Release -o updater/out
           ls -lh updater/out/
-          test -f updater/out/aquamap-updater.exe
+          test -f updater/out/sunmap-updater.exe
 
       - name: Build OCR runtime (Windows x64)
         run: npm run prepare:ocr
@@ -133,7 +133,7 @@ jobs:
         if: steps.base.outputs.version != ''
         shell: bash
         run: |
-          cp previous/resources/updater/aquamap-updater.exe updater/out/
+          cp previous/resources/updater/sunmap-updater.exe updater/out/
           cp -r previous/resources/ocr_onnx/. ocr-helper/onnx/out/
           npm run verify:ocr
 
@@ -141,8 +141,8 @@ jobs:
         run: npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          # 让打进去的 update-check 指向本仓库（fork / 改名后不用改源码）
-          AQUAMAP_UPDATE_REPO: ${{ github.repository }}
+          # 构建时使用项目更新源。发布包的默认仓库还需与 src/update-check.js 保持一致。
+          SUNMAP_UPDATE_REPO: ${{ github.repository }}
 
       - name: Verify packaged ASAR and OCR runtime
         run: node tools/verify-asar.js dist/win-unpacked/resources/app.asar
@@ -156,9 +156,9 @@ jobs:
           set -e
           BASE="https://github.com/${{ github.repository }}/releases/download/${{ steps.ver.outputs.tag }}"
           node tools/make-release-zip.js --version "${{ steps.ver.outputs.version }}" --base-url "$BASE"
-          python tools/verify-release-zip.py "dist/AquaMap-${{ steps.ver.outputs.version }}-win-x64.zip" dist/win-unpacked dist/files.json
+          python tools/verify-release-zip.py "dist/SunMap-${{ steps.ver.outputs.version }}-win-x64.zip" dist/win-unpacked dist/files.json
           mkdir -p release
-          cp "dist/AquaMap-${{ steps.ver.outputs.version }}-win-x64.zip" release/
+          cp "dist/SunMap-${{ steps.ver.outputs.version }}-win-x64.zip" release/
           cp dist/latest.json dist/files.json release/
           if [[ -n "${{ steps.base.outputs.version }}" ]]; then
             node tools/make-release-delta.js previous "${{ steps.base.outputs.version }}" "${{ steps.ver.outputs.version }}"
@@ -173,7 +173,7 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AquaMap-${{ steps.ver.outputs.version }}-win-x64
+          name: SunMap-${{ steps.ver.outputs.version }}-win-x64
           path: release/*
           if-no-files-found: error
           retention-days: 30
@@ -186,14 +186,14 @@ jobs:
         shell: bash
         run: |
           set -e
-          ZIP="AquaMap-${{ steps.ver.outputs.version }}-win-x64.zip"
+          ZIP="SunMap-${{ steps.ver.outputs.version }}-win-x64.zip"
           SHA=$(sha256sum "release/$ZIP" | cut -d' ' -f1)
           MB=$(( $(stat -c%s "release/$ZIP") / 1048576 ))
           # ghcr 不接受大写属主名，先转小写（fork 到自己账号后这里要跟着变）
           OWNER_LC=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
           REPO_URL="https://github.com/${{ github.repository }}"
           {
-            echo "**淼图-Aqua Map ${{ steps.ver.outputs.version }}** — Windows x64 免安装目录版（zip 解压即用）。"
+            echo "**林瞳阳地图 (SunMap) ${{ steps.ver.outputs.version }}** — Windows x64 免安装目录版（zip 解压即用）。"
             echo
             echo "下载：\`$ZIP\`（约 ${MB}MB）"
             echo "校验：\`SHA256SUMS.txt\`（同目录），或直接比对下面的值"
@@ -203,12 +203,12 @@ jobs:
             grep -F ".delta" release/SHA256SUMS.txt || true
             echo '```'
             echo
-            echo "**怎么用**：解压到一个固定目录（例如 \`D:\\AquaMap\`），双击里面的 \`淼图-Aqua Map.exe\`。"
+            echo "**怎么用**：解压到一个固定目录（例如 \`D:\\SunMap\`），双击里面的 \`SunMap.exe\`。"
             echo "以后有新版本时，在设置里点「检查更新 → 下载并安装」即可，**不要换目录**——"
             echo "自动更新是按「解压出来的那个文件夹」就地替换的。"
-            echo "你的配置、标注、任务进度都在 \`Aquamap_data\` 子目录里，更新不会动它。"
+            echo "你的配置、标注、任务进度都在 \`SunMap_data\` 子目录里，更新不会动它。"
             echo
-            echo "- 首次安装或从 2.7.0 及更早版本升级请用完整 ZIP。增量文件由支持该格式的客户端自动选择，无需手动解压。"
+            echo "- 首次安装或从 2.8.0 及更早版本升级请手动解压完整 ZIP，首次启动前按 README 复制旧数据目录。增量文件由支持该格式的客户端自动选择，无需手动解压。"
             echo "- 组队共享子目标和携带状态需要房间服务端 2.5.0 或以上。详见[部署说明](${REPO_URL}/blob/main/server/README.md)。"
             echo "- 地图、资料库快照与 OCR 可离线使用。检查更新、刷新数据和加入房间需要网络。"
             echo "- 建议使用无边框或窗口化模式。安装前请核对上方 SHA-256。"
@@ -226,7 +226,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || steps.ver.outputs.tag }}
-          name: 淼图-Aqua Map ${{ steps.ver.outputs.version }}
+          name: 林瞳阳地图 (SunMap) ${{ steps.ver.outputs.version }}
           files: release/*
           body_path: body.md
           # GitHub 会把 body_path 的内容拼在自动生成条目前面：模板 -> CHANGELOG -> 自动条目

@@ -112,9 +112,9 @@ function html(w, h, hint) {
       font-size:12.5vh;font-weight:800;letter-spacing:2.3vh;color:rgba(125,211,252,.10)}
   </style></head><body>
   <div class="grid"></div>
-  <div class="wm">AQUA MAP</div>
+  <div class="wm">SUNMAP</div>
   <div class="mask"></div>
-  <div class="t title">淼图-Aqua Map</div>
+  <div class="t title">林瞳阳地图</div>
   <div class="t sub">离线地图 · 自动识图 · 截图定位 · 物价与物资资料库</div>
   <div class="t hint">${hint}</div>
   <div class="t foot">与 Battlestate Games 无关 · 游戏素材版权归原公司所有</div>
@@ -131,7 +131,7 @@ async function render({ out, w, h, kind, hint, zoom }) {
   });
   // 写临时文件再 loadFile：1520x950 那种大窗口用 data: URL 会 ERR_FAILED(-2)
   // （Chromium 对超长 data URL + offscreen 的组合不稳），本地文件最省事。
-  const tmp = path.join(os.tmpdir(), `aquamap-splash-${w}x${h}.html`);
+  const tmp = path.join(os.tmpdir(), `sunmap-splash-${w}x${h}.html`);
   fs.writeFileSync(tmp, html(w, h, hint), 'utf-8');
   const z = zoom || 1;
   await win.loadFile(tmp);

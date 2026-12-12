@@ -20,7 +20,7 @@
  *
  * ## 用户数据必须活着
  *
- * 用户的配置、标注、任务进度都在**程序目录下的 `Aquamap_data`**（见 main.js 的
+ * 用户的配置、标注、任务进度都在**程序目录下的 `SunMap_data`**（见 main.js 的
  * `USER_DATA_DIR_NAME`）。如果更新时把新包整目录覆盖上去，这些会被清空 ——
  * 那是比不更新严重得多的事故。所以替换计划里显式列出"保护清单"，
  * 保护清单里的内容既不覆盖，也不删除。
@@ -41,15 +41,16 @@ const zlib = require('zlib');
 
 /** 更新时绝不覆盖/删除的目录名与文件名（相对程序根目录） */
 const PROTECTED = [
-  'Aquamap_data',          // 用户配置 / 标注 / 任务进度 / 日志
+  'Aquamap_data',         // 跨品牌升级后保留原始存档
+  'SunMap_data',          // 用户配置 / 标注 / 任务进度 / 日志
   'tarkov-offline-map-temp', // 2026-11-15 之前的旧数据目录名，老用户还在用
 ];
 const protectedKeys = new Set(PROTECTED.map((name) => name.toLowerCase()));
-const ROLLBACK_PREFIX = '.aquamap-update-rollback-';
+const ROLLBACK_PREFIX = '.sunmap-update-rollback-';
 const OCR_ROOTS = ['resources/paddle_ocr', 'resources/paddle_ocr_models'];
 const isOcrPath = (key) => OCR_ROOTS.some((root) => key === root || key.startsWith(root + '/'));
 const ONNX_OCR_ROOT = 'resources/ocr_onnx';
-const ONNX_OCR_FILES = ['aquamapocr.exe', 'det.onnx', 'rec.onnx', 'ppocrv5_dict.txt', 'onnxruntime.dll', 'opencvsharpextern.dll'];
+const ONNX_OCR_FILES = ['sunmapocr.exe', 'det.onnx', 'rec.onnx', 'ppocrv5_dict.txt', 'onnxruntime.dll', 'opencvsharpextern.dll'];
 
 /**
  * 判断某个相对路径是否受保护（等于保护项，或在其内部）。
@@ -66,7 +67,7 @@ function isProtected(rel) {
   const invalid = parts.some((part) => !part || /[. ]$/.test(part) ||
     /[<>:"|?*\u0000-\u001f]/.test(part) || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)|~[0-9]+(?:\.|$)/i.test(part));
   const top = parts[0].toLowerCase();
-  return invalid || protectedKeys.has(top) || top.startsWith(ROLLBACK_PREFIX);
+  return invalid || protectedKeys.has(top) || top.startsWith(ROLLBACK_PREFIX) || top.startsWith('.aquamap-update-rollback-') || top.startsWith('.sunmap_data.import-');
 }
 
 /**
@@ -193,7 +194,7 @@ function buildPlan(stagingDir, targetDir, { retireLegacyOcr = false } = {}) {
     const targetRoot = fs.realpathSync(targetDir);
     const stagingRoot = fs.realpathSync(stagingDir);
     const stageRel = path.relative(targetRoot, stagingRoot).split(path.sep).join('/');
-    // 正常暂存区在 Aquamap_data/updates 下。避免误把目标目录或未保护的暂存文件写进计划。
+    // 正常暂存区在 SunMap_data/updates 下。避免误把目标目录或未保护的暂存文件写进计划。
     const isChild = (rel) => rel && rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel);
     const targetRel = path.relative(stagingRoot, targetRoot).split(path.sep).join('/');
     if (!stageRel || isChild(targetRel) ||
@@ -291,7 +292,7 @@ async function pruneLegacyEmptyDirs(resourcesDir, { retireLegacyOcr = false } = 
       .catch((err) => { if (err.code !== 'ENOENT') throw err; })));
     if (locations.every((location) => !location)) return { removed: [], errors: [] };
     // Node 只把常见的 symlink/junction 暴露为链接，其他 Windows 重解析点由 .NET 检查。
-    const runner = path.join(root, 'updater', 'aquamap-updater.exe');
+    const runner = path.join(root, 'updater', 'sunmap-updater.exe');
     const current = await fs.promises.realpath(runner);
     const key = (name) => process.platform === 'win32' ? name.toLowerCase() : name;
     if (key(current) !== key(runner)) throw new Error('旧资源清理跳过重定向的更新器路径');

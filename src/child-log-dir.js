@@ -15,7 +15,7 @@
  * ## 根因（2026-12-01 实测确认，不是猜的）
  *
  * `main.js` 里开了 Chromium 自己的日志落盘：
- *   `--enable-logging=file` + `--log-file=C:\ProgramData\AquaMap\chromium-debug.log`
+ *   `--enable-logging=file` + `--log-file=C:\ProgramData\SunMap\chromium-debug.log`
  * 这个组合**只对浏览器进程生效**。GPU/viz、utility 这些子进程拿到了
  * `enable-logging=file`，却拿不到 `--log-file`（Electron 不往下传），于是
  * `logging::InitLogging` 拿空路径去开文件，退回"以 PID 为文件名"，
@@ -36,7 +36,7 @@
  *
  * ## 修法
  *
- * 1. 启动最早期 `process.chdir()` 到一个固定目录（`%ProgramData%\AquaMap\chromium-child`），
+ * 1. 启动最早期 `process.chdir()` 到一个固定目录（`%ProgramData%\SunMap\chromium-child`），
  *    子进程继承 CWD，PID 文件就落在那里、可预期、可排查；
  * 2. 启动时扫一遍这个目录和软件根目录，把**确认是 Chromium 子进程日志**的残留清掉
  *    （判定见 `looksLikeChildLog`：名字是 PID + 0 字节或首行是 Chromium 日志格式）。
@@ -102,8 +102,8 @@ function pickChildLogDir(env = process.env) {
   const programData = env.ProgramData || env.PROGRAMDATA || 'C:\\ProgramData';
   const tmp = env.TEMP || env.TMP || os.tmpdir();
   const candidates = [
-    path.win32.join(programData, 'AquaMap', 'chromium-child'),
-    path.win32.join(tmp, 'aquamap-child'),
+    path.win32.join(programData, 'SunMap', 'chromium-child'),
+    path.win32.join(tmp, 'sunmap-child'),
   ];
   return candidates.find((d) => isAsciiPath(d) && !isUnderWindowsUsers(d)) || '';
 }

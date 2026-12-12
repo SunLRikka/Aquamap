@@ -42,7 +42,7 @@ const has = (name) => process.argv.includes(`--${name}`);
 const STAGE = arg('stage', 'all');
 const N = Number(arg('n', '40')) || 40;
 const NOISY = has('noisy');
-const OCR_EXE = path.resolve(arg('ocr-exe', path.join(ROOT, 'ocr-helper', 'onnx', 'out', 'AquamapOcr.exe')));
+const OCR_EXE = path.resolve(arg('ocr-exe', path.join(ROOT, 'ocr-helper', 'onnx', 'out', 'SunMapOcr.exe')));
 
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 const f = (v, d = 3) => Number(v).toFixed(d);
@@ -219,7 +219,7 @@ async function benchOcr() {
   const exe = OCR_EXE;
   if (!fs.existsSync(exe)) { console.log('\n=== ② 引擎：跳过（缺少 OCR 助手，先运行 npm run prepare:ocr）==='); return null; }
   const items = pickItems(N);
-  const imgDir = path.join(os.tmpdir(), 'aquamap-ocr-bench');
+  const imgDir = path.join(os.tmpdir(), 'sunmap-ocr-bench');
   fs.rmSync(imgDir, { recursive: true, force: true });
   fs.mkdirSync(imgDir, { recursive: true });
   const listFile = path.join(imgDir, 'names.json');
@@ -252,7 +252,7 @@ async function benchE2E() {
   const exe = OCR_EXE;
   if (!fs.existsSync(exe)) { console.log('\n=== ③ 端到端：跳过（缺少 OCR 助手，先运行 npm run prepare:ocr）==='); return null; }
   const items = pickItems(N);
-  const imgDir = path.join(os.tmpdir(), 'aquamap-ocr-e2e');
+  const imgDir = path.join(os.tmpdir(), 'sunmap-ocr-e2e');
   fs.rmSync(imgDir, { recursive: true, force: true });
   fs.mkdirSync(imgDir, { recursive: true });
   const listFile = path.join(imgDir, 'names.json');

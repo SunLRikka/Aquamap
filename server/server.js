@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * 塔科夫地图 · 房间服务端（v2.0）
+ * 林瞳阳地图 · 房间服务端（v2.0）
  * ---------------------------------------------------------------------------
  * 目标就一个字：轻。没有数据库、没有账号、没有落盘依赖（可选开关），
  * 一个 Node 进程 + 一张内存表，几十 MB 内存就能挂住整个小队甚至几百人。
@@ -37,7 +37,7 @@ const P = require('./protocol');
 // 版本号只用来打日志和 /healthz。打包进 asar 时如果漏了这份 package.json，
 // 也不该让整个服务端（以及内嵌跑它的客户端）加载失败 —— 退回一个占位版本号即可。
 const PKG = (() => {
-  try { return require('./package.json'); } catch { return { name: 'aquamap-server', version: 'unknown' }; }
+  try { return require('./package.json'); } catch { return { name: 'sunmap-server', version: 'unknown' }; }
 })();
 const SERVER_VERSION = PKG.version;
 const SERVER_NAME = PKG.name;
@@ -810,7 +810,7 @@ function parseArgs(argv = []) {
 
 function usageText() {
   return [
-    `${SERVER_NAME} v${SERVER_VERSION}（协议 v${P.PROTO}）—— 塔科夫地图 · 房间服务端`,
+    `${SERVER_NAME} v${SERVER_VERSION}（协议 v${P.PROTO}）—— 林瞳阳地图 · 房间服务端`,
     '',
     '用法：',
     '  tarkov-map-server.exe                       用默认值启动（监听 0.0.0.0:8787）',
@@ -853,7 +853,7 @@ function lanAddresses() {
 
 function printBanner(cfg, port) {
   const lans = lanAddresses();
-  const lines = ['', `  塔科夫地图 · 房间服务端 v${SERVER_VERSION}（协议 v${P.PROTO}）`, `  正在监听：${cfg.host}:${port}`];
+  const lines = ['', `  林瞳阳地图 · 房间服务端 v${SERVER_VERSION}（协议 v${P.PROTO}）`, `  正在监听：${cfg.host}:${port}`];
   if (lans.length) {
     lines.push('  客户端「设置 → 房间（联机）」里填：');
     for (const l of lans) lines.push(`      服务器地址 = ${l.address}${l.name ? `   （${l.name}）` : ''}  端口 = ${port}`);

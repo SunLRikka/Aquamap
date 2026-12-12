@@ -98,7 +98,7 @@ jobs:
           SRC=$(ls dist-server/*.exe | head -n 1)
           echo "产物: $SRC ($(du -h "$SRC" | cut -f1))"
           # Release 资源文件名统一 ASCII（和客户端 exe 一样，避免中文名被转义/截断）
-          cp "$SRC" "release/aquamap-server-${VERSION}-win-x64.exe"
+          cp "$SRC" "release/sunmap-server-${VERSION}-win-x64.exe"
           cd release
           sha256sum *.exe > SHA256SUMS-server.txt
           ls -lh
@@ -107,7 +107,7 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: aquamap-server-win-x64
+          name: sunmap-server-win-x64
           path: release/*
           if-no-files-found: error
           retention-days: 30
@@ -149,9 +149,6 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # 镜像名必须全小写（ghcr 不接受大写仓库属主名）。
-      # 2026-12-01：原来写死成上游的 `ghcr.io/neppure/...`，fork 之后推不上去，
-      # 报 `denied: permission_denied: The requested installation does not exist.`
-      # 改成按当前仓库属主动态生成。
       - name: Resolve image name (lowercase owner)
         id: img
         shell: bash
@@ -159,8 +156,8 @@ jobs:
           OWNER_LC=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
           SERVER_VERSION=$(node -p "require('./server/package.json').version")
           echo "server_version=$SERVER_VERSION" >> "$GITHUB_OUTPUT"
-          echo "name=ghcr.io/${OWNER_LC}/aquamap-server" >> "$GITHUB_OUTPUT"
-          echo "镜像名: ghcr.io/${OWNER_LC}/aquamap-server"
+          echo "name=ghcr.io/${OWNER_LC}/sunmap-server" >> "$GITHUB_OUTPUT"
+          echo "镜像名: ghcr.io/${OWNER_LC}/sunmap-server"
 
       - name: Tags & labels
         id: meta

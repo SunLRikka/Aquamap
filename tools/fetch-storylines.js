@@ -36,7 +36,7 @@ const ICONS = path.join(REPO, 'data', 'storyline-icons');
 const SHOTS = path.join(REPO, 'data', 'storyline-images');
 const BASE = 'https://www.eftarkov.com';
 const LIST_URL = `${BASE}/storyline`;
-const UA = 'AquaMap/2.5 (+https://github.com/Watermiao1/Aquamap)';
+const UA = 'SunMap (+https://github.com/SunLRikka/SunMap)';
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));

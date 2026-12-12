@@ -16,7 +16,7 @@ const pinnedFiles = new Map([
   ...pins.licenses.filter(asset => !asset.appendToNotice).map(asset => [asset.name, asset.sha256]),
   ...pins.contents.map(asset => [asset.name, asset.sha256]),
 ]);
-const REQUIRED = Object.freeze(['AquamapOcr.exe', 'THIRD-PARTY-NOTICES.txt', ...pinnedFiles.keys()]);
+const REQUIRED = Object.freeze(['SunMapOcr.exe', 'THIRD-PARTY-NOTICES.txt', ...pinnedFiles.keys()]);
 
 function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');

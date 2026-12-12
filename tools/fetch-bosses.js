@@ -25,7 +25,7 @@ const DATA = REFRESH_DIR || path.join(REPO, 'data');
 const OUT = path.join(DATA, 'bosses-dump.json');
 const PORTRAITS = path.join(DATA, 'boss-portraits');
 const API = 'https://member.kaedeori.com/api/tarkov/boss/list';
-const UA = 'AquaMap/2.5 (+https://github.com/Watermiao1/Aquamap)';
+const UA = 'SunMap (+https://github.com/SunLRikka/SunMap)';
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));

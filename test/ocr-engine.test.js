@@ -41,8 +41,8 @@ test('引擎不可用要说出来：日志 + 浮窗提示（已经不再降级�
 });
 
 test('只启动已发布的 ONNX helper，开发和打包路径与构建合同一致', () => {
-  assert.match(main, /path\.join\(RES_DIR, 'ocr_onnx', 'AquamapOcr.exe'\)/);
-  assert.match(main, /path\.join\(REPO_ROOT, 'ocr-helper', 'onnx', 'out', 'AquamapOcr.exe'\)/);
+  assert.match(main, /path\.join\(RES_DIR, 'ocr_onnx', 'SunMapOcr.exe'\)/);
+  assert.match(main, /path\.join\(REPO_ROOT, 'ocr-helper', 'onnx', 'out', 'SunMapOcr.exe'\)/);
   const fn = main.slice(main.indexOf('function initPaddleOcr'), main.indexOf('function runPaddleOcr'));
   assert.match(fn, /spawn\(ONNX_OCR_BIN, \[\], \{ windowsHide: true/);
   assert.doesNotMatch(fn, /findPython|runOcrExe|PADDLE_PDX|paddle-cache/);

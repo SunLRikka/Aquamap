@@ -15,7 +15,7 @@ const REPO = path.join(__dirname, '..');
 const DATA = path.join(REPO, 'data', 'storylines.json');
 const OUT = path.join(REPO, 'data', 'storylines-branches.json');
 const BASE = 'https://www.eftarkov.com';
-const UA = 'AquaMap/2.5 (+https://github.com/Watermiao1/Aquamap)';
+const UA = 'SunMap (+https://github.com/SunLRikka/SunMap)';
 const REFRESH = process.argv.includes('--refresh');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

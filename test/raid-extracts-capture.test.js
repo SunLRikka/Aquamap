@@ -13,7 +13,7 @@ const row = (text, left) => ({ text, confidence: 0.99, box: [[left, 20], [left +
 const shotPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/uZkAAAAASUVORK5CYII=', 'base64');
 
 async function fixture(t, options = {}) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'aquamap-extract-test-'));
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sunmap-extract-test-'));
   const directory = path.join(root, 'shots');
   await fs.mkdir(directory);
   const tempRoot = path.join(root, 'ocr');

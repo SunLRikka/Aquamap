@@ -77,7 +77,7 @@ test('系统主键注册失败不单独占住 Shift 变体，释放后可重新�
 
 test('主进程非拦截裸键仅在游戏前台或雷达真正可见时触发，自身焦点使用 DOM', async () => {
   const source = fs.readFileSync(path.join(__dirname,'../main.js'),'utf8');
-  const segment = source.slice(source.indexOf('const letterHotkeys = new Map()'),source.indexOf('// Aquamap 键盘入口'));
+  const segment = source.slice(source.indexOf('const letterHotkeys = new Map()'),source.indexOf('// SunMap 键盘入口'));
   let foreground = false, focused = false, visible = false, minimized = false, alive = true, hits = 0;
   const ctx = vm.createContext({ uiohook: { UiohookKey: { Minus: 12, Equal: 13 } }, hookKeyMap, eventShortcut,
     shortcutIdentity: require('../src/game-hotkey-gate').shortcutIdentity,

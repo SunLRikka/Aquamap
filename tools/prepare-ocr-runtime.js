@@ -102,7 +102,7 @@ function installOutput(staged) {
 function smokeTest(staged, scratch) {
   const image = path.join(scratch, 'blank.ppm');
   fs.writeFileSync(image, Buffer.concat([Buffer.from('P6\n32 32\n255\n'), Buffer.alloc(32 * 32 * 3, 255)]));
-  const probe = spawnSync(path.join(staged, 'AquamapOcr.exe'), [], {
+  const probe = spawnSync(path.join(staged, 'SunMapOcr.exe'), [], {
     cwd: scratch, windowsHide: true, encoding: 'utf8', timeout: 30_000,
     input: `${JSON.stringify({ file: image })}\nq\n`,
   });
@@ -152,7 +152,7 @@ function prepare() {
         }
       }
     }
-    const csproj = path.join(project, 'AquamapOcr.csproj');
+    const csproj = path.join(project, 'SunMapOcr.csproj');
     // Resolve SDK packs from the SHA-256-pinned feed even when the local SDK has them preinstalled.
     const packs = path.join(scratch, 'packs');
     fs.mkdirSync(packs);
@@ -163,7 +163,7 @@ function prepare() {
     run('dotnet', ['restore', csproj, ...platform, '--locked-mode', '--no-cache', '--source', feed,
       '-p:NuGetAudit=false'], opts);
     run('dotnet', ['publish', csproj, ...platform, '-c', 'Release', '--self-contained', '--no-restore', '-o', publish], opts);
-    fs.copyFileSync(path.join(publish, 'AquamapOcr.exe'), path.join(staged, 'AquamapOcr.exe'));
+    fs.copyFileSync(path.join(publish, 'SunMapOcr.exe'), path.join(staged, 'SunMapOcr.exe'));
     for (const asset of pins.contents) {
       extractMember(archives.get(asset.package), asset, path.join(staged, asset.name));
     }

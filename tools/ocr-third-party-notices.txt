@@ -1,4 +1,4 @@
-Aquamap OCR (Windows x64) — third-party components
+SunMap OCR (Windows x64) — third-party components
 
 PP-OCRv5 mobile detection and recognition models are provided by RapidAI's
 RapidOCR v3.8.0 model repository. The ONNX files are redistributed unmodified.

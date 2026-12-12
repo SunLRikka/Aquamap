@@ -38,20 +38,16 @@ const { URL } = require('url');
 // 更新源。全项目只有这一处写死仓库地址（main.js 的 UPDATE_PAGE 从这里的
 // RELEASES_PAGE 取，不另写一份，避免两处不一致）。
 //
-// 2026-12-11: 个人/小队自用 Fork 的默认更新源已切换至 `SunLRikka/Aquamap`。
-// 保留环境变量覆盖，供其他 Fork 或测试通道使用。
-//
-// 允许用环境变量覆盖：打包时 `AQUAMAP_UPDATE_REPO=user/repo npm run dist` 就能改，
-// 免得每次换仓库都要动源码（也方便以后做灰度/测试通道）。
-const REPO_OVERRIDE = String(process.env.AQUAMAP_UPDATE_REPO || '').trim();
-const DEFAULT_REPO = 'SunLRikka/Aquamap';
+// 运行时可覆盖更新源，兼容旧的本地测试脚本。正式包使用固定的 SunMap 发布地址。
+const REPO_OVERRIDE = String(process.env.SUNMAP_UPDATE_REPO || process.env.AQUAMAP_UPDATE_REPO || '').trim();
+const DEFAULT_REPO = 'SunLRikka/SunMap';
 const [OWNER, REPO] = (() => {
   const m = /^([\w.-]+)\/([\w.-]+)$/.exec(REPO_OVERRIDE);
   return m ? [m[1], m[2]] : DEFAULT_REPO.split('/');
 })();
 const API_LATEST = `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`;
 const RELEASES_PAGE = `https://github.com/${OWNER}/${REPO}/releases`;
-const USER_AGENT = 'AquaMap-UpdateCheck';
+const USER_AGENT = 'SunMap-UpdateCheck';
 
 /** 允许的重定向/请求主机（github 的下载会 302 到 objects.githubusercontent.com） */
 const ALLOWED_HOSTS = new Set([
@@ -135,27 +131,29 @@ function compareVersions(a, b) {
 /**
  * 从 Release 资产里挑出目录版 zip。
  *
- * 发布资产名由 CI 生成，形如 `AquaMap-2.6.7-win-x64.zip`；
+ * 发布资产名由 CI 生成，形如 `SunMap-2.6.7-win-x64.zip`；
  * 但历史上手工上传过中文名（`2.6.7测试版.zip`、`无糖红茶.zip`），所以匹配要宽容：
  *   - 必须是 `.zip`（排除 `.exe`、`.yml`、`SHA256SUMS.txt`）
- *   - 优先含 `win` 与 `x64`；没有的话退而求其次取任意 zip
+ *   - 优先匹配当前发布标签的 SunMap Windows x64 包，兼容历史命名
  *   - 完全匹配不到就返回 null，由调用方退回“打开 Release 页”
  *
  * @param {Array<{name:string,size:number,browser_download_url:string}>} assets
  * @returns {object|null}
  */
-function pickWindowsAsset(assets) {
+function pickWindowsAsset(assets, version = '') {
   const list = (Array.isArray(assets) ? assets : [])
-    .filter((a) => a && typeof a.name === 'string' && /\.zip$/i.test(a.name));
+    .filter((a) => a && typeof a.name === 'string' && /\.zip$/i.test(a.name)
+      && !/(?:server|source|src|darwin|linux|macos|arm64|ia32|win32|x86(?![_-]64))/i.test(a.name));
   if (!list.length) return null;
   const score = (name) => {
     const n = name.toLowerCase();
+    if (version && n === `sunmap-${version.toLowerCase()}-win-x64.zip`) return 110;
+    if (/^sunmap-(?:v?\d+\.\d+\.\d+-)?win-x64\.zip$/.test(n)) return 100;
+    if (/^aquamap-(?:v?\d+\.\d+\.\d+-)?win-x64\.zip$/.test(n)) return 90;
     let s = 0;
     if (/win/.test(n)) s += 4;
     if (/x64|amd64/.test(n)) s += 2;
     if (/portable/.test(n)) s -= 1;      // 已停止发布 portable，万一还在也不优先
-    if (/server/.test(n)) s -= 8;        // 服务端是另一个程序，绝不能装进主程序目录
-    if (/src|source/.test(n)) s -= 8;
     return s;
   };
   list.sort((a, b) => score(b.name) - score(a.name));
@@ -166,8 +164,8 @@ function pickWindowsAsset(assets) {
  * 从 RELEASES 正文里提取 SHA256（CI 生成的 SHA256SUMS.txt 会被贴进正文或单独上传）。
  *
  * 支持的写法（大小写不敏感、hex 长度必须 64）：
- *   <64hex>  AquaMap-2.6.7-win-x64.zip
- *   AquaMap-2.6.7-win-x64.zip: <64hex>
+ *   <64hex>  SunMap-2.6.7-win-x64.zip
+ *   SunMap-2.6.7-win-x64.zip: <64hex>
  *
  * @param {string} body
  * @param {string} assetName
@@ -215,8 +213,8 @@ function normalizeRelease(release, currentVersion, opts) {
       publishedAt: release.published_at || '', skipped: 'prerelease' };
   }
 
-  const asset = pickWindowsAsset(release.assets);
-  const deltaName = `AquaMap-${current}-to-${latest}-win-x64.delta`;
+  const asset = pickWindowsAsset(release.assets, latest);
+  const deltaName = `SunMap-${current}-to-${latest}-win-x64.delta`;
   const delta = Array.isArray(release.assets) && release.assets.find(a => a?.name === deltaName && a.size > 0 && a.size < asset?.size);
   const deltaHash = delta && findSha256(String(release.body || '').split('\n').filter(l => l.includes(deltaName)).join('\n'), deltaName);
   return {

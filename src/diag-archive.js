@@ -6,10 +6,10 @@
  * ## 要解决的问题
  *
  * 用户报"黑屏"，我们手上能翻的东西只有三处，而且都不可靠：
- *   1. `Aquamap_data\app.log` —— 512KB 一到就整体清空，越接近崩溃越容易被自己清掉；
- *   2. `%ProgramData%\AquaMap\chromium-debug.log` —— 只记录**浏览器进程**，
+ *   1. `SunMap_data\app.log` —— 512KB 一到就整体清空，越接近崩溃越容易被自己清掉；
+ *   2. `%ProgramData%\SunMap\chromium-debug.log` —— 只记录**浏览器进程**，
  *      GPU/viz 子进程的 `Check failed` 全在 PID 文件里；
- *   3. `%ProgramData%\AquaMap\chromium-child\<PID>` —— 名字是 PID，
+ *   3. `%ProgramData%\SunMap\chromium-child\<PID>` —— 名字是 PID，
  *      而且 `isolateChildCwd` 启动时会按 2 天规则扫掉，翻旧账时连影子都没有。
  *
  * 结果就是 HANDOFF 里那句反复出现的话："只知道 launch-failed exitCode=18，不知道卡在哪一步"。
@@ -17,7 +17,7 @@
  * ## 做法
  *
  * 启动时（**任何窗口创建之前**，此时崩溃日志还没生成）把**上一次运行**的这些东西
- * 归档进 `Aquamap_data\diagnostics\<时间>\`：
+ * 归档进 `SunMap_data\diagnostics\<时间>\`：
  *
  *   app.log          整个复制（不切分、不截断；默认上限 8MB，超了就只留尾部）
  *   chromium.log     浏览器进程日志尾部（默认 512KB）
@@ -130,7 +130,7 @@ function listPidFiles(dir) {
  * 归档上一次运行的诊断证据。
  *
  * @param {object} opts
- * @param {string} opts.destRoot      归档根目录（如 Aquamap_data\diagnostics）
+ * @param {string} opts.destRoot      归档根目录（如 SunMap_data\diagnostics）
  * @param {string} opts.appLog        本次运行自己的 app.log（内容就是上次运行的）
  * @param {string} [opts.chromiumLog] 浏览器进程 Chromium 日志
  * @param {string} [opts.childDir]    PID 子进程日志目录
@@ -192,7 +192,7 @@ function archiveRunEvidence(opts = {}) {
 
   // 6) summary.txt：人（和我）最先看的那一页
   const summary = [];
-  summary.push('# 淼图 Aqua Map 诊断摘要');
+  summary.push('# 林瞳阳地图 (SunMap) 诊断摘要');
   summary.push(`归档时间：${new Date().toISOString()}`);
   summary.push(`来源 app.log：${opts.appLog}（${appSize} 字节）`);
   summary.push(`Chromium：${opts.chromiumLog || '(未配置)'}`);

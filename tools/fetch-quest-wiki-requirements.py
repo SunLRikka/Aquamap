@@ -66,7 +66,7 @@ def parse_page(page, trader_ids):
         elif owner and '必须达到商人好感' in hint and tier:
             result['traderLevels'] = [{'traderId': owner[1], 'level': int(tier[1])}]
         if not (alternatives or standing or '全商人皇冠' in hint or group or '必须达到商人好感' in hint):
-            # Keep authoritative special unlocks that need state AquaMap cannot observe.
+            # Keep authoritative special unlocks that need state SunMap cannot observe.
             if re.search('专属任务线|才能解锁|后解锁此任务|后解锁本任务|自动获得本任务|才能找|转生任务|即解锁', hint):
                 result.setdefault('notes', []).append(hint)
     return result
@@ -89,7 +89,7 @@ def main():
     def fetch(task_id):
         if args.cache:
             return (args.cache / (task_id + '.html')).read_text(encoding='utf8')
-        request = Request(SOURCE + task_id, headers={'User-Agent': 'AquaMap offline data refresh'})
+        request = Request(SOURCE + task_id, headers={'User-Agent': 'SunMap offline data refresh'})
         with urlopen(request, timeout=25) as response:
             return response.read().decode('utf8')
 

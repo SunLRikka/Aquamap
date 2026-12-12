@@ -63,21 +63,21 @@ test('pickWindowsAsset：优先 win-x64 的 zip', () => {
   const assets = [
     { name: 'SHA256SUMS.txt' },
     { name: 'latest.yml' },
-    { name: 'AquaMap-2.6.7-win-x64.zip' },
+    { name: 'SunMap-2.6.7-win-x64.zip' },
     { name: 'src.zip' },
   ];
   const pick = uc.pickWindowsAsset(assets);
-  assert.strictEqual(pick.name, 'AquaMap-2.6.7-win-x64.zip');
+  assert.strictEqual(pick.name, 'SunMap-2.6.7-win-x64.zip');
 });
 
 test('pickWindowsAsset：排除服务端/源码包，非 zip 一律不选', () => {
   const pick = uc.pickWindowsAsset([
-    { name: 'aquamap-server-win-x64.zip' },
+    { name: 'sunmap-server-win-x64.zip' },
     { name: 'source-code.zip' },
-    { name: 'AquaMap-2.6.7-win-x64.zip' },
-    { name: 'aquamap.exe' },
+    { name: 'SunMap-2.6.7-win-x64.zip' },
+    { name: 'sunmap.exe' },
   ]);
-  assert.strictEqual(pick.name, 'AquaMap-2.6.7-win-x64.zip');
+  assert.strictEqual(pick.name, 'SunMap-2.6.7-win-x64.zip');
   assert.strictEqual(uc.pickWindowsAsset([{ name: 'a.exe' }]), null);
   assert.strictEqual(uc.pickWindowsAsset([]), null);
   assert.strictEqual(uc.pickWindowsAsset(null), null);
@@ -91,7 +91,7 @@ test('pickWindowsAsset：只有一个不完美的 zip 时也要能用（宁可�
 
 test('findSha256：支持"<hex>  文件名"与"文件名: <hex>"两种写法', () => {
   const h = 'a'.repeat(64);
-  const name = 'AquaMap-2.6.7-win-x64.zip';
+  const name = 'SunMap-2.6.7-win-x64.zip';
   assert.strictEqual(uc.findSha256(`${h}  ${name}`, name), h);
   assert.strictEqual(uc.findSha256(`${name}: ${h}`, name), h);
   // 大小写归一
@@ -108,7 +108,7 @@ test('normalizeRelease：当前已是最新 → hasUpdate=false', () => {
   const r = uc.normalizeRelease({
     tag_name: 'v2.6.7',
     body: '修了一些 bug',
-    assets: [{ name: 'AquaMap-2.6.7-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip', size: 100 }],
+    assets: [{ name: 'SunMap-2.6.7-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip', size: 100 }],
   }, '2.6.7');
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.latest, '2.6.7');
@@ -119,20 +119,20 @@ test('normalizeRelease：当前已是最新 → hasUpdate=false', () => {
 test('normalizeRelease：有新版 → hasUpdate=true 并挑出资产', () => {
   const r = uc.normalizeRelease({
     tag_name: '2.6.8',
-    body: `${'d'.repeat(64)}  AquaMap-2.6.8-win-x64.zip`,
-    assets: [{ name: 'AquaMap-2.6.8-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip', size: 2048 }],
+    body: `${'d'.repeat(64)}  SunMap-2.6.8-win-x64.zip`,
+    assets: [{ name: 'SunMap-2.6.8-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip', size: 2048 }],
   }, '2.6.7');
   assert.strictEqual(r.hasUpdate, true);
   assert.strictEqual(r.latest, '2.6.8');
   assert.strictEqual(r.sha256, 'd'.repeat(64));
-  assert.strictEqual(r.asset.name, 'AquaMap-2.6.8-win-x64.zip');
+  assert.strictEqual(r.asset.name, 'SunMap-2.6.8-win-x64.zip');
 });
 
 test('2.6.9 测试包可识别 2.7.0 正式版的 Windows 目录包及校验值，更新后不再提示', () => {
   const name = 'AquaMap-2.7.0-win-x64.zip';
   const digest = 'b'.repeat(64);
   const release = { tag_name: 'v2.7.0', draft: false, prerelease: false, body: `${digest}  ${name}`,
-    assets: [{ name: 'latest.json' }, { name: 'SHA256SUMS.txt' }, { name, browser_download_url: `https://github.com/SunLRikka/Aquamap/releases/download/v2.7.0/${name}` }] };
+    assets: [{ name: 'latest.json' }, { name: 'SHA256SUMS.txt' }, { name, browser_download_url: `https://github.com/SunLRikka/SunMap/releases/download/v2.7.0/${name}` }] };
   const offer = uc.normalizeRelease(release, '2.6.9');
   assert.ok(offer.hasUpdate);
   assert.strictEqual(offer.asset.name, name);
@@ -143,7 +143,7 @@ test('2.6.9 测试包可识别 2.7.0 正式版的 Windows 目录包及校验值�
 test('normalizeRelease：用户没开预发布 → 预发布版本直接跳过', () => {
   const r = uc.normalizeRelease({
     tag_name: '2.7.0-beta.1',
-    assets: [{ name: 'AquaMap-2.7.0-beta.1-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip' }],
+    assets: [{ name: 'SunMap-2.7.0-beta.1-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip' }],
   }, '2.6.7');
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.hasUpdate, false, '普通用户不该被推测试版');
@@ -153,7 +153,7 @@ test('normalizeRelease：用户没开预发布 → 预发布版本直接跳过',
 test('normalizeRelease：用户开了预发布 → 预发布也算更新', () => {
   const r = uc.normalizeRelease({
     tag_name: '2.7.0-beta.1',
-    assets: [{ name: 'AquaMap-2.7.0-beta.1-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip' }],
+    assets: [{ name: 'SunMap-2.7.0-beta.1-win-x64.zip', browser_download_url: 'https://github.com/x/y.zip' }],
   }, '2.6.7', { allowPrerelease: true });
   assert.strictEqual(r.hasUpdate, true);
 });
@@ -268,4 +268,14 @@ test('Electron 33 redirect fallback uses ClientRequest and revalidates the targe
   assert.deepEqual(calls, [src, accepted]);
   assert.deepEqual(await uc.checkLatest({ apiUrl: src, netFetch, netRequest: fallback('https://example.com/') }),
     { ok: false, error: 'host-not-allowed:example.com' });
+});
+
+test('新旧包同时发布时首选 SunMap，兼容旧 ZIP，排除服务端、源码和错误架构', () => {
+  const old = { name: 'AquaMap-2.8.0-win-x64.zip' };
+  const current = { name: 'SunMap-2.9.0-win-x64.zip' };
+  const others = ['sunmap-server-win-x64', 'source', 'SunMap-linux-x64', 'SunMap-win-arm64', 'SunMap-darwin-x64'].map(name => ({ name: name + '.zip' }));
+  assert.equal(uc.pickWindowsAsset(others), null);
+  assert.equal(uc.pickWindowsAsset([old, ...others]), old);
+  assert.equal(uc.pickWindowsAsset([old, ...others, current]), current);
+  assert.equal(uc.pickWindowsAsset([{ name: 'SunMap-2.8.1-win-x64.zip' }, current], '2.9.0'), current);
 });

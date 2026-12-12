@@ -15,7 +15,7 @@
  *   node tools/make-update-package.js --old=<旧目录> --new=<新目录> --out=<输出目录>
  *        [--from=2.6.4] [--to=2.6.5] [--template=<旧更新包目录>] [--zip]
  *
- * 不比较 `Aquamap_data`（用户数据）与 `_update-backup-*`（备份），
+ * 不比较 `SunMap_data`（用户数据）与 `_update-backup-*`（备份），
  * 也不把它们打进包 —— 增量更新绝不能碰用户存档。
  */
 
@@ -23,8 +23,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const SKIP_TOP = new Set(['aquamap_data']);
-const SKIP_PREFIX = ['_update-backup'];
+const SKIP_TOP = new Set(['sunmap_data', 'aquamap_data', 'tarkov-offline-map-temp']);
+const SKIP_PREFIX = ['_update-backup', '.SunMap_data.import-', '.sunmap-update-rollback-', '.aquamap-update-rollback-'];
 
 function arg(name, dflt) {
   const hit = process.argv.find((x) => x.startsWith(`--${name}=`));
@@ -127,7 +127,7 @@ function main() {
 
   const mb = (bytes / 1048576).toFixed(1);
   const note = [
-    `淼图 Aqua Map ${from} -> ${to} 增量更新包`,
+    `林瞳阳地图 (SunMap) ${from} -> ${to} 增量更新包`,
     '',
     '使用方法：',
     `1. 关闭 ${from} 软件。`,
@@ -135,8 +135,8 @@ function main() {
     '3. 更新完成后重新打开软件。',
     '',
     '说明：',
-    '- 只替换有差异的文件，不会覆盖 Aquamap_data 用户数据。',
-    '- 被替换的文件会备份到 Aquamap_data\\_update-backup-*。',
+    '- 只替换有差异的文件，不会覆盖 SunMap_data 用户数据。',
+    '- 被替换的文件会备份到 SunMap_data\\_update-backup-*。',
     `- 更新成功后会把文件夹名里的 ${from} 改成 ${to}（仅当目标文件夹名包含旧版本号）。`,
     `- 本包共 ${files.length} 个变更文件${deleteList.length ? `、${deleteList.length} 个删除` : ''}，约 ${mb} MB。`,
     '',

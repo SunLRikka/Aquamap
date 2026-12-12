@@ -168,7 +168,7 @@ test('本机 ONNX OCR 回放 2026-12-12 商人总览原图', { skip: !original, 
   const { createInterface } = require('node:readline');
   const png = readFileSync(original);
   const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
-  const proc = spawn(resolve(__dirname, '../ocr-helper/onnx/out/AquamapOcr.exe'), [], { windowsHide: true });
+  const proc = spawn(resolve(__dirname, '../ocr-helper/onnx/out/SunMapOcr.exe'), [], { windowsHide: true });
   const errors = [];
   proc.on('error', err => errors.push(err.message));
   proc.stderr.on('data', chunk => errors.push(chunk.toString()));

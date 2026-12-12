@@ -652,7 +652,6 @@ GPU/viz、utility 子进程拿不到路径，`logging::InitLogging` 退化成"�
 
 | 问题 | 结论 | 依据 |
 | --- | --- | --- |
-| 能不能用 `NepPure/tarkov-offline-map` 当更新源？ | **不能** | 那是原作者的仓库，用户没有写权限，发不了 Release |
 | 能不能继续发 portable 单文件？ | **不能**（若要自动更新） | portable 每次启动把自己解压到临时目录，没有"可就地替换的程序目录" |
 | 谁来执行替换？ | **必须是外部进程** | 实测：改名运行中 exe = OK、把新 exe 挪进去 = OK、**旧进程活着时删 `.old` = EPERM** |
 
@@ -699,66 +698,6 @@ main.js               IPC + 状态机 + 排期；renderer/map.js 只负责显示
 - 自产 zip 用 Windows 原生 `Expand-Archive` 解过（中文名/子目录/二进制都完好）。
 - 全量 `npm test`：**1329 项 → 1327 通过 / 1 跳过 / 1 失败**（仍是既有 `library-keys-only` 259 vs 258）。
 
-### 9.6 换仓库只改一处
+### 9.6 当前发布配置
 
-```bash
-AQUAMAP_UPDATE_REPO=你的用户名/仓库名 npm run dist
-```
-
-CI 里已经自动传 `${{ github.repository }}`，fork 后不用改代码。
-常量在 `src/update-check.js` 顶部（连同"为什么是这里"的注释）。
-
-### 9.7 仍未完成（需要用户配合）
-
-1. 用户建好自己的 GitHub 仓库、发出**第一个 Release**（zip + 正文里的 SHA256）之后，
-   「检查更新 → 下载 → 自动替换」才能真正跑通一遍。在那之前只能验证到"各层单独正确"。
-2. 首次发布建议先在旧目录旁边解压新版手动试一次，确认 `Aquamap_data` 没被动过。
-3. 更新器尚未做签名（和主程序一样）；SmartScreen 会在替换后的新 exe 上再提示一次。
-
-### 9.8 2026-12-01 下午：代码已上传到 `Watermiao1/Aquamap`
-
-**仓库现状**
-
-| 项 | 值 |
-|---|---|
-| 地址 | `https://github.com/Watermiao1/Aquamap` |
-| 默认分支 | `main`（本地也从 `master` 改名过来，对齐 CI 触发条件） |
-| 上传结果 | 391 文件 / 7.29 MB，无二进制、无用户数据、无构建产物 |
-| 本地↔远程 | 完全同步（`1be5718`） |
-
-**合并方式**：仓库是网页端建的，已有 2 个提交（31 字节占位 README + 未改模板的
-FUNDING.yml）。它和本地历史无关，用
-`git merge origin/main --allow-unrelated-histories -X ours` 接入，
-**没有强制推送**——那 2 个提交仍在历史里，只是文件内容以本地完整版为准。
-
-**改了什么（唯一会静默坏掉的点）**：`src/update-check.js` 的 `DEFAULT_REPO`
-从 `NepPure/tarkov-offline-map` 改成 `Watermiao1/Aquamap`。指错的后果不是报错，
-而是**永远收不到自己发的更新**，且日志里看不出异常。
-
-**有意没改的**（区分"功能性链接"与"署名"）：
-
-| 位置 | 内容 | 为什么保留 |
-|---|---|---|
-| `LICENSE` | `Copyright (c) 2026 NepPure` | MIT 要求保留原始版权声明 |
-| `CHANGELOG.md` | 上游历史 Release 链接 | 那是上游的版本记录，不是我们的 |
-| 关于弹窗 `#about-repo` | 「原项目地址」→ NepPure | 二次开发的出处，删了就是抹署名 |
-
-配套：关于弹窗新增「本项目地址」`#about-myrepo`，与「原项目地址」并存。
-`test/update-wiring.test.js` 末尾加了 3 条守卫测试钉住上面这些判断。
-
-**推送时踩到的坑**：细粒度 PAT 只给了「仓库角色 admin」并不够——
-API 的 `permissions: {admin:true}` 返回的是**用户在该仓库里的角色**，
-不代表 Token 的授权范围。真正需要的是 Token 上的
-**Contents: Read and write** 和 **Workflows: Read and write**
-（后者因为要新建 `.github/workflows/build.yml`）。
-缺权限时 git 报 `remote: Write access to repository not granted.`，
-而 API 探测响应头会给出准确答案：`x-accepted-github-permissions: contents=write`。
-
-**下一步（用户侧）**
-
-- [ ] **仓库改成 Public**。私有仓库下匿名调
-      `api.github.com/repos/.../releases/latest` 返回 404，和"网络断了"同一个错误码，
-      自动更新会彻底失效；私有 Release 的附件外人也下载不了。
-      改法：Settings → Danger Zone → Change visibility → Public。
-- [ ] 打 tag `v2.6.8` 触发 CI 发布，跑通 9.7 第 1 条。
-
+当前更新源、迁移规则与构建步骤见[稳定版维护说明](docs/稳定版维护.md)。旧开发记录以对应版本的 Git 历史为准。

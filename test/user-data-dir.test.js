@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * userData 落在哪（用户要求：「修改到 exe 旁边的文件夹，文件夹就叫 tarkov-offline-map-temp」）。
+ * userData 落在哪（用户要求：「修改到 exe 旁边的文件夹，文件夹就叫 SunMap_data」）。
  *
  * 这里最容易踩的坑是**路径来源**：electron-builder 的 portable 包会先把 app 解到 %TEMP%
  * 再启动，`process.execPath` 指的是那份临时副本。要是拿它算数据目录，用户每启动一次
@@ -23,8 +23,8 @@ const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf-8');
 test('portable 版的数据目录跟着 exe 走，且不认 process.execPath 指向的临时解包目录', () => {
   assert.match(main, /PORTABLE_EXECUTABLE_DIR/, '没认 electron-builder 注入的真 exe 目录');
   assert.match(main, /os\.tmpdir\(\)/, '没排除"路径落在系统临时目录"的情况（解包副本目录）');
-  assert.match(main, /USER_DATA_DIR_NAME = 'Aquamap_data'/,
-    '目录名必须是用户指定的 tarkov-offline-map-temp');
+  assert.match(main, /USER_DATA_DIR_NAME = 'SunMap_data'/,
+    '目录名必须是用户指定的 SunMap_data');
 });
 
 test('开发环境（npm start）也落在源码目录下，跟生产同一个相对位置', () => {
@@ -35,7 +35,7 @@ test('开发环境（npm start）也落在源码目录下，跟生产同一个�
 test('目录不可写时退回 APPDATA（exe 放在 Program Files 或只读盘上也不崩）', () => {
   assert.match(main, /function usableUserDataDir/, '没有可写性检查');
   assert.match(main, /fs\.constants\.W_OK/, '可写性检查没真的去试写权限');
-  assert.match(main, /USER_DATA_FALLBACK = path\.join\(app\.getPath\('appData'\), 'tarkov-offline-map'\)/,
+  assert.match(main, /USER_DATA_FALLBACK = path\.join\(app\.getPath\('appData'\), 'SunMap'\)/,
     '兜底目录没了，只读盘上会直接起不来');
 });
 
@@ -51,7 +51,7 @@ test('迁目录精确保留配置、标注、状态和库存，已有数据绝�
   const start = main.indexOf('function migrateUserData(');
   const end = main.indexOf('\n}', start) + 2;
   vm.runInContext(main.slice(start, end), context);
-  const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aquamap-migration-'));
+  const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sunmap-migration-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const old = path.join(temp, 'old'), fresh = path.join(temp, 'fresh'), partial = path.join(temp, 'partial'), existing = path.join(temp, 'existing');
   for (const dir of [old, fresh, partial, existing]) fs.mkdirSync(dir);

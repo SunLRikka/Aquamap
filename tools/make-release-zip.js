@@ -10,7 +10,7 @@
  * 但 electron-builder 的 `dir` 目标只产出一个文件夹，不能直接给人下载；而自动更新还需要
  * 一份"最新版本是什么、文件在哪、指纹是多少"的元信息。两件事合并在这个脚本里做：
  *
- *   1. `dist/win-unpacked/` → `AquaMap-<版本>-win-x64.zip`
+ *   1. `dist/win-unpacked/` → `SunMap-<版本>-win-x64.zip`
  *   2. 同一目录写出 `latest.json`：版本号 / 下载地址 / 大小 / SHA256 / 更新说明
  *
  * ## 为什么不用 Compress-Archive 或第三方 zip 库
@@ -50,10 +50,11 @@ function isPrivateReleasePath(rel) {
   const parts = rel.toLowerCase().replace(/\\/g, '/').split('/');
   const privateDirs = new Set(['output', 'test-artifacts', 'logs', 'backups', 'diagnostics', 'tmp', 'temp', 'trashbin']);
   return parts.some(part => PRIVATE_ROOTS.has(part) || privateDirs.has(part)
+    || /^\.(?:sunmap_data\.import-|(?:sunmap|aquamap)-update-rollback-)/.test(part)
     || /\.quest-inventory-backup-v1(?:\.tmp-.+)?$/.test(part)
     || /^_update-backup-/.test(part)
     || /(?:^|[.-])pre-migration(?:[.-]|$)/.test(part)
-    || /(?:\.log(?:\.\d+)?|\.tmp(?:-.+)?|\.bak|\.aquamap-local-original)$/.test(part)
+    || /(?:\.log(?:\.\d+)?|\.tmp(?:-.+)?|\.bak|\.(?:aquamap|sunmap)-local-original)$/.test(part)
     || /^(?:settings|annotations|state|quest-inventory|item-holdings|hideout-levels|custom-quest-progress)\.json$/.test(part));
 }
 
@@ -260,7 +261,10 @@ async function main() {
       + stray.slice(0, 3).map((f) => f.rel).join(', '));
     process.exit(1);
   }
-  const updater = path.join(UNPACKED, 'resources', 'updater', 'aquamap-updater.exe');
+  for (const name of ['SunMap.exe', 'resources/LICENSE-SunMap.txt']) {
+    if (!files.some(f => f.rel === name)) throw new Error(`发行目录缺少 ${name}`);
+  }
+  const updater = path.join(UNPACKED, 'resources', 'updater', 'sunmap-updater.exe');
   if (!fs.existsSync(updater)) {
     console.error(`产物里缺少更新器：${path.relative(ROOT, updater)}`);
     console.error('先运行 dotnet publish updater/updater.csproj -c Release -o updater/out 再 npm run dist');
@@ -270,13 +274,13 @@ async function main() {
   // extraResources 缺失时 electron-builder 会静默跳过，ZIP 入口也要做硬校验。
   console.log(formatRuntimeSize(verifyOcrResources(path.join(UNPACKED, 'resources'))));
 
-  const windowState = path.join(UNPACKED, 'resources', 'AquamapWindowState.exe');
+  const windowState = path.join(UNPACKED, 'resources', 'SunMapWindowState.exe');
   if (!fs.existsSync(windowState)) {
-    console.error('产物里缺少 AquamapWindowState.exe');
+    console.error('产物里缺少 SunMapWindowState.exe');
     process.exit(1);
   }
 
-  const zipName = `AquaMap-${version}-win-x64.zip`;
+  const zipName = `SunMap-${version}-win-x64.zip`;
   const zipPath = path.join(ROOT, 'dist', zipName);
   try { fs.rmSync(zipPath, { force: true }); } catch {}
 
@@ -296,7 +300,7 @@ async function main() {
   const sha256 = await sha256File(zipPath);
   console.log(`完成：${(stat.size / 1048576).toFixed(1)}MB  sha256=${sha256}`);
 
-  // latest.json：自动更新只读这个文件，不解析 Release 正文，也不依赖 GitHub API 的限流规则
+  // latest.json 为外部工具提供元数据，客户端通过 GitHub Release 选择资产。
   const baseUrl = String(args['base-url'] || '').replace(/\/+$/, '');
   const notes = typeof args.notes === 'string' && args.notes
     ? args.notes

@@ -18,7 +18,7 @@ function segment(start, end) {
 }
 
 function withTemp(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aquamap-main-inventory-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-main-inventory-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -29,21 +29,38 @@ function seed(dir, files) {
 }
 
 function startup(root, override, makeStore = createQuestInventoryStore) {
-  const target = path.join(root, 'Aquamap_data');
+  const target = path.join(root, 'SunMap_data');
   const roaming = path.join(root, 'roaming');
-  const ctx = vm.createContext({ fs, path, console: { log() {}, error() {} }, appLog() {},
+  const ctx = vm.createContext({ fs, path, require: require('node:module').createRequire(require.resolve('../main')), console: { log() {}, error() {} }, appLog() {},
     USER_DATA_FALLBACK: roaming, USER_DATA_KEEP: ['settings.json', 'annotations.json', 'state.json', contract.QUEST_INVENTORY_FILENAME],
     process: { env: override ? { TAKOV_USER_DATA: override } : {} },
-    exeSideUserDataDir: () => target, usableUserDataDir(dir) { fs.mkdirSync(dir, { recursive: true }); return true; },
+    exeSideUserDataDir: () => target, usableUserDataDir() { return true; },
     app: { setPath(_key, dir) { ctx.selected = dir; } }, createHideoutLevelStore: require('../src/hideout-level-store').createHideoutLevelStore, createQuestInventoryStore: makeStore });
   vm.runInContext(segment('function migrateUserData(', '// ---------------------------------------------------------------------------\n'), ctx);
-  vm.runInContext("if (!process.env.TAKOV_USER_DATA) migrateUserData(USER_DATA_FALLBACK, USER_DATA_DIR)", ctx);
   return ctx.selected;
 }
 
+test('主进程启动先迁移再建库存备份，覆盖变量完全隔离，第二次启动保留用户编辑', t => {
+  const root = withTemp(t);
+  const legacy = path.join(root, 'Aquamap_data'), current = path.join(root, 'SunMap_data');
+  const override = path.join(root, 'isolated');
+  seed(legacy, { 'settings.json': '{"quests":{"checked":["a"]}}', 'state.json': 'saved' });
+  seed(override, { 'settings.json': '{}' });
+  assert.equal(startup(root, override), override);
+  assert.equal(fs.existsSync(current), false);
+  assert.equal(fs.existsSync(path.join(override, 'state.json')), false);
+  assert.equal(startup(root), current);
+  const backup = path.join(current, 'backups/quest-inventory-v1/source-0/settings.json');
+  assert.deepEqual(fs.readFileSync(backup), fs.readFileSync(path.join(legacy, 'settings.json')));
+  seed(current, { 'state.json': 'edited' });
+  assert.equal(startup(root), current);
+  assert.equal(fs.readFileSync(path.join(current, 'state.json'), 'utf8'), 'edited');
+  assert.equal(fs.readFileSync(path.join(legacy, 'state.json'), 'utf8'), 'saved');
+});
+
 test('真实启动顺序备份目标及同级旧目录、Roaming，旧侧文件迁入且保留目标原件', t => {
   const root = withTemp(t);
-  const target = path.join(root, 'Aquamap_data');
+  const target = path.join(root, 'SunMap_data');
   const legacy = path.join(root, 'tarkov-offline-map-temp');
   const roaming = path.join(root, 'roaming');
   seed(target, { 'annotations.json': 'target' });
@@ -69,7 +86,7 @@ test('真实启动顺序备份目标及同级旧目录、Roaming，旧侧文件�
 
 test('目标已存在但没有 settings：同级旧源补入状态，Roaming 补入配置且不覆盖目标原件', t => {
   const root = withTemp(t);
-  const target = path.join(root, 'Aquamap_data');
+  const target = path.join(root, 'SunMap_data');
   const legacy = path.join(root, 'tarkov-offline-map-temp');
   const roaming = path.join(root, 'roaming');
   seed(target, { 'annotations.json': 'target-original' });
@@ -90,7 +107,7 @@ test('目标已存在但没有 settings：同级旧源补入状态，Roaming 补
 
 test('备份失败抛出并中止选择及迁移，覆盖变量隔离旧目录', t => {
   const root = withTemp(t);
-  const target = path.join(root, 'Aquamap_data');
+  const target = path.join(root, 'SunMap_data');
   const legacy = path.join(root, 'tarkov-offline-map-temp');
   const override = path.join(root, 'isolated');
   seed(target, { 'settings.json': '{"target":true}' });

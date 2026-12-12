@@ -41,7 +41,7 @@ test('渲染层拿不到 checked 时也兜底成空集合（老存档缺字段�
 test('打包白名单里没有用户数据目录（发出去的 exe 不带任何人的配置）', () => {
   const files = pkg.build && pkg.build.files ? pkg.build.files : [];
   for (const f of files) {
-    assert.ok(!/Aquamap_data/.test(f), `打包白名单里混进了用户数据目录：${f}`);
+    assert.ok(!/SunMap_data/.test(f), `打包白名单里混进了用户数据目录：${f}`);
     assert.ok(!/settings\.json|annotations\.json|state\.json/.test(f), `打包白名单里混进了用户数据文件：${f}`);
   }
 });

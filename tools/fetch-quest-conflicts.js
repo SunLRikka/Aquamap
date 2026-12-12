@@ -61,7 +61,7 @@ async function worker(queue) {
     const id = queue.shift();
     try {
       const res = await fetch(`https://www.eftarkov.com/task/${id}`, {
-        headers: { 'user-agent': 'Mozilla/5.0 (AquaMap data sync)' },
+        headers: { 'user-agent': 'Mozilla/5.0 (SunMap data sync)' },
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const list = parseConflicts(await res.text());

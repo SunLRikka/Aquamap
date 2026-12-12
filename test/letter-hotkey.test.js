@@ -36,9 +36,9 @@ test('裸键通过非拦截监听，功能键和组合键使用系统注册', ()
 
 test('非拦截监听失败关闭并保留窗口助手', () => {
   const main = read('main.js');
-  const fn = main.slice(main.indexOf('async function handleLetterHotkey('), main.indexOf('// Aquamap 键盘入口'));
+  const fn = main.slice(main.indexOf('async function handleLetterHotkey('), main.indexOf('// SunMap 键盘入口'));
   assert.match(fn, /await gameForegroundNow\(\)/);
-  assert.match(fn, /aquamapFocused\(\)/);
+  assert.match(fn, /sunmapFocused\(\)/);
   assert.match(fn, /foreground !== true && !miniVisibleForHotkeys\(\)/);
   assert.match(fn, /entry.lastAt/);
   assert.match(main, /function mouseLockedNow\(\) \{ return readWindowState\('mouse'\); \}/);

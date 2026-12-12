@@ -7,7 +7,7 @@
  *   - 2.6.4 完成一个模组商人的任务后闪退，重启也不好；
  *   - 2.6.5 录完日志路径继续崩，第二次启动能进但路径是空的；
  *   - 2.6.6 不在游戏里时录路径直接闪退，进游戏后再录才行；之后交原版商人任务卡顿、第二个崩；
- *   - 删掉 `Aquamap_data` 才能再启动。
+ *   - 删掉 `SunMap_data` 才能再启动。
  *
  * 根因：`sessionModeTimeline()` 原来把 `application_*.log` / `backend_*.log`
  * **整个 readFileSync 成字符串**再 `split(/\r?\n/)`；`scanLogRoot()` 读通知日志也一样。
@@ -25,7 +25,7 @@ const path = require('node:path');
 
 const qe = require('../src/quest-events');
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aquamap-logbounds-'));
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-logbounds-'));
 
 /** 造一个 size 字节的文件：head + 填充 + tail */
 function makeFile(file, head, size, tail) {

@@ -92,7 +92,7 @@ test('纯 ROI / 占格：只读容器标签，识别重复格与旋转物品，�
 });
 
 function fixture(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aquamap-stash-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-stash-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const store = createQuestInventoryStore(dir), changed = [], calls = [];
   const frame = { url: 'app://renderer/map.html' }, sender = { mainFrame: frame };

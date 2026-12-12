@@ -23,7 +23,7 @@ test('OCR 哨兵必须独占一整行，分片送达时等待最后一个换行'
 test('ONNX helper 常驻文件模式保留旧 wire、中文路径和结构化框', {
   skip: !executable && 'set AQUAMAP_OCR_TEST_EXE to a published helper', timeout: 45_000,
 }, async (t) => {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'aquamap-wire-'));
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-wire-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const file = path.join(scratch, '测试 图.ppm');
   fs.writeFileSync(file, Buffer.concat([Buffer.from('P6\n20 16\n255\n'), Buffer.alloc(20 * 16 * 3)]));

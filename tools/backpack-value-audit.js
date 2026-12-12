@@ -58,7 +58,7 @@ function startHelper(exe) {
 async function run(files, exe) {
   if (!files.length) throw new Error('用法：node tools/backpack-value-audit.js <PNG> ...');
   const root = process.env.BACKPACK_SCRATCH || os.tmpdir();
-  const scratch = exe ? fs.mkdtempSync(path.join(root, 'aquamap-ocr-')) : null;
+  const scratch = exe ? fs.mkdtempSync(path.join(root, 'sunmap-ocr-')) : null;
   if (scratch && /[^\x00-\x7f]/.test(scratch)) {
     fs.rmdirSync(scratch);
     throw new Error('请通过 BACKPACK_SCRATCH 指定现有 ASCII 临时目录');

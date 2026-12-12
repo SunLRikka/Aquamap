@@ -126,7 +126,7 @@ function renderChangelog(opts = {}) {
 
   const lines = [];
   if (header) lines.push(header.replace(/\{version\}/g, version).replace(/\{date\}/g, date), '');
-  lines.push(`## ${version ? `淼图-Aqua Map ${version}` : '更新内容'}${date ? `（${date}）` : ''}`);
+  lines.push(`## ${version ? `林瞳阳地图 ${version}` : '更新内容'}${date ? `（${date}）` : ''}`);
   lines.push('');
   const bits = [];
   if (from && to) bits.push(`\`${from}...${to}\``);

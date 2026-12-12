@@ -63,7 +63,7 @@ async function mapData(detail, cache) {
     html = fs.readFileSync(file, 'utf8');
   } else {
     const response = await fetch(`${base}/map/${detail.id}`, {
-      headers: { 'user-agent': 'AquaMap/2.5 (+https://github.com/Watermiao1/Aquamap; open-source offline companion)' },
+      headers: { 'user-agent': 'SunMap (+https://github.com/SunLRikka/SunMap; open-source offline companion)' },
       signal: AbortSignal.timeout(20000),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);

@@ -34,7 +34,7 @@ const REFRESH_DIR = process.env.TARKOV_REFRESH_DIR;
 const BASE = 'https://json.tarkov.dev';
 const OUT = path.join(REFRESH_DIR || path.join(REPO, 'data'), 'market-dump.json');
 const ECON = path.join(REPO, 'data', 'economy-dump.json');
-const UA = 'AquaMap/2.5 (+https://github.com/Watermiao1/Aquamap)';
+const UA = 'SunMap (+https://github.com/SunLRikka/SunMap)';
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));

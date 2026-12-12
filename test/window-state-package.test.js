@@ -10,14 +10,14 @@ const { walk, writeZip } = require('../tools/make-release-zip');
 const root = path.join(__dirname, '..');
 
 test('历史助手使用同一原始字节，按 extraResources 进入目录与发行 ZIP', () => {
-  const mapping = require('../package.json').build.extraResources.find(x => x.to === 'AquamapWindowState.exe');
+  const mapping = require('../package.json').build.extraResources.find(x => x.to === 'SunMapWindowState.exe');
   assert.ok(mapping);
   const source = fs.readFileSync(path.join(root, mapping.from));
   assert.equal(crypto.createHash('sha256').update(source).digest('hex'), 'e717a6c0835e06b3f659e7f88c78f456d5f24579e66b6be36023cd3b8bf10cd4');
   const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
-  assert.ok(main.includes("path.join(process.resourcesPath, 'AquamapWindowState.exe')"));
-  assert.ok(main.includes("path.join(__dirname, 'resources', 'AquamapWindowState.exe')"));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aquamap-resource-test-'));
+  assert.ok(main.includes("path.join(process.resourcesPath, 'SunMapWindowState.exe')"));
+  assert.ok(main.includes("path.join(__dirname, 'resources', 'SunMapWindowState.exe')"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-resource-test-'));
   const unpacked = path.join(dir, 'win-unpacked');
   const resources = path.join(unpacked, 'resources');
   const exe = path.join(resources, mapping.to);
@@ -27,7 +27,7 @@ test('历史助手使用同一原始字节，按 extraResources 进入目录与�
     fs.copyFileSync(path.join(root, mapping.from), exe);
     assert.deepEqual(fs.readFileSync(exe), source);
     const files = walk(unpacked);
-    assert.deepEqual(files.map(f => f.rel), ['resources/AquamapWindowState.exe']);
+    assert.deepEqual(files.map(f => f.rel), ['resources/SunMapWindowState.exe']);
     writeZip(files, zip);
     const data = fs.readFileSync(zip);
     const end = data.length - 22;

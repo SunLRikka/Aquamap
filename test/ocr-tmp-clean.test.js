@@ -23,7 +23,7 @@ test('ONNX helper 直接从部署目录启动，旧解包目录仅限迁移清�
   assert.match(main, /const OCR_TMP_DIR = path\.join\(app\.getPath\('userData'\), 'ocr-tmp'\);/);
   const init = bodyOf('initPaddleOcr');
   assert.doesNotMatch(init, /OCR_TMP_DIR|DOTNET_BUNDLE_EXTRACT_BASE_DIR|PADDLE_PDX_CACHE_HOME/);
-  assert.match(read('ocr-helper/onnx/AquamapOcr.csproj'), /<IncludeNativeLibrariesForSelfExtract>false<\//);
+  assert.match(read('ocr-helper/onnx/SunMapOcr.csproj'), /<IncludeNativeLibrariesForSelfExtract>false<\//);
 });
 
 test('清理只扫自己的目录、只删 _MEI 目录，绝不碰系统 %TEMP%', () => {

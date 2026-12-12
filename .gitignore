@@ -4,7 +4,7 @@ node_modules/
 output/
 
 # Chromium 子进程日志（文件名就是进程 PID）。历史版本会把它写在当前工作目录，
-# 现在已挪到 %ProgramData%\AquaMap\chromium-child（见 src/child-log-dir.js）。
+# 现在已挪到 %ProgramData%\SunMap\chromium-child（见 src/child-log-dir.js）。
 /[0-9][0-9][0-9]*
 
 # .NET 更新器（updater/）与启动器（launcher/）的构建输出。
@@ -38,11 +38,14 @@ build/*
 # 用户的运行时数据：配置、标注、任务进度、日志、诊断归档。
 # 这里面的东西只属于本机，绝不能公开。
 Aquamap_data/
+SunMap_data/
+.SunMap_data.import-*/
 tarkov-offline-map-temp/
 tarkov-offline-map/
 *.quest-inventory-backup-v1/
 *.quest-inventory-backup-v1.tmp-*/
 app.asar.aquamap-local-original
+app.asar.sunmap-local-original
 
 # OCR（paddle_ocr / ocr-helper）。
 #

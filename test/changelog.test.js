@@ -98,7 +98,7 @@ test('renderChangelog：标题/对比链接/分节/要点/完整提交/破坏性
     version: '9.9.9', date: '2026-01-02', from: 'v9.9.8', to: 'v9.9.9',
     repoUrl: 'https://github.com/o/r/', commits,
   });
-  assert.match(md, /^## 淼图-Aqua Map 9\.9\.9（2026-01-02）/m);
+  assert.match(md, /^## 林瞳阳地图 9\.9\.9（2026-01-02）/m);
   assert.match(md, /`v9\.9\.8\.\.\.v9\.9\.9` · 2 个提交/);
   assert.match(md, /\[完整对比\]\(https:\/\/github\.com\/o\/r\/compare\/v9\.9\.8\.\.\.v9\.9\.9\)/, '仓库地址结尾的 / 要去掉，不能拼出 //');
   assert.match(md, /### ✨ 新功能/);
@@ -125,13 +125,13 @@ test('renderChangelog：header 模板里的 {version}/{date} 会被替换', () =
     header: '# 发布 {version}\n日期 {date}\n\n---\n',
   });
   assert.match(md, /^# 发布 2\.2\.0\n日期 2026-09-26/);
-  assert.ok(md.indexOf('# 发布') < md.indexOf('## 淼图-Aqua Map'), '固定说明要排在生成内容前面');
+  assert.ok(md.indexOf('# 发布') < md.indexOf('## 林瞳阳地图'), '固定说明要排在生成内容前面');
 });
 
 test('真仓库冒烟：v2.1.0..v2.2.0 能生成出分类、要点与完整提交列表', { skip: !hasTag('v2.1.0') || !hasTag('v2.2.0') }, () => {
   const commits = CL.readCommits('v2.1.0', 'v2.2.0');
   assert.ok(commits.length >= 6, `区间里应该有 6 个提交，实际 ${commits.length}`);
-  const md = CL.renderChangelog({ version: '2.2.0', date: '2026-09-26', from: 'v2.1.0', to: 'v2.2.0', repoUrl: 'https://github.com/NepPure/tarkov-offline-map', commits });
+  const md = CL.renderChangelog({ version: '2.2.0', date: '2026-09-26', from: 'v2.1.0', to: 'v2.2.0', repoUrl: 'https://github.com/SunLRikka/SunMap', commits });
   // 三件套：分节标题、要点、完整提交列表
   assert.match(md, /### ✨ 新功能/);
   assert.match(md, /### 📝 文档/);

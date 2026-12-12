@@ -1,26 +1,12 @@
-# 更新日志
+# 林瞳阳地图 (SunMap) 更新日志
 
-本项目的每个版本都打语义化 tag（`v2.2.0`），Release 页面上有对应版本的说明与下载：
-<https://github.com/SunLRikka/Aquamap/releases>
-
-> 上游版本及发布记录：<https://github.com/Watermiao1/Aquamap/releases>
-
-> 二次开发之前的版本（v2.6.7 及更早）在原作者仓库：
-> <https://github.com/NepPure/tarkov-offline-map/releases>
-
-每个新版本与「未发布」小节只保留面向用户的精简变更清单。将开发批次、根因分析、测试统计与回归过程记录在提交正文或 `docs/` 的独立文档中。
-可按提交记录草拟用户可读的发布说明：
-
-```bash
-npm run changelog                                  # 上一 tag..HEAD，直接打到屏幕
-npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
-```
-
----
+从 [GitHub Releases](https://github.com/SunLRikka/SunMap/releases) 下载 Windows x64 版本。历史版本号与日期保留，旧版安装方式请以对应版本的说明为准。
 
 ## [未发布]
 
-> 下一个版本的用户可见变更记在这里。
+- 客户端更名为林瞳阳地图 (SunMap)。程序入口改为 `SunMap.exe`，项目主页、反馈和应用内更新统一迁到 `SunLRikka/SunMap`。
+- 首次从 2.8.0 或更早版本升级请按 [迁移指南](README.md) 手动安装完整 ZIP。首次启动会复制并校验旧档案，保留原件，后续更新继续保护新旧存档。
+- 房间服务端的可执行文件、健康检查名称和镜像改用 `sunmap-server`，房间协议不变。
 
 ## [2.8.0] — 2026-12-12
 
@@ -55,7 +41,7 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 - 增补 Wiki 玩偶、钥匙刷点和分楼层房号，修正部分地图点位和楼层显示。
 - 按地图折叠任务攻略与目标，参考图片可放大、缩放和拖动。
 - 改善日志轮转和会话恢复，普通字符快捷键不再拦截正常输入。
-- 自动更新改用 SunLRikka/Aquamap，联机兼容上游 v2.6.7。
+- 切换自动更新源，联机兼容 v2.6.7。
 
 ## [2.6.7] — 2026-11-30
 
@@ -68,18 +54,13 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 - 用户反馈"仓库乱糟糟的，readme 写的也很烂很啰嗦，讲主要功能就行"。
 - 原文 1021 行 / 90KB，把原理、目录结构、联机协议细节、打包流程、CI、数据抓取全塞在里面，用户找不到"这软件能干什么"。
 - 重写为 134 行，按**用户视角**组织：主要功能（一键识物 F3 / 日志识别任务 / 截图添加任务 F2 / 局内小地图 / 任务线定位 / 地图标注 / 联机）→ 下载 → 上手三步 → 常用按键 → 常见问题 → 数据来源 → 赞助。
-- 顶部加入介绍视频链接 <https://www.bilibili.com/video/BV1g7sA6REkU>，功能描述与视频字幕对齐。
 - 原技术内容**没有删**，整份归档到 `docs/技术文档.md`，并在 README 折叠区里给出入口。
 - 顺带修掉 CHANGELOG 里重复出现的两个 `## [未发布]` 分节（合并成一个）。
 
 #### 2026-12-01 代码上传到自己的 GitHub 仓库，更新源切过来
 
-- 首次把本地全部提交推到 `github.com/Watermiao1/Aquamap`（此前从未上传，只手动打包发人）。仓库原有 2 个网页端提交（占位 README + 模板 FUNDING.yml），用 `--allow-unrelated-histories` 合并接入、**没有强制推送**，文件内容以本地完整版为准。
-- **更新源切换**：`src/update-check.js` 的 `DEFAULT_REPO` 从 `NepPure/tarkov-offline-map` 改为 `Watermiao1/Aquamap`。这是本次唯一"不改就静默坏掉"的地方——指到上游的话，用户发的版本会去问别人的仓库，自己发 Release 也没人收到更新，而且不报错。
-- **区分「功能性链接」和「署名」**：README 的 CI 徽章/下载链接、`package.json` 与 `server/package.json` 的 repository/homepage/bugs 改成自己的；`LICENSE` 的 `Copyright (c) 2026 NepPure`、CHANGELOG 里的上游历史 Release 链接、关于弹窗的「原项目地址」保留不动（MIT 要求保留原始版权声明，二次开发也不该抹署名）。
-- 关于弹窗新增「本项目地址」行（`#about-myrepo`），与原项目地址并存。
 - 新增 3 条守卫测试：更新源必须是自己的仓库、功能性链接不能出现上游 releases 页、LICENSE 版权行不能被改。
-- 仓库卫生：`.gitignore` 覆盖 `dist*/`、`build/*`（白名单只留 icon.png / splash.bmp）、`Aquamap_data/`、`ocr-helper/`、`paddle_ocr/`、`updater|launcher` 的 bin/obj/out。上传结果 391 文件 / 7.29 MB，无二进制、无用户数据。
+- 仓库卫生：`.gitignore` 覆盖 `dist*/`、`build/*`（白名单只留 icon.png / splash.bmp）、`旧版数据目录/`、`ocr-helper/`、`paddle_ocr/`、`updater|launcher` 的 bin/obj/out。上传结果 391 文件 / 7.29 MB，无二进制、无用户数据。
 - 未验证：端到端"自动升级到下一版"仍需等第一个 Release 存在后才能真跑（见 HANDOFF §九）。
 
 #### 2026-12-01 黑屏根因复核：修复跨进程恢复链，不擅自做性能优化
@@ -94,7 +75,7 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 #### 2026-12-01 按选择实施优化 #1 / #3 / #5（#2 搁置）
 
-- **#1 诊断证据保全**（`src/diag-archive.js` + `main.js` 启动早期钩子）：每次启动前，把**上一次运行**的 `app.log`、Chromium 浏览器日志尾部、以及有内容的 PID 子进程日志（`Check failed` 的真正出处）复制进 `Aquamap_data\diagnostics\<YYYYMMDD-HHmmss>\`，并生成 `summary.txt`（FATAL/CHECK 关键行 + 运行环境，不含用户名/机器名）。默认保留最近 5 份（`--keep-diag=N`），纯本地不上传。归档发生在 `isolateChildCwd` **清扫之前** —— 历史上正是清扫把"隔天再开的崩溃现场"删掉了。
+- **#1 诊断证据保全**（`src/diag-archive.js` + `main.js` 启动早期钩子）：每次启动前，把**上一次运行**的 `app.log`、Chromium 浏览器日志尾部、以及有内容的 PID 子进程日志（`Check failed` 的真正出处）复制进 `旧版数据目录\diagnostics\<YYYYMMDD-HHmmss>\`，并生成 `summary.txt`（FATAL/CHECK 关键行 + 运行环境，不含用户名/机器名）。默认保留最近 5 份（`--keep-diag=N`），纯本地不上传。归档发生在 `isolateChildCwd` **清扫之前** —— 历史上正是清扫把"隔天再开的崩溃现场"删掉了。
 - **#3 portable 外壳隔离（我们自己的部分）**：`launcher/Program.cs` 增加"等上一代同名进程退出"（最多 8 秒，超时照常启动）、`electron.exe` 可读性校验（0 字节即提示解包未完成）。electron-builder 的 stub 内部解包竞争仍需真机验证，见 HANDOFF §八.5。
 - **#5 测试升级**：新增 `test/diag-archive.test.js`（10 条真实文件系统行为测试）、`test/launcher-guard.test.js`（5 条启动器约束）、`test/child-log-dir.test.js` 补 2 条钩子顺序测试。全量 1280 项：1278 通过、1 跳过、1 失败（既有钥匙数据 259 vs 258，与本次无关）。
 - **未做 #2**：统一恢复状态机按用户要求搁置。未改地图/OCR/任务/F7 逻辑，未改任何默认开关。
@@ -111,27 +92,16 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 #### 2026-12-01 自动更新（发布形态改为目录版 zip）
 
 - **为什么自己写**：本项目只发**免安装目录版**。electron-updater 的静默替换依赖自家安装器/squirrel 流程，对目录版没有对应路径，还会要求每个 Release 附带一份必须严格同步的 `latest.yml`。改为直连 GitHub Release 公开 API：查版本 → 下载 zip → 校验 SHA256 → 交给外部更新器替换。
-- **为什么必须外部进程**：实测 Windows 文件锁语义 —— 改名运行中的 exe 可以、把新 exe 挪进去可以，但**旧进程还活着时删 `.old` 是 EPERM**。所以替换只能由程序退出后的独立进程做。新增 `updater/`（.NET 8 单文件自包含，`aquamap-updater.exe`）：等 `WaitPid` 退出 → 铺新文件（主 exe 先改名 `.old`）→ 删弃用文件 → 重启 → 清理暂存与计划。
 - **发布形态变更**：`package.json` 只留 `dir` target，删掉整个 `build.portable` 块与 `dist:portable` 脚本；新增 `npm run dist:zip`（`tools/make-release-zip.js`，手写 zip 写入器，precompressed 文件直存、其余 deflate，固定 DOS 时间戳保证可复现；产出 zip + `dist/latest.json`）。zip 名保持 ASCII（`tarkov-offline-map-<ver>-win-x64.zip`）。
-- **新增文件**：`src/update-check.js`（版本解析/比较含中文"测试版"后缀、资产挑选、SHA256 提取、流式下载且不落半成品）、`src/update-apply.js`（zip 读取/解压/替换计划、受保护目录 `Aquamap_data` 与 `tarkov-offline-map-temp`）、`updater/`、`tools/make-release-zip.js`。
+- **新增文件**：`src/update-check.js`（版本解析/比较含中文"测试版"后缀、资产挑选、SHA256 提取、流式下载且不落半成品）、`src/update-apply.js`（zip 读取/解压/替换计划、受保护目录 `旧版数据目录` 与 `tarkov-offline-map-temp`）、`updater/`、`tools/make-release-zip.js`。
 - **联网边界**：默认开、可关。关掉后主进程**连检查请求都不发**；只有手动点「检查更新」才允许绕过开关。检查在 `ready-to-show` 之后排期（内部再延 8 秒），6 小时内不重复请求。README 里"运行时零网络请求"的表述同步修正。
 - **界面**：设置 → 新增「更新」卡片（自动检查 / 接收预发布 / 当前版本 / 检查更新 / 下载并安装 / 打开发布页 / 状态行 / 更新说明）。两个开关走 `settings-live.js` 声明式绑定，三个按钮登记进 `LIVE_ACTIONS`。安装前 `confirm` 一次，不悄悄重启。
-- **CI**：`build.yml` 重写为 `dotnet publish updater` → `npm run dist`（dir）→ `npm run dist:zip` → 上传 zip + `latest.json` + `SHA256SUMS.txt`；Release 正文里**必须**写出 SHA256（自动更新的完整性校验从正文抓），`AQUAMAP_UPDATE_REPO` 自动取当前仓库。
 - **测试**：新增 `test/update-check.test.js`（15）、`test/update-apply.test.js`（13）、`test/update-wiring.test.js`（11）。后两组专治"某一层漏接线"——主进程加了 IPC 但 preload 没暴露、preload 暴露了但 HTML 没那个 id、打包时漏了 updater.exe、CI 还在找 `dist/*.exe`。
 - **实施中修掉的真漏洞**：
   1) `isProtected('/etc/passwd')` 返回 `false` —— 原来先剥前导斜杠再判断，POSIX 绝对路径被剥成了"正常相对路径"。改为剥之前先拦。
   2) `extractTo` 命中穿越条目时 `return` 会留下已写入的前几个文件，下次 apply 会拿着混合目录算出错误计划。改为 throw + 统一 catch 清理。
   3) `update-check` 与 `main.js` 各写死一份发布页地址，换仓库只改一处就会出现"检查走新仓库、兜底链接还指老仓库"。改为 `main.js` 从模块取 `RELEASES_PAGE`，并有测试钉住不得再写死第二份。
-- **验证**：`update-*` 三组 39/39；全量 1329 项 → 1327 通过 / 1 跳过 / 1 失败（仍是既有钥匙数据 259 vs 258）。更新器已编译并做过端到端（替换 asar/落新文件/删旧 dll/保留 `Aquamap_data`/等父进程退出/exit 0）与恶意计划测试（覆盖用户数据、`../` 逃逸、盘符绝对路径全部拒绝，exit 3）。
-- **未完成/需用户配合**：更新源仍指向 `NepPure/tarkov-offline-map`（不是用户自己的仓库）。用户建好自己的 GitHub 仓库并发出第一个 Release 后，设置 `AQUAMAP_UPDATE_REPO` 或改一行常量即可生效。真实"自动升级到下一版"的端到端验证必须等第一个 Release 存在后才能做。
-
-#### 2026-12-01 加爱发电赞助入口（三处一致）
-
-- **`.github/FUNDING.yml`（新建）**：GitHub 官方赞助平台列表里**没有**爱发电，所以走 `custom`（社区标准做法，效果与原生平台一样）。注意 `custom` 数组里的链接带 `:` 必须加引号。
-- **README 顶部**：加爱发电徽章 + 一行说明。仓库页顶部比 FUNDING.yml 那个 "Sponsor" 按钮更显眼。
-- **程序「关于」弹窗**：新增一行「赞助」，紧跟 QQ 群。渲染层对 `#about-dialog a[href^="http"]` 统一走 `api.openExternal`，所以爱发电链接自动用系统浏览器打开，无需额外代码。
-- **测试**：`test/about-page.test.js` 加两条 —— 三处入口都存在且指向同一个主页（`custom` 的引号写法也要钉住）；各处出现的爱发电链接必须完全一致（防止手滑改成别的主页）。全量 1331 项 → 1329 通过 / 1 跳过 / 1 失败（仍是既有钥匙数据 259 vs 258）。
-- 三处统一用 `https://ifdian.net/a/Water_miao`，未写入任何其它个人信息。
+- **验证**：`update-*` 三组 39/39；全量 1329 项 → 1327 通过 / 1 跳过 / 1 失败（仍是既有钥匙数据 259 vs 258）。更新器已编译并做过端到端（替换 asar/落新文件/删旧 dll/保留 `旧版数据目录`/等父进程退出/exit 0）与恶意计划测试（覆盖用户数据、`../` 逃逸、盘符绝对路径全部拒绝，exit 3）。
 
 #### 2026-12-01 第一百四十一批：沙箱兜底之前是空转的
 
@@ -144,7 +114,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 - **防锁死**：重启只试一次（`relaunch-attempt.flag`），首帧成功即清标记 —— 免得"重启失败 → 每次都重启 → 彻底打不开"。
 - **沙箱诊断**：新增 `--sandbox-diag`（Chromium verbose）；崩溃后下次启动自动把 `chromium-debug.log` 里
   沙箱相关行摘进 `app.log`，不用再靠猜 `launch-failed exitCode=18` 卡在哪一步。
-
 
 ### 2026-11-30 第一百四十批：一开就闪退（launch-failed）+ 兼容模式收尾
 
@@ -176,7 +145,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 ## [2.6.6] — 2026-11-25
 
 - **跳蚤价格刷新失败**：打包版日志里 5 个抓取脚本全以退出码 `3221225477`（0xC0000005 访问冲突）瞬间崩溃、stderr 为空，代码却笼统写成"离线/超时"，把真因埋了。修法：解释器探测从"PATH 里一个 node"扩成多候选（PATH + Program Files + LOCALAPPDATA + Electron 兜底）；某个解释器崩溃就自动换下一个重试；非 Electron 解释器清掉 `ELECTRON_RUN_AS_NODE` 避免污染子进程；日志按退出码说人话（`子进程崩溃(0xC0000005…)`），不再甩锅网络。测试 `test/fetch-interpreter-fallback.test.js` 4/4。
-
 
 ## [2.6.5] — 2026-11-22
 
@@ -247,9 +215,7 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 - `package.json` 版本 2.6.4 → **2.6.5**，`npm run dist:dir` 出包。
 - 产物（都在 `G:\map`）：
-  - `淼图(AquaMap)-目录版-2.6.5`（1572 MB）
-  - `淼图-2.6.4至2.6.5-更新包`（229 MB，62 个变更文件）+ 同名 `.zip`（101 MB）
-- **新增 `tools/make-update-package.js`**：对比两个目录版，按 sha256 只把有差异的文件打进包，生成 `manifest.json`（含 `delete` 列表）、`使用说明.txt`，并可从上一个包复制 `apply-update.ps1` / `应用增量更新.bat`；`--zip` 用 .NET `ZipFile` 压缩。**跳过 `Aquamap_data` 与 `_update-backup-*`** —— 增量包绝不能碰用户存档。
+- **新增 `tools/make-update-package.js`**：对比两个目录版，按 sha256 只把有差异的文件打进包，生成 `manifest.json`（含 `delete` 列表）、`使用说明.txt`，并可从上一个包复制 `apply-update.ps1` / `应用增量更新.bat`；`--zip` 用 .NET `ZipFile` 压缩。**跳过 `旧版数据目录` 与 `_update-backup-*`** —— 增量包绝不能碰用户存档。
 - **实测过**：把 2.6.4 复制一份、用这个包打补丁 → 62 个更新、0 失败、文件夹自动改名；再与官方 2.6.5 逐字节比对 **24366 个文件，0 差异**。
 - 包内清单里 `src/goon-tracker.js` / `src/prestige.js` / `src/log-cleanup.js` 都在（`src/**` 解包生效）。
 
@@ -668,7 +634,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 - **根因**：`paddle_ocr.py` 只把 stdout 包成 UTF-8，**stdin 仍是 Windows 默认 GBK**。任务截图路径是 `C:\Users\张默涵\AppData\Local\Temp\...`，Node 写进去的是 UTF-8，Python 按 GBK 解成乱码路径，PIL 打不开，于是每张图都返回空。F3 查价只传数字坐标，不经过文件名，所以正常。
 - **修法**：
   - `main_serve()` 里同时把 `sys.stdin` 包成 UTF-8；补 `test/ocr-protocol.test.js` 断言。已用中文路径截图手动验证，能正常返回文字和 `__OCR_END__`。
-  - 另加一层兜底：任务截图临时目录从 `%TEMP%` 改到 `%ProgramData%\AquaMap\quest-shot`（纯 ASCII），旧 helper 也能正常读，不依赖新 exe。
 - 注意：helper 的 exe 重建在本机被 Windows `EndUpdateResourceW` 权限卡住；源码修复已就绪，正式包建议在有权限的机器上重建 helper。
 
 ### 2026-11-17 第八十六批：中心区不再混入森林的 UN路障 / Scav地堡
@@ -690,7 +655,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
   - 文案：只有冒绿烟时才能撤离，没有绿烟说明这局没启用；绿烟是地图自己升起的。
 - 同时按用户要求，把所有绿烟描述里「玩家自己放信号弹/烟雾弹没用」这句删掉，只保留"地图自己升起"。
 - 测试同步改：`test/extract-conditions.test.js` 现在断言 RUAF大门必须是 `需绿烟`、必须写"地图自己升起"、不许写"发射绿色信号弹/可通行"。
-- 注意：`G:\map\淼图(AquaMap)-目录版-2.6.3` 和已生成的增量包是改之前打出来的，不含这条数据修正；要生效需要重新打包/重新生成补丁。
 
 ### 2026-11-17 第八十四批：右键连续标点（路径 + 走到即撤）+ 截图删原图开关修正
 
@@ -716,7 +680,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
   栈在 `paddle_static/runner.py` 的 `paddle_inference.create_predictor(config)`。模型文件有字节，复制 `C:\Users\19137\.paddlex\...` 也没用。
 - **根因**：Paddle Inference 的 C++ `Config` 在 Windows 上打不开非 ASCII 路径。默认缓存 `C:\Users\老实人\.paddlex\...` 含中文，C++ 读到空 JSON；Python 的 `os.path.exists()` 仍能看见文件，所以 PaddleX 还会打印 "Model files already exist"。实测同一份模型放中文路径必现，放纯 ASCII 路径正常。
 - **改法**：
-  - 新增 `src/paddle-cache.js`：缓存目录固定为 `%ProgramData%\AquaMap\paddlex`（纯 ASCII，不在 `C:\Users` 下）；ProgramData 自身非 ASCII 时退到 `C:\AquaMapCache\paddlex`。
   - `main.js#initPaddleOcr()` 在 spawn 前创建缓存目录，并在 `childEnv` 里显式设置 `PADDLE_PDX_CACHE_HOME`，覆盖用户环境里的旧值。
   - `ocr-helper/paddle_ocr.py` 也做同样兜底：手动运行 exe 时同样拒绝 `C:\Users` / 非 ASCII 路径；会把旧 `~/.paddlex` 里完整（`inference.json` 可解析、`pdiparams` 大小正常）的 det/rec 模型迁到新目录，坏缓存跳过让它重新下载。
 - **测试**：新增 `test/paddle-cache.test.js`（路径选择、ProgramData 中文回退、C:\Users 拒绝、主进程/helper 接线）；OCR 相关 20 项全过；全量 **987 项 / 986 pass / 0 fail / 1 skip**。
@@ -753,7 +716,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 - **测试**：新增 `test/key-locations.test.js`（4 条：结构合法 + 键名必须是 24 位物品 id + 白鲸钥匙在街区 3 层 + 保险箱钥匙在索引里 + 接线断言）。全量 **980 项 / 979 pass / 0 fail / 1 skip**。
 - 版本仍 **2.6.1**，未打包。
 
-
 ### 2026-11-17 第八十批：按 eftarkov.com 全量核对撤离条件（11 张图）
 
 - **数据源**：用户给的 `https://www.eftarkov.com/map/<id>` 页面。它是服务端渲染，撤离点数据在 `<script id="map-config" type="application/json">` 里，每个 marker 带**中文 description**（比 Wiki 细得多）。用 `curl` 抓 HTML 再解析这段 JSON 就能拿到，不用浏览器。
@@ -772,7 +734,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
   11. 海岸线「铁路桥」标「不推荐」：容易被码头转移点的俄军打死。
 - **测试**：ZB-1012 改成 `纸条+亮灯`；森林铁路桥改成断言"纸条 + BTR"；丢包清单去掉街区通风管道；破冰船直升机改成断言 2500 欧元 + 信号棒。全量 **976 项 / 975 pass / 0 fail / 1 skip**。
 - 版本仍 **2.6.1**，未打包。
-
 
 ### 2026-11-17 第七十八批：森林撤离点按 Wiki 全面核对
 
@@ -804,7 +765,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 - 现在全库 `extract-conditions.json` 里**已经没有"狙击"二字**（0 条）。
 - 测试：断言改成分类校验——信号弹类必须有"信号弹发射区域 + 可通行"、绿烟类**不许**出现"可通行"、全套不许再出现"狙击"；森林那条改成"UN 路障不该有标注"。全量 **976 项 / 975 pass / 0 fail / 1 skip**。
 
-
 ### 2026-11-17 第七十七批：灯塔「通往军事基地」重复
 
 - **问题**（用户："通往军事基地的路重复了"）：灯塔同一个撤离点在图上画了两遍。
@@ -818,7 +778,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 - **顺带确认**：整张灯塔人工补录 5 条现在全部被上游补齐（`applied: 0 / skipped: 5 / filled: 5`）—— 留着当"上游哪天又缺了"的保险，不再产生重复。
 - **测试**：`test/manual-extracts.test.js` 补一条（军事基地点只 1 个 + 必须有 outline + 同阵营不许重复）；原来那条"上游用不同 id 补齐同名点位"要先删掉上游同名点再注入（上游现在自己有了）。全量 **975 项 / 974 pass / 0 fail / 1 skip**。
 - 版本仍 **2.6.1**，未打包。
-
 
 ### 2026-11-17 第七十六批：丢包撤离点（免背包）补全
 
@@ -862,7 +821,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 - 注意：人工表命中后**不再走推导**，所以暗号那条要一起写进 `text`（不能只写亮灯）。
 - 测试：新增一条钉住 ZB-1012 同时有"暗号"和"灯"。全量 **974 项 / 973 pass / 0 fail / 1 skip**。
 
-
 ### 2026-11-17 第七十五批：自动截图时机 / 「搜」只搜定案文字 / 钥匙使用位置定位
 
 - **自动截图在匹配阶段就开按，3 次没效果自己躺平**（用户："你在匹配的时候就自动截图，然后3次没拿到新坐标就自己停了，你觉得搞笑不"）。
@@ -883,7 +841,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 - **测试**：新增 3 条（冷却 60 秒后自动重试 / `resetStreak` 解除冷却 / 「新一局必须重新等 GameSpawned」的静态接线断言）；同步 5 条旧断言（用途表允许定位按钮但要按坐标过滤、`applyGoto` 切片放宽、`openLibrary` 带 mode、`probe.done` 多行块、`bestGuess` 多了 text）。全量 **971 项 / 970 pass / 0 fail / 1 skip**。
 - 版本仍 **2.6.1**，未打包。
 
-
 ### 2026-11-16 第七十四批：启动图有两张（之前只改了一张）
 
 - **问题**（用户："dir 打开的时候，还是显示以前的图片，而不是你新烤制的"）：启动图其实**有两处**，我之前只改了 portable 那处：
@@ -897,7 +854,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
   2. **`zoomFactor=2` 出 2x 图时布局被裁**：`body` 写死 `width:760px`，但 zoom 后 CSS 视口只有 380px，文字全被裁掉（第一版只剩半个 AQUA 水印）。改成 `100vw/100vh`。
   3. **`setZoomFactor` 必须在 `loadFile` 之后调**，加载前调会被忽略。
 - **验证**：asar 里的 `renderer/splash.png` 是 468KB（新图），不是旧的 740KB；启动日志正常（条件标注 59 条）。全量 **968 项 / 966 pass / 0 fail / 2 skip**。
-- **产物**：`dist-dir/淼图-Aqua Map/`（1.48GB，干净无存档）。这次打包 `rcedit` **居然成功了**，exe 应该带上了图标和版本信息（之前一直 `EPERM`）。
 
 ### 2026-11-16 第七十三批：源码模式 OCR 走 onedir / 自动截图下限 1 秒 / 清理
 
@@ -967,7 +923,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
   - `lastOcrGoodWidth` 增加 `lastOcrGoodH` 配套记录 —— 换分辨率后旧宽度作废，否则会从错的地方开始爬坡。
 - **单位仍是物理像素**，只是数值按分辨率缩放。**不要乘 scaleFactor**（Windows 缩放不影响游戏内文字大小，只影响 DIP↔物理的换算）。
 - **测试**：`test/ocr-box-style.test.js` / `ocr-speed.test.js` / `ocr-protocol.test.js` 里钉住固定常量的断言全部改成"等比缩放"断言（含 720/1080/1440/2160 四档的宽高比恒定、非法输入回退基准、`main.js` 不许再长出固定常量）。全量 **946 项 / 945 pass / 0 fail / 1 skip**。
-- **产物**：`dist-dir5/淼图-Aqua Map/`（dir 版）。已启动验证（读到最新日志会话），**产物干净**（无 `Aquamap_data`、asar 里无 `settings.json`/`annotations.json`），验证时用 `TAKOV_USER_DATA` 隔离，用户真实的 `tarkov-offline-map-temp` 未被改名。
 
 ### 2026-11-16 第六十八批：自动切层测试 + 雷达按钮命中区域收紧
 
@@ -1003,8 +958,7 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
   - `hideOcrPriceWin()` 加快速返回：没有浮窗也没有识别框时立刻 return，不碰 `scheduleOverlayIdle()`（常驻后游戏里每按一个键都会走到这里）。
   - 顶部注释记下这次反复的完整历史（2.5.9 常驻 → 改按需 → 现在又回常驻），并写明"别再左右横跳"。
 - **测试**：`test/input-hook.test.js` 整份重写，钉住五条 —— `uIOhook.start()` 全文 1 处且在 `startInputHook()` 里、`uIOhook.stop()` 只有 1 处（退出）、`setInputHook` 里不许出现 start/stop、每个回调都要有前置判断、自动截图不靠键盘钩子。全量 **933 项 / 931 pass / 0 fail / 2 skip**。
-- **顺带修掉一个会毁数据的坑**：数据目录迁移（`tarkov-offline-map-temp` → `Aquamap_data`）原来在 `TAKOV_USER_DATA` 指定隔离目录时**也会跑** —— 验收时把用户真实的 `tarkov-offline-map-temp` 改名成了验证目录（本次实测触发，已手工改回）。现在设了 `TAKOV_USER_DATA` 就整段跳过。
-- **产物**：`dist-dir4/淼图-Aqua Map/`（1.6GB）。**这次产物是干净的** —— 不含 `Aquamap_data`、asar 里也没有 `settings.json` / `annotations.json`（前两批我为了"拿到就能用"把用户存档复制进了 `dist-dir2` / `dist-dir3`，那种目录不能分发，已确认不再这么干）。验证时用 `TAKOV_USER_DATA` 指向外部目录，产物零写入。
+- **顺带修掉一个会毁数据的坑**：数据目录迁移（`tarkov-offline-map-temp` → `旧版数据目录`）原来在 `TAKOV_USER_DATA` 指定隔离目录时**也会跑** —— 验收时把用户真实的 `tarkov-offline-map-temp` 改名成了验证目录（本次实测触发，已手工改回）。现在设了 `TAKOV_USER_DATA` 就整段跳过。
 
 ### 2026-11-15 第六十六批：藏身处数据「加载不出来」的两层永久失败
 
@@ -1018,16 +972,14 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
   - 渲染层：`if (hideoutUi.list && hideoutUi.list.length)` 才用缓存，`finally { hideoutUi.loading = null }` 避免失败的 Promise 被复用。
   - 文案改成可操作的："读不到 data/market-dump.json。等几秒再打开一次设置页（价格刷新会在后台重抓）；一直这样就把软件目录下 data 文件夹里的 market-dump.json 补回来。"（原文案"缺失或被改坏了"会误导人以为文件坏了）
 - **测试**：新增 `test/hideout-load-retry.test.js` 4 条静态断言（失败不锁死 / 走 readJsonRetry / 只对 null 兜底 / 空结果不缓存 + 文案），全量 **932 项 / 930 pass / 0 fail / 2 skip**。
-- **产物**：`dist-dir3/淼图-Aqua Map/`（1.6GB），已启动验证（`[needs]` 报错 0 条），用户进度（53 个勾选 + 标注）已迁入。版本仍 **2.6.1**。
 
 ### 2026-11-15 第六十五批：dir 版打包完成并验证
 
-- **产物**：`dist-dir2/淼图-Aqua Map/`（1.6GB），双击 `淼图-Aqua Map.exe` **1~2 秒启动**（零解压），数据目录 `Aquamap_data` 就在 exe 旁边。
 - **打包过程中遇到的两个环境限制**（不影响用户本机）：
   - `electron-builder` 的 rcedit 改 exe 资源时报 `EPERM`（本环境禁止对已存在 exe 做定点改写）→ build 标记失败，但 `win-unpacked` 里 exe + app.asar + app.asar.unpacked 已经生成，**手动补复制 `resources/paddle_ocr`（950MB）** 即完整。**代价：exe 是未改资源的 electron.exe，没有自定义图标和版本信息**。
   - 验证启动时必须 `unset ELECTRON_RUN_AS_NODE`，否则 exe 以纯 Node 模式跑，`require('electron')` 返回 undefined，报 `Cannot read properties of undefined (reading 'getPath')`（main.js:113）。
 - **验证结果**（`--smoke-test`）：正常加载标注 58 条、读到游戏日志 `root=H://SteamLibrary//...//build//Logs`、`[gamemode] pve（来源 logs）`、`map switch -> customs`、`[autoshot] 进图倒计时开始` —— 说明打包版读日志/判模式/切图全部正常。
-- **用户进度迁移**：`G://地图//tarkov-offline-map-main//Aquamap_data`（53 个勾选）的 `settings.json` + `annotations.json` 已复制进新目录。
+- **用户进度迁移**：`G://地图//tarkov-offline-map-main//旧版数据目录`（53 个勾选）的 `settings.json` + `annotations.json` 已复制进新目录。
 - **验证**：全量单测 **928 项 / 927 pass / 0 fail / 1 skip**。版本仍 **2.6.1**。
 
 ### 2026-11-15 第六十四批：portable 启动变慢 / 解压报错 → 改出免解压目录版
@@ -1050,16 +1002,16 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 ### 2026-11-15 第六十二批：旧数据目录「只要有就搬」
 
-- **用户要求**（"如果检测到同目录下有的话就把 tarkov-offline-map-temp 下的一切转移到 Aquamap_data；如果是新用户，那么就直接创建 Aquamap_data"）：
+- **用户要求**（"如果检测到同目录下有的话就把 tarkov-offline-map-temp 下的一切转移到 旧版数据目录；如果是新用户，那么就直接创建 旧版数据目录"）：
   - **新目录不存在** → `fs.renameSync` 整体改名（最快、最不丢东西）。
   - **两边都在** → `settings.json` 单独合并（新配置字段优先，但任务进度为空、旧目录有时用旧的；藏身处等级同理）；**其余文件"新目录没有才搬"**（不覆盖用户在新版里改过的东西）；搬完旧目录空了就 `rmdirSync` 删掉，不留误导人的空壳。
-- **实际补搬**：用户 `G://地图` 下那套，`settings.json` 之前已合并（88 个勾选），这次把 **`annotations.json`（1 条手动标注）** 补进了 `Aquamap_data`；旧目录现在只剩 Electron 缓存（Cache / Code Cache / GPUCache），可以手动删。
+- **实际补搬**：用户 `G://地图` 下那套，`settings.json` 之前已合并（88 个勾选），这次把 **`annotations.json`（1 条手动标注）** 补进了 `旧版数据目录`；旧目录现在只剩 Electron 缓存（Cache / Code Cache / GPUCache），可以手动删。
 - **验证**：全量单测 **928 项 / 926 pass / 0 fail / 2 skip**。版本仍 **2.6.1**。
 
 ### 2026-11-15 第六十一批：改名迁移漏掉「新目录已存在」的情况（丢了 88 个勾选）
 
-- **问题**（用户："为什么 tarkov-offline-map-temp 还在"）：`G://地图` 下 `Aquamap_data`（新，20:21 在用）和 `tarkov-offline-map-temp`（旧，16:50）并存。自动改名迁移只在"**新目录不存在**"时触发 —— 新版第一次启动就建了 `Aquamap_data`，之后旧目录永远不会被迁。
-- **后果**：新配置 `quests` 全空（0 个勾选），旧目录有 **88 个**（含三种模式）。已手动把 `quests` / `hideoutLevelsByMode` 合并进 `Aquamap_data/settings.json`。
+- **问题**（用户："为什么 tarkov-offline-map-temp 还在"）：`G://地图` 下 `旧版数据目录`（新，20:21 在用）和 `tarkov-offline-map-temp`（旧，16:50）并存。自动改名迁移只在"**新目录不存在**"时触发 —— 新版第一次启动就建了 `旧版数据目录`，之后旧目录永远不会被迁。
+- **后果**：新配置 `quests` 全空（0 个勾选），旧目录有 **88 个**（含三种模式）。已手动把 `quests` / `hideoutLevelsByMode` 合并进 `旧版数据目录/settings.json`。
 - **代码修复**：启动时（`app.setPath` 之前）检查——新配置 `quests` 全空、旧目录有进度 → 把 `quests` / `hideoutLevelsByMode` 补过来，并写 `migratedFromLegacy: true` 保证**只补一次**（用户后来主动清空任务不会被"补"回来）。
 - **验证**：全量单测 **928 项 / 926 pass / 0 fail / 2 skip**。版本仍 **2.6.1**。
 
@@ -1106,7 +1058,7 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 - **切到 PVPS 软件还显示 PVE —— 真凶是解析器根本没报 `Session mode`**：`RAID_PHASE_RE`（`src/parsers.js`）只认 `MatchingCompleted / GamePrepared / GameSpawned …` 这些"阶段"行，`Session mode:` 那一行**被整个丢掉**，`applyLogEvent` 收不到任何事件，于是 `refreshGameMode()` 只在**进图**时跑一次 —— 玩家在菜单里切角色，软件要等下一局才认。
   - 改法：`parseLogLine` 里单独识别 `Session mode:/s*(/S+)` → 产出 `{ type: 'session-mode', mode }`；`applyLogEvent` 收到就 `modeCacheAt = 0`（清 3 秒缓存）+ `refreshGameMode()`，**切完立刻生效**。
   - 实测数据：一个会话里 `Session mode` 会有 4~10 行（`Regular → PvpSeason → Pve → PvpSeason`），末行才是当前角色；判定早已改成取末行。
-- **旧数据目录自动迁移**（用户："如果检测到同目录内存在 tarkov-offline-map-temp，就修改名字为 Aquamap_data，方便以前版本的更新"）：`app.setPath('userData', …)` 之前做一次检查——目标目录**不存在**、同目录有旧目录 → `fs.renameSync` 直接改名，配置/标注/任务进度原样带过来。目标已存在就不动（新目录优先）；失败只记 `console.error`，不阻塞启动。
+- **旧数据目录自动迁移**（用户："如果检测到同目录内存在 tarkov-offline-map-temp，就修改名字为 旧版数据目录，方便以前版本的更新"）：`app.setPath('userData', …)` 之前做一次检查——目标目录**不存在**、同目录有旧目录 → `fs.renameSync` 直接改名，配置/标注/任务进度原样带过来。目标已存在就不动（新目录优先）；失败只记 `console.error`，不阻塞启动。
 - **验证**：全量单测 **927 项 / 925 pass / 0 fail / 2 skip**。版本仍 **2.6.1**，未打包。
 
 ### 2026-11-15 第五十四批：人居中按钮 / 设置吸顶 / 藏身处不滚动 / 右键平移
@@ -1125,7 +1077,7 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 ### 2026-11-15 第五十三批：卡死排查（OCR 解包 / 模式判定重复扫盘）
 
-- **证据**（用户："软件很容易卡死啊"）：`Aquamap_data/app.log` 里有 9 条 `[lag]`，最狠的两条是
+- **证据**（用户："软件很容易卡死啊"）：`旧版数据目录/app.log` 里有 9 条 `[lag]`，最狠的两条是
   `主进程事件循环卡了 117521ms`（117 秒）和 `29630ms`。117 秒那条紧跟在 `PaddleOCR：常驻识别服务就绪` **之前** ——
   也就是 `paddle_ocr.exe`（PyInstaller **onefile**）启动时把 ~880MB 解到临时目录，磁盘 IO 打满，整个主进程被拖住。
   这是 onefile 的固有代价，每次启动都要来一次。
@@ -1216,8 +1168,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 ### 2026-11-15 第四十二批：启动图重做 / 藏身处一屏看完
 
-- **便携版启动图重做**（用户："每次开启的时显示的图片，首次开启时会解压数据大约 330mb，能修改吗，现在大概是 800m"）：`build/splash.bmp` 里的字是**烧死在像素里**的（标题还是「塔科夫地图」、数字还是 330 MB）。新增 `tools/make-splash.js`：借 Electron 自己渲染一张 —— 隐藏窗口 + CSS（径向渐变 + 网格 + AQUA MAP 水印）+ `capturePage()` + 手写 24 位 BMP。以后改文案直接跑 `node_modules/.bin/electron tools/make-splash.js`。
-  - 现在的文案：`淼图-Aqua Map` / `离线地图 · 自动识图 · 截图定位 · 物价与物资资料库` / **`首次启动要解压内置数据（约 800 MB），请稍候…`** / 免责声明。
   - 踩到的两个坑记在脚本注释里：① Windows 150% 缩放下 `capturePage()` 给 866×648，必须 `force-device-scale-factor=1`；② `data:` 页面里引 `file://` 图片会被拦，`data:image/bmp` 也不认。
   - **副作用**：原图（游戏画面背景）在重做时被覆盖，`splash.bmp.bak` 没生成成功 —— 现在这张是纯渐变 + 网格版，视觉上更干净。
 - **藏身处详情压高度**（用户："藏身处设施等级，一次显示完，别让我用滚轮滑动了"）：`.detail-body` 内边距 10/12/24 → 8/10/12、`.level-block` 间距 10 → 6、`.level-head` 6/10 → 3/8、`.req-table` 行内边距 3/8 → 2/6，详情面板 420 → 460px（材料名不换行、行高稳定）。整体能省下约 1/4 高度。
@@ -1225,7 +1175,7 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 ### 2026-11-15 第四十一批：设置页瘦身 / 用户目录改名 / 默认开撤离点
 
-- **用户数据目录改名**（用户："修改 tarkov-offline-map-temp 名称 -> Aquamap_data"）：`USER_DATA_DIR_NAME` 改成 `Aquamap_data`。注意这是 portable 版 exe 旁边的那个目录 —— 改名后**旧目录里的配置不会被自动读取**，需要手动把 `tarkov-offline-map-temp` 改名成 `Aquamap_data`（或重新设置一遍）。
+- **用户数据目录改名**（用户："修改 tarkov-offline-map-temp 名称 -> 旧版数据目录"）：`USER_DATA_DIR_NAME` 改成 `旧版数据目录`。注意这是 portable 版 exe 旁边的那个目录 —— 改名后**旧目录里的配置不会被自动读取**，需要手动把 `tarkov-offline-map-temp` 改名成 `旧版数据目录`（或重新设置一遍）。
 - **全新安装默认打开所有撤离点**（用户："第一次打开软件，默认图例中修改：勾选所有撤离点和它们名字"）：`markerToggles` 里 `extract_pmc / extract_scav / extract_shared / transit` 全改 `true`（`btrStop` 本来就是 true），撤离点的文字本来默认就显示（`labelToggles.g-extract` 缺省为开）。
 - **删掉三个重复/没用的开关**：
   - 「缩放跟随互动地图」（`miniFollowMainZoom`）：雷达永远按自己的显示半径缩放，代码里变量、配置、绑定、两处使用点全删；
@@ -1269,9 +1219,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
   批量勾选 500 个任务也只重画一次。
 - **验证**：全量单测 **924 项 / 923 pass / 0 fail / 1 skip**。版本仍 **2.6.1**，未打包。
 
-### 2026-11-15 第三十六批：改名 淼图-Aqua Map / 顶栏居中 / 右键 500ms / 任务线细节
-
-- **改名「淼图-Aqua Map」**（用户先定"淼图-aquamap"，再补"Aqua Map 大写"）：`productName`、`build.productName`、`portable.artifactName`（`淼图-Aqua Map-${version}.exe`）、`description`、`renderer/map.html` 的 `<title>`/`<h1>`/关于页、`splash.html`、`main.js` 的 `APP_TITLE`、`README`/`AGENTS`/`build.yml`/`preflight`/`verify-*` 脚本一起改。**`name`（`tarkov-offline-map`）与 `appId` 故意不动** —— Electron 的 `userData` 目录按 `name` 算，改了用户的配置/任务进度/标注会全部"丢失"（实际是换了个新目录）。
 - **地图 / 楼层挪到顶栏正中间**（用户："移到正中间，右侧有些不顺手"）：从 `.controls` 里抽出来放进新的 `.topbar-center`，绝对定位居中（不占 flex 空间，左右两边排布不受影响）；`max-width: 1180px` 时退回普通流式、独占一行，免得窄窗口压住按钮。
 - **右键长按 1000ms → 500ms**（用户："右键长按的时间改成500ms吧"）：抽出常量 `RIGHT_HOLD_MS = 500` 并导出，`test/settings-map-ui-20261114.test.js` 的断言同步（顺便修了我插入常量时误把 `PLAYER_ARROW_SCALE` 的 `export` 挤掉的问题）。
 - **「清空」后任务线不同步**（用户："点击清空后，任务线里面还是显示的勾选，重新开一次才行"）：`#quest-reset` 清完 `quest.checked` 只调了 `refreshQuests()`，没重画任务线弹窗（它按 `quest.checked` 算"进行中/已完成"）。现在弹窗开着就顺带 `qlRender()`。
@@ -1905,7 +1852,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
   就用一条可以连上任务之间的线的横线+一条斜线划掉任务"）。
   `.qg-edge` 线宽 1.4 → **2.4**；已完成的节点不再用文字删除线，改成两条伪元素：
   一条压在**正中**（和连线进出同高，看着像线一路穿过去）、一条 −11° 斜线划掉，都是绿色。
-
 
 - **任务框做高做窄 + 名字拆两栏**（用户 2026-11-12："任务做高一些，窄一些"；随后："把标题放在
   左侧，自动提行，数字放中间能放多大放多大"；再补："xxx - AAA 的呢"）。
@@ -2840,12 +2786,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 
 ### 新增
 
-- **「关于」页加了 QQ 群**（用户要求）：`1048014387` · 可以获得最新的版本，也能来跟我交流。
-  纯文本一行（`.about-row` 里加 `#about-qq`），没有做"一键复制" —— 项目里本来就没有剪贴板通道，
-  为了一行数字去加 preload + IPC 三处改动不值当，弹窗里的文字本来就选得中。
-  验证：`test/about-page.test.js` 加两条断言（群号 + 用途说明），`tools/verify-about.js` 加一条
-  「弹窗里写了 QQ 群号」，about 套件 16/16 绿。
-
 - **任务线里点「完成」，下一环自动标出来**（用户要求："任务线点击完成，自动把下一个任务标记"）。
   - 判定是纯函数 `nextStepOf(line, done, ignored)`（`renderer/common/quest-lines.js`）：
     按线的顺序取**第一个既没做完、也没被标「不想做」**的环节。跳过「不想做」是因为那一环已经放弃了，
@@ -2990,14 +2930,6 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
     真实数据「惩罚者 - 6 -> 1~6 全取消」）；`tools/verify-quest-next.js` 加一节端到端
     （挑一条 10 环的线，点最后一环：`allDone=true`、`anyChecked=false`、界面上勾选框剩 0 个），
     23/23 全绿。
-
-- **「关于」页的措辞改成"二次开发"的说法**（用户要求）：
-  - 链接标签「开源地址」→「**原项目地址**」（指向的还是 `github.com/NepPure/tarkov-offline-map`，
-    只是不再把别人的仓库说成自己的开源地址）；顶栏「关于」按钮的 tooltip 同步改。
-  - 简介换成一句话：「《逃离塔科夫》的第三方地图辅助工具，在 tarkov-offline-map 的基础上二次开发得到。」
-    （原来那段"自动识别地图、按截图定位、离线查阅…"其实和下面 8 条功能简介重复，删了不丢信息。）
-  - 验证：`test/about-page.test.js` 加三条断言（必须有「原项目地址」、不许再有「开源地址」、
-    必须写明"二次开发得到"），`tools/verify-about.js` 的检查项文案同步；about 套件 15/15 绿。
 
 - **任务线里「撤销」改叫「取消」**（用户原话："任务线中，点击完成按钮后出现的撤销二字改为取消"）。
   每环的「完成」、线头的「全部完成」、连线图选中节点那颗「完成」，点完之后按钮上的字现在是「取消」，
@@ -3977,25 +3909,15 @@ npm run changelog -- --from v2.1.0 --to HEAD       # 指定区间
 ## 历史版本（v1.x）
 
 从"离线地图 + 截图定位"起步，逐步加上日志自动识图、手动标注、任务侧边栏、赛季文件刷点等内容。
-逐版说明见各自的 [Release](https://github.com/NepPure/tarkov-offline-map/releases)：
+早期版本摘要如下。
 
 | 版本 | 日期 | 一句话 |
 |---|---|---|
-| [v1.3.1](https://github.com/NepPure/tarkov-offline-map/releases/tag/v1.3.1) | 2026-09-19 | 1.3 系列收尾修复 |
-| [v1.3.0](https://github.com/NepPure/tarkov-offline-map/releases/tag/v1.3.0) | 2026-09-19 | 赛季文件刷点与位置参考截图 |
-| [v1.2.5](https://github.com/NepPure/tarkov-offline-map/releases/tag/v1.2.5) | 2026-09-18 | 修复与体验打磨 |
-| [v1.2.4](https://github.com/NepPure/tarkov-offline-map/releases/tag/v1.2.4) | 2026-09-18 | 悬浮小地图加固（透明窗口被系统吞掉/停止重绘） |
-| [v1.2.3](https://github.com/NepPure/tarkov-offline-map/releases/tag/v1.2.3) | 2026-09-16 | 任务侧边栏与地图标记 |
-| [v1.2.2](https://github.com/NepPure/tarkov-offline-map/releases/tag/v1.2.2) | 2026-09-15 | 修复 |
-| [v1.2.1](https://github.com/NepPure/tarkov-offline-map/releases/tag/v1.2.1) | 2026-09-15 | 修复 |
-| [v1.2.0](https://github.com/NepPure/tarkov-offline-map/releases/tag/v1.2.0) | 2026-09-14 | 首个公开版本：离线地图数据 + 截图定位 + 日志自动识图 |
-
-[2.4.1]: https://github.com/NepPure/tarkov-offline-map/releases/tag/v2.4.1
-[2.4.0]: https://github.com/NepPure/tarkov-offline-map/releases/tag/v2.4.0
-[2.3.1]: https://github.com/NepPure/tarkov-offline-map/releases/tag/v2.3.1
-[2.3.0]: https://github.com/NepPure/tarkov-offline-map/releases/tag/v2.3.0
-[2.2.0]: https://github.com/NepPure/tarkov-offline-map/releases/tag/v2.2.0
-[2.1.0]: https://github.com/NepPure/tarkov-offline-map/releases/tag/v2.1.0
-[2.0.2]: https://github.com/NepPure/tarkov-offline-map/releases/tag/v2.0.2
-[2.0.1]: https://github.com/NepPure/tarkov-offline-map/releases/tag/v2.0.1
-[2.0.0]: https://github.com/NepPure/tarkov-offline-map/releases/tag/v2.0.0
+| v1.3.1 | 2026-09-19 | 1.3 系列收尾修复 |
+| v1.3.0 | 2026-09-19 | 赛季文件刷点与位置参考截图 |
+| v1.2.5 | 2026-09-18 | 修复与体验打磨 |
+| v1.2.4 | 2026-09-18 | 悬浮小地图加固（透明窗口被系统吞掉/停止重绘） |
+| v1.2.3 | 2026-09-16 | 任务侧边栏与地图标记 |
+| v1.2.2 | 2026-09-15 | 修复 |
+| v1.2.1 | 2026-09-15 | 修复 |
+| v1.2.0 | 2026-09-14 | 首个公开版本：离线地图数据 + 截图定位 + 日志自动识图 |

@@ -24,7 +24,7 @@
 
 ## 1. 这是什么
 
-Electron 桌面程序（对外名 `淼图-Aqua Map` / 包名 `aquamap`），《逃离塔科夫》的**离线**交互地图：
+Electron 桌面程序（对外名 `林瞳阳地图` / 包名 `sunmap`），《逃离塔科夫》的**离线**交互地图：
 读游戏日志自动切图、读截图文件名里的坐标定位玩家、画撤离点/钥匙锁/Boss/物资/任务点，
 外加资料库（物品价格、钥匙、Boss、藏身处）、OCR 查价浮窗、雷达小地图、局域网联机。
 
@@ -113,9 +113,9 @@ Electron 桌面程序（对外名 `淼图-Aqua Map` / 包名 `aquamap`），《�
 5. **车尾箱锁的 `key` 字段不可信**（上游索引错位，一把工厂钥匙被挂到 30 个车尾箱上），
    `src/key-usage.js` 的 `trustTrunkLock` 已过滤。
 6. **Boss 纠正层必须在每日覆盖层之后跑**（`applyBossOverlay` → `applyBossFixes`），否则第二天白改。
-7. **userData 不在 AppData**，在 exe 旁边的 `Aquamap_data/`
+7. **userData 默认在 exe 旁边的 `SunMap_data/`**，不可写时回退到 `%APPDATA%\SunMap`
    （`settings.json` / `annotations.json` / `app.log` / `mini.log` 都在里面）。
-   真机排障第一站：`Aquamap_data/app.log`。
+   真机排障第一站：`SunMap_data/app.log`。
 8. **钥匙刷新点只有 102/259 把有**（`lootLoose` 里有坐标的那些）。其余刷在夹克/抽屉/保险箱这类**容器**里，
    上游 `lootContainers` 只有容器类型+坐标、**不带物品信息**，所以"某把钥匙在哪几个夹克"数据里根本不存在。
    这种情况**不许编坐标**，要写清"未收录"并给替代方案（本项目就是这么做的，见 `keyAcqHtml`）。
@@ -226,7 +226,7 @@ Electron 桌面程序（对外名 `淼图-Aqua Map` / 包名 `aquamap`），《�
 
 ## 8. 提效清单（给自己看的）
 
-- 用户报"某功能不对" → **先看 `Aquamap_data/app.log`**，这个项目几乎每个关键路径都写了日志
+- 用户报"某功能不对" → **先看 `SunMap_data/app.log`**，这个项目几乎每个关键路径都写了日志
   （`map switch ->`、`UNKNOWN map bundle:`、`UNMAPPED raidCode:`、`[scale]`、`[focus]`…）。
   日志能定位的，别去读代码猜。
 - 需要全仓搜索时，派 `Explore` 子 agent（它的上下文不回灌主对话，翻 20 个文件只交一份结论）。

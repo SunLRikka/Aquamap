@@ -86,7 +86,7 @@ test('快捷键使用只读窗口状态助手，并维持前台判断及未知�
     require: (name) => {
       assert.strictEqual(name, './src/window-state.local');
       return { createWindowState: ({ executable }) => {
-        assert.strictEqual(path.basename(executable), 'AquamapWindowState.exe');
+        assert.strictEqual(path.basename(executable), 'SunMapWindowState.exe');
         helpers++;
         return { read: async command => { reads.push(command); return fg; } };
       } };
@@ -97,7 +97,7 @@ test('快捷键使用只读窗口状态助手，并维持前台判断及未知�
     BrowserWindow: { getFocusedWindow: () => focused ? {} : null }, inRaidNow: () => raid,
     HOTKEY_SLOTS: { bigMapHotkey: { now: 'F7', system: true, action() {} } },
     createSystemHotkeyGate: require('../src/game-hotkey-gate').createSystemHotkeyGate,
-    aquamapFocused: () => focused,
+    sunmapFocused: () => focused,
     setInterval: () => ({ unref() {} }), clearInterval() {},
     globalShortcut: { register: key => { registrations.push(['register', key]); return true; }, unregister: key => registrations.push(['unregister', key]) },
   });

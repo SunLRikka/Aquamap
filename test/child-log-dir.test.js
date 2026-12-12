@@ -33,7 +33,7 @@ const {
 } = require('../src/child-log-dir');
 
 function tmpDir(tag) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), `aquamap-childlog-${tag}-`));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), `sunmap-childlog-${tag}-`));
   return d;
 }
 
@@ -101,7 +101,7 @@ test('keepMs 之内的新文件留着（崩溃后还能翻 Check failed）', () 
 });
 
 test('目录不存在时静默返回，不抛错', () => {
-  const r = sweepStrayLogs(path.join(os.tmpdir(), 'aquamap-does-not-exist-xyz'), {});
+  const r = sweepStrayLogs(path.join(os.tmpdir(), 'sunmap-does-not-exist-xyz'), {});
   assert.deepStrictEqual(r, { removed: [], failed: [] });
 });
 
@@ -110,12 +110,12 @@ test('子进程日志目录必须是纯 ASCII 且不在用户目录下', () => {
   const d = pickChildLogDir({ ProgramData: 'C:\\ProgramData', TEMP: 'C:\\Users\\张三\\AppData\\Local\\Temp' });
   assert.match(d, /^[\x00-\x7F]+$/, `目录不是纯 ASCII：${d}`);
   assert.ok(!/^c:\\users\\/i.test(d), `目录落在用户目录下：${d}`);
-  assert.match(d, /AquaMap/i, '首选 ProgramData\\AquaMap 下');
+  assert.match(d, /SunMap/i, '首选 ProgramData\\SunMap 下');
 });
 
 test('ProgramData 是非 ASCII 时退到 TEMP（也非 ASCII 就返回空串）', () => {
   const d = pickChildLogDir({ ProgramData: 'D:\\淼\\ProgramData', TEMP: 'C:\\Temp' });
-  assert.strictEqual(d, 'C:\\Temp\\aquamap-child');
+  assert.strictEqual(d, 'C:\\Temp\\sunmap-child');
   const none = pickChildLogDir({ ProgramData: 'D:\\淼\\x', TEMP: 'C:\\Users\\张三\\Temp' });
   assert.strictEqual(none, '', '没有可用目录时应返回空串，交给调用方报错');
 });
@@ -133,7 +133,7 @@ test('isolateChildCwd 会清根目录残留、建目录并 chdir（失败也不�
   try {
     r = isolateChildCwd({
       appRoot: root,
-      dir: path.join(logs, 'AquaMap', 'chromium-child'),   // 单测注入（真实路径在 C:\Users 下，会被 ASCII 规则拒掉）
+      dir: path.join(logs, 'SunMap', 'chromium-child'),   // 单测注入（真实路径在 C:\Users 下，会被 ASCII 规则拒掉）
       log: () => {},
     });
     assert.deepStrictEqual(r.legacyRemoved.sort(), ['2096', '3224'], '根目录残留没清掉');
@@ -165,7 +165,7 @@ test('目录完全不可用时 isolateChildCwd 返回 chdir=false，不阻断启
 test('beforeSweep 钩子：必须在清扫之前执行（否则崩溃现场会被先删掉）', () => {
   const root = tmpDir('root3');
   const logs = tmpDir('logs3');
-  const target = path.join(logs, 'AquaMap', 'chromium-child');
+  const target = path.join(logs, 'SunMap', 'chromium-child');
   fs.mkdirSync(target, { recursive: true });
   // 造一份"昨天崩溃留下的"子进程日志：内容是 Chromium 格式，mtime 设成 3 天前
   const stale = path.join(target, '4321');
@@ -192,7 +192,7 @@ test('beforeSweep 钩子：必须在清扫之前执行（否则崩溃现场会�
 test('beforeSweep 抛异常不影响清扫和切目录', () => {
   const root = tmpDir('root4');
   const logs = tmpDir('logs4');
-  const target = path.join(logs, 'AquaMap', 'chromium-child');
+  const target = path.join(logs, 'SunMap', 'chromium-child');
   const prev = process.cwd();
   let r;
   try {

@@ -31,7 +31,7 @@ const MANIFEST = path.join(OUTDIR, 'manifest.json');
 const ENC_JOBS = path.join(RAW, 'jobs.json');
 const ENC_OUT = path.join(RAW, 'enc-out.json');
 
-const UA = 'AquaMap/2.5 (+https://github.com/Watermiao1/Aquamap; open-source offline companion)';
+const UA = 'SunMap (+https://github.com/SunLRikka/SunMap; open-source offline companion)';
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));

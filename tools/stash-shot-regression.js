@@ -155,7 +155,7 @@ async function main() {
   const [exe, ...args] = process.argv.slice(2);
   if (exe === '--write-icon-index') { generateIconIndex(); return; }
   const files = args.filter(arg => !arg.startsWith('--'));
-  if (!exe || !files.length) throw new Error('Usage: node tools/stash-shot-regression.js <AquamapOcr.exe> <screenshots...> [--baseline=commit] [--expect=types,count,fir,review] [--details] [--positioned]');
+  if (!exe || !files.length) throw new Error('Usage: node tools/stash-shot-regression.js <SunMapOcr.exe> <screenshots...> [--baseline=commit] [--expect=types,count,fir,review] [--details] [--positioned]');
   const baseline = args.find(arg => arg.startsWith('--baseline='))?.slice(11);
   const expect = args.find(arg => arg.startsWith('--expect='))?.slice(9);
   if (expect && !/^\d+,\d+,\d+,\d+$/.test(expect)) throw new Error('Expected four comma-separated counts');

@@ -30,7 +30,7 @@ const OUT = path.join(REPO, 'data', 'task-guides.json');
 const ASSETS = path.join(REPO, 'build', 'guide-assets.json');
 const QUEST_DUMP = path.join(REPO, 'data', 'quests-dump.json');
 
-const UA = 'AquaMap/2.5 (+https://github.com/Watermiao1/Aquamap; open-source offline companion)';
+const UA = 'SunMap (+https://github.com/SunLRikka/SunMap; open-source offline companion)';
 
 const arg = (name, dflt) => {
   const a = process.argv.find((x) => x.startsWith(`--${name}`));

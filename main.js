@@ -162,12 +162,12 @@ try { uiohook = require('uiohook-napi'); } catch (e) { miniLog && miniLog('uioho
 // 固定 userData 目录。
 //   1) TAKOV_USER_DATA 最高优先级 —— 给"一台机器同时开两个客户端"做联机测试用（平时不用管）：
 //        set TAKOV_USER_DATA=%TEMP%\takov-alt && npm start
-//   2) portable 版：**exe 旁边的 `tarkov-offline-map-temp`**。用户要求（2026-11-05）：
+//   2) portable 版：**exe 旁边的 `SunMap_data`**。用户要求（2026-11-05）：
 //      数据跟着 exe 走，换版本、拷到别的机器，配置和标注一起带走，不散在 AppData 里。
 //   3) 开发环境（npm start）：源码根目录下的同名文件夹，跟生产同一个相对位置。
 //   4) 目录不可写（exe 在 Program Files、只读盘）：退回 APPDATA，否则直接起不来。
-const USER_DATA_FALLBACK = path.join(app.getPath('appData'), 'tarkov-offline-map');
-const USER_DATA_DIR_NAME = 'Aquamap_data';
+const USER_DATA_FALLBACK = path.join(app.getPath('appData'), 'SunMap');
+const USER_DATA_DIR_NAME = 'SunMap_data';
 /** 不可再生的配置、标注、状态和库存侧文件（Cache 之类可重建） */
 const USER_DATA_KEEP = ['settings.json', 'annotations.json', 'state.json', QUEST_INVENTORY_FILENAME, 'hideout-levels.json', 'hideout-levels-pre-migration.settings.json'];
 
@@ -191,13 +191,14 @@ function exeSideUserDataDir() {
 /** 能建、能写才算可用：exe 放在 Program Files 或只读盘上时只能退回 APPDATA */
 function usableUserDataDir(dir) {
   try {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.accessSync(dir, fs.constants.W_OK);
+    // 首次导入前不能预建目标目录，否则会被误判为已迁移。
+    if (fs.existsSync(dir)) fs.accessSync(dir, fs.constants.W_OK);
+    else fs.rmdirSync(fs.mkdtempSync(path.join(path.dirname(dir), '.sunmap-write-')));
     return true;
   } catch { return false; }
 }
 
-/** 老用户第一次升级到 exe 旁目录：把 APPDATA 里的三份文件搬过来，别让人白勾一遍任务 */
+/** 兼容早期只有部分文件的目录，备份后仅补齐缺少的侧文件 */
 function migrateUserData(from, to) {
   if (!from || !to || from === to) return;
   try {
@@ -214,13 +215,17 @@ function migrateUserData(from, to) {
     }
     if (n) appLog(`[userData] 已从 ${from} 迁入 ${n} 个文件到 ${to}`);
   } catch (e) {
-    appLog(`[userData] 迁移失败（不影响使用，只是设置要重新配）：${e.message}`);
+    appLog(`[userData] 补齐旧配置失败：${e.message}`);
+    throw e;
   }
 }
 
 const USER_DATA_DIR = process.env.TAKOV_USER_DATA || (() => {
   const side = exeSideUserDataDir();
-  return side && usableUserDataDir(side) ? side : USER_DATA_FALLBACK;
+  const target = side && usableUserDataDir(side) ? side : USER_DATA_FALLBACK;
+  require('./src/profile-migration').importProfile(target, side, USER_DATA_FALLBACK, USER_DATA_KEEP);
+  fs.mkdirSync(target, { recursive: true });
+  return target;
 })();
 // 选定真实目标后再做备份；失败必须抛出，不能落入迁移的降级处理或改选空目录。
 const legacyUserDataDir = path.join(path.dirname(USER_DATA_DIR), 'tarkov-offline-map-temp');
@@ -229,66 +234,8 @@ const legacyUserDataDirs = process.env.TAKOV_USER_DATA ? [] : [legacyUserDataDir
 const hideoutLevelStore = createHideoutLevelStore(USER_DATA_DIR);
 const questInventoryStore = createQuestInventoryStore(USER_DATA_DIR);
 questInventoryStore.prepare({ legacyUserDataDirs });
-// 旧版本升级：数据目录 2026-11-15 从 `tarkov-offline-map-temp` 改名成 `Aquamap_data`。
-// 用户要求（2026-11-15）：**只要同目录还有旧目录，就把它下面的一切搬到新目录** ——
-// 老用户的配置 / 标注 / 任务进度一个都不能丢；全新用户则直接创建 `Aquamap_data`。
-//
-// **TAKOV_USER_DATA 指定时整段跳过**（2026-11-16 踩到）：那是验收脚本 / 手工测试用的
-// 隔离目录，它同级往往正好是真正的数据目录 —— 跑一次就把用户的 tarkov-offline-map-temp
-// 改名成了验证目录。迁移只该发生在「数据目录是从 exe 旁边推导出来」的场合。
-try {
-  if (process.env.TAKOV_USER_DATA) throw { skip: true };
-  const legacyDir = legacyUserDataDir;
-  if (legacyDir !== USER_DATA_DIR && fs.existsSync(legacyDir)) {
-    if (!fs.existsSync(USER_DATA_DIR)) {
-      // 新目录还不存在：直接整体改名（最快，也最不容易丢东西）
-      fs.renameSync(legacyDir, USER_DATA_DIR);
-      console.log('[userdata] 旧数据目录已整体迁移:', legacyDir, '->', USER_DATA_DIR);
-    } else {
-      // 两边都在：settings.json 单独合并（新的可能只是默认值、任务进度是空的），
-      // 其余文件"新目录没有才搬"，不覆盖用户在新版本里改过的东西。
-      const newFile = path.join(USER_DATA_DIR, 'settings.json');
-      const oldFile = path.join(legacyDir, 'settings.json');
-      const countChecked = (q) => ['regular', 'pve', 'pvps']
-        .reduce((s, m) => s + ((((q && q.byMode || {})[m] || {}).checked || []).length), 0);
-      let merged = null;
-      if (fs.existsSync(newFile) && fs.existsSync(oldFile)) {
-        try {
-          const nw = JSON.parse(fs.readFileSync(newFile, 'utf8'));
-          const od = JSON.parse(fs.readFileSync(oldFile, 'utf8'));
-          merged = { ...od, ...nw };   // 新配置的字段优先（版本可能更新）
-          if (countChecked(nw.quests) === 0 && countChecked(od.quests) > 0) {
-            merged.quests = od.quests;
-            console.log('[userdata] 任务进度从旧目录补回', countChecked(od.quests), '个勾选');
-          }
-          if (od.hideoutLevelsByMode && !Object.keys(nw.hideoutLevelsByMode || {}).length) {
-            merged.hideoutLevelsByMode = od.hideoutLevelsByMode;
-          }
-        } catch (e) {
-          console.error('[userdata] 配置合并失败（保留新配置）:', (e && e.message) || e);
-        }
-      }
-      for (const name of fs.readdirSync(legacyDir)) {
-        if (name === 'settings.json' && fs.existsSync(newFile)) continue;
-        const src = path.join(legacyDir, name);
-        const dst = path.join(USER_DATA_DIR, name);
-        if (fs.existsSync(dst)) continue;   // 新目录已有就不覆盖
-        try { fs.renameSync(src, dst); } catch {}
-      }
-      if (merged) fs.writeFileSync(newFile, JSON.stringify(merged, null, 2));
-      // 旧目录空了就删掉，别留一个误导人的空壳
-      try { if (!fs.readdirSync(legacyDir).length) fs.rmdirSync(legacyDir); } catch {}
-      console.log('[userdata] 旧目录内容已并入 Aquamap_data');
-    }
-  }
-} catch (e) {
-  // TAKOV_USER_DATA 指定时是主动跳过（不是失败），别打误导人的日志
-  if (e && e.skip) { /* 隔离目录：本来就不该迁移 */ }
-  else {
-    // 迁移失败（目录被占用 / 跨盘）不阻塞启动，继续用新目录
-    console.error('[userdata] 旧目录迁移失败，继续用新目录:', (e && e.message) || e);
-  }
-}
+// 不移动旧目录，不合并已有设置。指定隔离目录时，来源列表始终为空。
+for (const dir of legacyUserDataDirs) migrateUserData(dir, USER_DATA_DIR);
 
 app.setPath('userData', USER_DATA_DIR);
 
@@ -949,7 +896,7 @@ function noteGpuDegradedIfNeeded(info) {
 // PID 文件里 —— 也就是说 HANDOFF 里说的"靠 chromium-debug.log 定位 CHECK"，
 // 其实一直采不到（那份文件里 viz/child 的行是 0 条）。
 //
-// 所以这里把 CWD 挪到 `%ProgramData%\AquaMap\chromium-child`：子进程继承 CWD，
+// 所以这里把 CWD 挪到 `%ProgramData%\SunMap\chromium-child`：子进程继承 CWD，
 // PID 文件落到固定位置、能翻；顺手把根目录已经堆下的历史残留清掉。
 // **必须在建任何窗口之前**（GPU 进程是建窗时才 spawn 的）。
 // 这时 appLog 还在 TDZ（它依赖 4200 行附近的队列变量），所以先缓冲，ready 后再吐进日志。
@@ -971,7 +918,7 @@ const CHILD_LOG_SETUP = isolateChildCwd({
  *
  * 只归档一次（自动重启会走两遍模块初始化，第二次别再复制一份空的）。
  *
- * 落点：`Aquamap_data\diagnostics\<YYYYMMDD-HHmmss>\`
+ * 落点：`SunMap_data\diagnostics\<YYYYMMDD-HHmmss>\`
  *   summary.txt      直接看这个，里面是 FATAL/CHECK 关键行 + 运行环境
  *   app.log          上次运行的完整运行日志
  *   chromium.log     浏览器进程的 Chromium 日志尾部
@@ -990,7 +937,7 @@ function archiveDiagOnce() {
     return diag.archiveRunEvidence({
       destRoot: path.join(USER_DATA_DIR, 'diagnostics'),
       appLog: path.join(USER_DATA_DIR, 'app.log'),
-      chromiumLog: path.join(process.env.ProgramData || 'C:\\ProgramData', 'AquaMap', 'chromium-debug.log'),
+      chromiumLog: path.join(process.env.ProgramData || 'C:\\ProgramData', 'SunMap', 'chromium-debug.log'),
       childDir: (() => { try { return require('./src/child-log-dir').pickChildLogDir(); } catch { return ''; } })(),
       keepRuns,
       env: diag.collectEnv({
@@ -1015,7 +962,7 @@ let diagArchived = false;
 // **路径必须是纯英文**：Chromium 写日志不认非 ASCII 路径 —— 实测放中文目录（G:\地图\…）下
 // 文件压根不生成；而用户的数据目录常在 D:\淼\ 这种中文路径下，等于白开。
 // ProgramData 是英文且可写（OCR 缓存也在这儿）。
-const CHROMIUM_LOG = path.join(process.env.ProgramData || 'C:\\ProgramData', 'AquaMap', 'chromium-debug.log');
+const CHROMIUM_LOG = path.join(process.env.ProgramData || 'C:\\ProgramData', 'SunMap', 'chromium-debug.log');
 try {
   const logDir = path.dirname(CHROMIUM_LOG);
   try { fs.mkdirSync(logDir, { recursive: true }); } catch {}
@@ -1029,9 +976,7 @@ try {
   }
 } catch {}
 
-if (!process.env.TAKOV_USER_DATA) migrateUserData(USER_DATA_FALLBACK, USER_DATA_DIR);
-
-const APP_TITLE = '淼图-Aqua Map';
+const APP_TITLE = '林瞳阳地图';
 const REPO_ROOT = __dirname;
 // 打包后（electron-builder）外部可执行文件放在 resources/ 根目录（通过 extraResources），
 // 运行时用 process.resourcesPath 定位；开发环境用 __dirname。app.isPackaged 判断是否已打包。
@@ -1049,8 +994,8 @@ const OCR_TMP_DIR = path.join(app.getPath('userData'), 'ocr-tmp');
 // C:\Users\张默涵\... 解成乱码，导致 Image.open 失败。放 ProgramData 后旧 helper 也能读。
 const QUEST_SHOT_TMP_ROOT = (() => {
   const programData = process.env.ProgramData || 'C:\\ProgramData';
-  const candidate = path.join(programData, 'AquaMap', 'quest-shot');
-  return /^[\x00-\x7F]+$/.test(candidate) ? candidate : 'C:\\AquaMapCache\\quest-shot';
+  const candidate = path.join(programData, 'SunMap', 'quest-shot');
+  return /^[\x00-\x7F]+$/.test(candidate) ? candidate : 'C:\\SunMapCache\\quest-shot';
 })();
 let annoSaveTimer = null;
 function flushAnnotations() {
@@ -1105,8 +1050,8 @@ const OCR_POPUP_GAP = 20;
 // PP-OCRv5 常驻识别服务。
 // 开发态用本地构建输出，打包态用 extraResources 中的同目录模型和 DLL。
 const ONNX_OCR_BIN = app.isPackaged
-  ? path.join(RES_DIR, 'ocr_onnx', 'AquamapOcr.exe')
-  : path.join(REPO_ROOT, 'ocr-helper', 'onnx', 'out', 'AquamapOcr.exe');
+  ? path.join(RES_DIR, 'ocr_onnx', 'SunMapOcr.exe')
+  : path.join(REPO_ROOT, 'ocr-helper', 'onnx', 'out', 'SunMapOcr.exe');
 
 // 保持既有调用点与 wire 协议。进程只在关功能、退出或异常时停止。
 let paddleProc = null;
@@ -2891,7 +2836,7 @@ function detectGameDirs() {
 // 游戏快捷键（OCR 查价 / 雷达 / 大地图）
 // ---------------------------------------------------------------------------
 // 裸键走非拦截监听，功能键和组合键走桌面级系统热键。
-// Aquamap 内统一由渲染层派发，输入控件可正常收到键盘事件。
+// SunMap 内统一由渲染层派发，输入控件可正常收到键盘事件。
 const HOTKEY_SLOTS = {
   ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null },      // 当前真正注册成功的键（null = 没注册上）
   autoShotHotkey: { label: '自动截图开关', now: null, extra: [], prevWant: null, err: null },
@@ -4905,7 +4850,7 @@ function clearLetterHotkey(name) { letterHotkeys.delete(name); }
 function registerLetterHotkey(name, key, action) {
   letterHotkeys.set(name, { name, key: shortcutIdentity(key), action, lastAt: 0, busy: false });
 }
-function aquamapFocused() {
+function sunmapFocused() {
   try { return !!BrowserWindow.getFocusedWindow(); } catch { return false; }
 }
 
@@ -4915,7 +4860,7 @@ function miniVisibleForHotkeys() {
 
 // 只对匹配的裸键检查前台，未匹配的按键直接返回。
 async function handleLetterHotkey(e) {
-  if (!letterHotkeys.size || aquamapFocused()) return;
+  if (!letterHotkeys.size || sunmapFocused()) return;
   const key = eventShortcut(getHookKeys().get(e.keycode), e);
   if (!key) return;
   const entry = [...letterHotkeys.values()].find(binding => binding.key === key);
@@ -4923,14 +4868,14 @@ async function handleLetterHotkey(e) {
   entry.busy = true;
   try {
     const foreground = miniVisibleForHotkeys() ? null : await gameForegroundNow();
-    if (aquamapFocused() || letterHotkeys.get(entry.name) !== entry) return;
+    if (sunmapFocused() || letterHotkeys.get(entry.name) !== entry) return;
     if (foreground !== true && !miniVisibleForHotkeys()) return;
     entry.lastAt = Date.now();
     entry.action({ mouseLockedTrusted: true });
   } catch {} finally { entry.busy = false; }
 }
 
-// Aquamap 键盘入口来自渲染层，只有焦点窗口的主 frame 可以派发。
+// SunMap 键盘入口来自渲染层，只有焦点窗口的主 frame 可以派发。
 function dispatchLocalHotkey(e, input) {
   const win = BrowserWindow.getFocusedWindow();
   if (!win || win.webContents !== e.sender || e.senderFrame !== e.sender.mainFrame) return;
@@ -5049,7 +4994,7 @@ function bindInputHook() {
     onFitnessKeyDown(e.keycode);
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keydown(e);
     if (backpackDismissKey(e.keycode, UiohookKey, settings, e.altKey)
-        && (e.keycode === UiohookKey.Escape || (inRaidNow() && !aquamapFocused()))) backpackHud.close();
+        && (e.keycode === UiohookKey.Escape || (inRaidNow() && !sunmapFocused()))) backpackHud.close();
     else if (UiohookKey.Tab != null && e.keycode === UiohookKey.Tab) backpackHud.clearGrid();
     if (isCtrlKey(e.keycode)) ctrlDown = true;
     if (KEEP_KEY.has(e.keycode)) return;
@@ -5318,7 +5263,7 @@ function ensureAppTray() {
       }).catch(() => {});
     }
     appTray = new Tray(icon);
-    appTray.setToolTip('淼图 Aqua Map');
+    appTray.setToolTip('林瞳阳地图 (SunMap)');
     const menu = Menu.buildFromTemplate([
       { label: '显示主界面', click: () => { if (mainWin && !mainWin.isDestroyed()) { mainWin.show(); mainWin.focus(); } } },
       { type: 'separator' },
@@ -5362,7 +5307,7 @@ let rendererCrashes = 0;
  * 清理 Chromium 缓存。
  *
  * 为什么：用户 2026-11-25 五个人黑屏（0x80000003，渲染进程首帧后崩），而本地全新
- * 数据目录跑打包版**完全正常**。差异就在 Aquamap_data 里的旧缓存 —— 升级用户的
+ * 数据目录跑打包版**完全正常**。差异就在 SunMap_data 里的旧缓存 —— 升级用户的
  * Cache / GPUCache / Code Cache 是上个版本留下的，损坏后会让渲染进程 CHECK 失败。
  * 只清缓存，不动 Local Storage / settings（用户配置和标注必须留着）。
  */
@@ -5909,8 +5854,8 @@ function readWindowState(command) {
     const { createWindowState } = require('./src/window-state.local');
     localWindowState = createWindowState({
       executable: app.isPackaged
-          ? path.join(process.resourcesPath, 'AquamapWindowState.exe')
-          : path.join(__dirname, 'resources', 'AquamapWindowState.exe'),
+          ? path.join(process.resourcesPath, 'SunMapWindowState.exe')
+          : path.join(__dirname, 'resources', 'SunMapWindowState.exe'),
       log: appLog,
     });
   }
@@ -6115,12 +6060,12 @@ function createBigMapWindow() {
 function gameForegroundNow() { return readWindowState('foreground'); }
 function mouseLockedNow() { return readWindowState('mouse'); }
 
-// 系统热键覆盖桌面，兼容游戏 Raw Input；Aquamap 获得焦点时释放给 DOM 输入控件。
+// 系统热键覆盖桌面，兼容游戏 Raw Input；SunMap 获得焦点时释放给 DOM 输入控件。
 let foregroundHotkeyGate = null;
 let systemHotkeyTimer = null;
 function getForegroundHotkeyGate() {
   if (!foregroundHotkeyGate) foregroundHotkeyGate = createSystemHotkeyGate({
-    appFocused: aquamapFocused,
+    appFocused: sunmapFocused,
     list: () => Object.entries(HOTKEY_SLOTS).filter(([, slot]) => slot.system && slot.action && slot.now)
       .map(([name, slot]) => ({ name, accel: slot.now, action: () => invokeSlotHotkey(slot) })),
     register: (accel, action) => globalShortcut.register(accel, action),
@@ -7489,7 +7434,7 @@ async function triggerOcrPrice() {
 
 const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;   // 6 小时内不重复检查
 const UPDATE_DIR = path.join(USER_DATA_DIR, 'updates');
-// 发布页从 update-check 里取：那边支持 AQUAMAP_UPDATE_REPO 覆盖，这里不再写死第二份地址
+// 发布页从 update-check 里取：那边支持 SUNMAP_UPDATE_REPO 覆盖，这里不再写死第二份地址
 // （两份写死最容易出的错就是"换了仓库只改了一处"—— 检查走了新仓库、兜底链接还在老仓库）。
 const UPDATE_PAGE = updateCheck.RELEASES_PAGE;
 
@@ -7542,7 +7487,7 @@ function pushUpdateState(win) {
 // Keep update routing separate from rooms and data refreshes. The redirect
 // fallback must use the same session as fetch or it can bypass a manual proxy.
 async function updateTransport() {
-  const isolated = session.fromPartition('aquamap-update', { cache: false });
+  const isolated = session.fromPartition('sunmap-update', { cache: false });
   await isolated.setProxy(updateCheck.proxyConfig(settings.updateProxyMode, settings.updateProxyAddress));
   await isolated.closeAllConnections();
   return { netFetch: isolated.fetch.bind(isolated),
@@ -7708,16 +7653,16 @@ async function applyUpdateAndRestart() {
     const built = updateApply.buildPlan(stagingDir, targetDir);
     if (!built.ok) throw new Error('生成替换计划失败：' + built.error);
 
-    // 更新器本体：electron-builder 把它放在 `resources/updater/aquamap-updater.exe`
+    // 更新器本体：electron-builder 把它放在 `resources/updater/sunmap-updater.exe`
     // （见 package.json extraResources）。它不能就地运行 —— 替换时要覆盖程序目录里的 exe，
     // 自己也在那个目录里 ，运行中的文件删不掉/换不掉，所以先复制到用户数据目录再启动它。
     const bundled = app.isPackaged
-      ? path.join(process.resourcesPath, 'updater', 'aquamap-updater.exe')
-      : path.join(__dirname, 'updater', 'out', 'aquamap-updater.exe');
-    if (!fs.existsSync(bundled)) throw new Error('找不到更新器 aquamap-updater.exe（打包时漏了 extraResources？）');
+      ? path.join(process.resourcesPath, 'updater', 'sunmap-updater.exe')
+      : path.join(__dirname, 'updater', 'out', 'sunmap-updater.exe');
+    if (!fs.existsSync(bundled)) throw new Error('找不到更新器 sunmap-updater.exe（打包时漏了 extraResources？）');
     const runnerDir = path.join(UPDATE_DIR, 'runner');
     fs.mkdirSync(runnerDir, { recursive: true });
-    const runner = path.join(runnerDir, 'aquamap-updater.exe');
+    const runner = path.join(runnerDir, 'sunmap-updater.exe');
     fs.copyFileSync(bundled, runner);
 
     const exeName = path.basename(process.execPath);
@@ -9720,7 +9665,7 @@ app.whenReady().then(async () => {
   // 小地图雷达开关（默认 F6）：按一下等同顶栏「小地图雷达」按钮
   applyMiniHotkey(settings.miniHotkey);
   applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => { toggleBigMap(true, o); });
-  // 系统热键在桌面和 Aquamap 的 DOM 派发间切换。
+  // 系统热键在桌面和 SunMap 的 DOM 派发间切换。
   syncSystemHotkeysForForeground();
   app.on('browser-window-focus', () => {
     foregroundHotkeyGate?.releaseAll();

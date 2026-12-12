@@ -6,7 +6,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>aquamap-updater</AssemblyName>
+    <AssemblyName>sunmap-updater</AssemblyName>
     <!-- 打成单文件：更新器要能独立于安装目录存在（它得在主程序退出后干活） -->
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>

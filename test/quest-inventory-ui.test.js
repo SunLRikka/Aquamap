@@ -359,7 +359,7 @@ test('actual preload and registered main handlers persist only the sidecar and r
   const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor } = require('../src/quest-inventory');
   const { questSlice, hideoutSlice, recipeMode, isMode } = require('../src/game-mode');
   const { taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds } = require('../src/ocr-needs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aquamap-ui-integration-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-ui-integration-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const original = { 'settings.json': '{"synthetic":true}', 'annotations.json': '{}', 'state.json': '{"synthetic":true}' };
   for (const [name, bytes] of Object.entries(original)) fs.writeFileSync(path.join(dir, name), bytes);

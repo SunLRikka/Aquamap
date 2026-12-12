@@ -12,10 +12,10 @@ const root = path.resolve(__dirname, '..');
 
 test('真实发行 ZIP 入口排除运行过的便携目录和旧备份，保留助手原字节', t => {
   const tempRoot = path.resolve(os.tmpdir());
-  const fixture = fs.mkdtempSync(path.join(tempRoot, 'aquamap-zip-private-'));
+  const fixture = fs.mkdtempSync(path.join(tempRoot, 'sunmap-zip-private-'));
   t.after(() => {
     assert.equal(path.dirname(path.resolve(fixture)), tempRoot);
-    assert.ok(path.basename(fixture).startsWith('aquamap-zip-private-'));
+    assert.ok(path.basename(fixture).startsWith('sunmap-zip-private-'));
     fs.rmSync(fixture, { recursive: true, force: true });
   });
   function put(rel, content) {
@@ -29,12 +29,13 @@ test('真实发行 ZIP 入口排除运行过的便携目录和旧备份，保留
   const version = '0.0.0-private-fixture';
   put('package.json', JSON.stringify({ version }));
   const prefix = 'dist/win-unpacked/';
-  const helper = fs.readFileSync(path.join(root, 'resources/AquamapWindowState.exe'));
+  const helper = fs.readFileSync(path.join(root, 'resources/SunMapWindowState.exe'));
   const publicFiles = new Map([
-    ['AquaMap.exe', Buffer.from('synthetic application')],
+    ['SunMap.exe', Buffer.from('synthetic application')],
+    ['resources/LICENSE-SunMap.txt', fs.readFileSync(path.join(root, 'LICENSE'))],
     ['resources/app.asar', Buffer.from('synthetic app archive')],
-    ['resources/AquamapWindowState.exe', helper],
-    ['resources/updater/aquamap-updater.exe', Buffer.from('synthetic updater')],
+    ['resources/SunMapWindowState.exe', helper],
+    ['resources/updater/sunmap-updater.exe', Buffer.from('synthetic updater')],
     ...REQUIRED.map(name => [`resources/ocr_onnx/${name}`, Buffer.from(`synthetic OCR: ${name}`)]),
   ]);
   for (const [rel, bytes] of publicFiles) put(prefix + rel, bytes);
@@ -55,14 +56,14 @@ test('真实发行 ZIP 入口排除运行过的便携目录和旧备份，保留
     put(`${prefix}${dir}.quest-inventory-backup-v1.tmp-partial/manifest.json`, sentinel);
   }
   put(`${prefix}custom-userdata.quest-inventory-backup-v1/source-0/settings.json`, sentinel);
-  put(`${prefix}resources/app.asar.aquamap-local-original`, sentinel);
+  put(`${prefix}resources/app.asar.sunmap-local-original`, sentinel);
   put(`${prefix}chromium-debug.log`, sentinel);
-  for (const rel of ['output/phase1-regression/result.txt', 'resources/test-artifacts/check.txt', 'resources/temp/stale.txt', 'resources/backups/old.json', 'resources/app.asar.unpacked/data/custom-quest-progress.json', 'resources/nested/last.log', 'resources/nested/file.tmp', 'resources/nested/Aquamap_data/settings.json']) put(prefix + rel, sentinel);
+  for (const rel of ['output/phase1-regression/result.txt', 'resources/test-artifacts/check.txt', 'resources/temp/stale.txt', 'resources/backups/old.json', 'resources/app.asar.unpacked/data/custom-quest-progress.json', 'resources/nested/last.log', 'resources/nested/file.tmp', 'resources/nested/SunMap_data/settings.json']) put(prefix + rel, sentinel);
   const env = { ...process.env };
   delete env.GITHUB_OUTPUT;
   const args = [path.join(fixture, 'tools/make-release-zip.js'), '--notes', 'synthetic privacy regression'];
   const run = () => execFileSync(process.execPath, args, { cwd: fixture, env, encoding: 'utf8', stdio: 'pipe' });
-  const zipPath = path.join(fixture, 'dist', `AquaMap-${version}-win-x64.zip`);
+  const zipPath = path.join(fixture, 'dist', `SunMap-${version}-win-x64.zip`);
   const fatal = expected => {
     assert.throws(run, error => error.status === 1 && expected.test(error.stderr));
     assert.equal(fs.existsSync(zipPath), false);

@@ -114,7 +114,7 @@ const SUITES = [
   {
     id: 'exe-cdp', title: '打包版深检（标记/赛季/截图查看器/雷达）',
     script: 'verify-exe-cdp.js', kind: 'attach', group: 'pkg',
-    manual: 'dist\\win-unpacked\\淼图-Aqua Map.exe --remote-debugging-port=9222\n  node tools/verify-exe-cdp.js',
+    manual: 'dist\\win-unpacked\\SunMap.exe --remote-debugging-port=9222\n  node tools/verify-exe-cdp.js',
   },
   { id: 'server-exe', title: '服务端 exe 端到端', script: 'verify-server-exe.js', kind: 'manual', group: 'pkg', manual: 'npm run dist:server && node tools/verify-server-exe.js' },
   { id: 'server-image', title: '服务端镜像内容（照 Dockerfile 复刻）', script: 'verify-server-image.js', kind: 'manual', group: 'pkg', manual: 'node tools/verify-server-image.js' },

@@ -171,7 +171,7 @@ function recordAudit(snapshot) {
   audit.limitations = [...new Set([...(audit.limitations || []), 'Regional geometry is visually sampled; other floors and in-game spawn locations are unverified.', 'Room fit residuals measure registered footprint, not independent interior-wall or in-game accuracy.'])];
 }
 
-// Produce standalone SVGs over the actual Aqua Map base floor. Red denotes
+// Produce standalone SVGs over the actual SunMap base floor. Red denotes
 // previous position, cyan the candidate, yellow a registered wall control.
 function renderVerification(before, after, maps, output) {
   fs.mkdirSync(output, { recursive: true });

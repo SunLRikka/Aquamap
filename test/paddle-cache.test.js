@@ -64,8 +64,8 @@ test('pickPaddleCacheDir 会建目录并确认可写', () => {
 
 test('主进程使用包内 ONNX 助手，不再初始化旧 Paddle 模型缓存', () => {
   const main = read('main.js');
-  assert.ok(/path\.join\(RES_DIR, 'ocr_onnx', 'AquamapOcr\.exe'\)/.test(main), '缺少包内 ONNX 助手路径');
-  assert.ok(/path\.join\(REPO_ROOT, 'ocr-helper', 'onnx', 'out', 'AquamapOcr\.exe'\)/.test(main), '缺少开发目录 ONNX 助手路径');
+  assert.ok(/path\.join\(RES_DIR, 'ocr_onnx', 'SunMapOcr\.exe'\)/.test(main), '缺少包内 ONNX 助手路径');
+  assert.ok(/path\.join\(REPO_ROOT, 'ocr-helper', 'onnx', 'out', 'SunMapOcr\.exe'\)/.test(main), '缺少开发目录 ONNX 助手路径');
   assert.ok(!/src\/paddle-cache|PADDLE_PDX_CACHE_HOME|seedPaddleModels/.test(main), '仍初始化旧模型缓存');
 });
 

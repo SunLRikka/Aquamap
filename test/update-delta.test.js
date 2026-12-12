@@ -10,7 +10,7 @@ const { buildDelta } = require('../tools/make-release-delta');
 const { walk, writeZip } = require('../tools/make-release-zip');
 
 function fixture(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aquamap-delta-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-delta-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const root = path.join(dir, 'installed'), next = path.join(dir, 'candidate');
   for (const target of [root, next]) {
@@ -25,8 +25,8 @@ function fixture(t) {
   const manifest = buildDelta(root, src, from, to, delta);
   assert.ok(manifest.files.every(f => f.after.length === 64));
   const patch = fs.readFileSync(delta);
-  const asset = (name, data) => ({ name, size: data.length, browser_download_url: 'https://github.com/SunLRikka/Aquamap/releases/download/v2.8.0/' + name });
-  const assets = [asset('AquaMap-2.7.0-to-2.8.0-win-x64.delta', patch), asset('AquaMap-2.8.0-win-x64.zip', zip)];
+  const asset = (name, data) => ({ name, size: data.length, browser_download_url: 'https://github.com/SunLRikka/SunMap/releases/download/v2.8.0/' + name });
+  const assets = [asset('SunMap-2.7.0-to-2.8.0-win-x64.delta', patch), asset('SunMap-2.8.0-win-x64.zip', zip)];
   const meta = { tag_name: 'v' + to, assets, body: `${digest(zip)}  ${assets[1].name}\n${digest(patch)}  ${assets[0].name}` };
   return { root, next, dest, delta, from, to, zip, patch, meta, release: normalizeRelease(meta, from), size: zip.length, sha256: digest(zip) };
 }

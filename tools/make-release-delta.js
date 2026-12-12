@@ -85,8 +85,8 @@ function buildDelta(root, zip, from, to, dest) {
 
 async function main() {
   const [root, from, to] = process.argv.slice(2);
-  const zip = `dist/AquaMap-${to}-win-x64.zip`;
-  const delta = `dist/AquaMap-${from}-to-${to}-win-x64.delta`;
+  const zip = `dist/SunMap-${to}-win-x64.zip`;
+  const delta = `dist/SunMap-${from}-to-${to}-win-x64.delta`;
   const manifest = buildDelta(root, zip, from, to, delta);
   if (!manifest) return console.log('Runtime changed or no savings. Full ZIP only.');
   const dest = `${delta}.check`;

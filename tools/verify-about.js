@@ -4,11 +4,11 @@
  *
  * 用户要求：标题去掉"离线"、左上角去掉"纯本地"、新增关于页面（GitHub 地址 + 功能简介）。
  * 这里用 CDP 真点一遍：
- *   1) 窗口标题与左上角标题都是「淼图-Aqua Map」，页面里没有"塔科夫离线地图"
+ *   1) 窗口标题与左上角标题都是「林瞳阳地图」，页面里没有"塔科夫离线地图"
  *   2) 顶栏那个"纯本地"胶囊徽标已经没了
  *   3) 顶栏「关于」能打开关于弹窗，版本号 = package.json 里的版本
- *   4) 关于弹窗里有 GitHub 地址、功能简介（含"房间联机"）与"默认不联网"说明
- *   5) 点原项目地址不会在窗口里跳转，而是交给系统浏览器（打桩 api.openExternal 验证）
+ *   4) 关于弹窗里有 GitHub 地址、功能简介（含"房间联机"）与"可离线使用"说明
+ *   5) 点问题反馈不会在窗口里跳转，而是交给系统浏览器（打桩 api.openExternal 验证）
  *   6) 「知道了」能关掉
  *   7) 设置弹窗左下角的「关于」也能进（且设置弹窗会先关掉，不叠两层 modal）
  *
@@ -105,8 +105,8 @@ function check(name, ok, detail) {
     headerText: (document.querySelector('.topbar') || {}).textContent || '',
     html: document.documentElement.innerHTML.includes('塔科夫离线地图'),
   })`);
-  check('窗口标题是「淼图-Aqua Map」', brand.docTitle === '淼图-Aqua Map', brand.docTitle);
-  check('左上角标题是「淼图-Aqua Map」', brand.h1 === '淼图-Aqua Map', brand.h1);
+  check('窗口标题是「林瞳阳地图」', brand.docTitle === '林瞳阳地图', brand.docTitle);
+  check('左上角标题是「林瞳阳地图」', brand.h1 === '林瞳阳地图', brand.h1);
   check('页面里不再出现「塔科夫离线地图」', brand.html === false);
   check('左上角「纯本地」徽标已移除', brand.tag === false && !brand.headerText.includes('纯本地'));
 
@@ -115,7 +115,7 @@ function check(name, ok, detail) {
   await sleep(400);
   const about = await ev(`(() => {
     const dlg = document.querySelector('#about-dialog');
-    const repo = document.querySelector('#about-repo');
+    const repo = document.querySelector('#about-issues');
     const myRepo = document.querySelector('#about-myrepo');
     const feats = [...document.querySelectorAll('.about-feats li')].map((li) => li.textContent.trim());
     return {
@@ -132,33 +132,33 @@ function check(name, ok, detail) {
   })()`);
   check('顶栏「关于」能打开关于弹窗', about.open === true);
   check('弹窗里显示版本号', about.ver === `v${version}`, `${about.ver}（package.json ${version}）`);
-  check('弹窗里有本项目地址', about.myRepoHref === 'https://github.com/SunLRikka/Aquamap', about.myRepoHref);
-  check('弹窗里有原项目地址', about.repoHref === 'https://github.com/NepPure/tarkov-offline-map', about.repoHref);
-  check('弹窗里写了 QQ 群号', about.qq.trim() === '1048014387', about.qq.trim() || '没有');
+  check('弹窗里有本项目地址', about.myRepoHref === 'https://github.com/SunLRikka/SunMap', about.myRepoHref);
+  check('弹窗里有问题反馈', about.repoHref === 'https://github.com/SunLRikka/SunMap/issues', about.repoHref);
+  check('未保留旧群入口', !about.qq);
   check('功能简介条目齐全（≥7 条且含房间联机）', about.feats.length >= 7 && about.feats.some((t) => t.includes('房间联机')), `${about.feats.length} 条`);
-  check('写明「默认不联网」', /默认不联网/.test(about.note), about.note.slice(0, 40) + '…');
+  check('写明「可离线使用」', /可离线使用/.test(about.note), about.note.slice(0, 40) + '…');
   check('有一句话简介', about.desc.length > 30, `${about.desc.length} 字`);
   await shot('about-page.png');
 
-  // 3) 原项目地址：只验证"挂了点击处理、且不会在窗口里跳转"。
+  // 3) 问题反馈：只验证"挂了点击处理、且不会在窗口里跳转"。
   //    注意：**不能真点**——contextBridge 暴露的 api 对象是冻结的，打桩改不掉，
   //    真点就会调用 shell.openExternal 打开用户的浏览器（第一次跑验收时真的弹了个 GitHub 标签页）。
   const linkInfo = await ev(`(() => {
-    const a = document.querySelector('#about-repo');
+    const a = document.querySelector('#about-issues');
     return { href: a.getAttribute('href'), target: a.getAttribute('target'), listeners: null };
   })()`);
   const listeners = await cdp(ws, [
     [
       'Runtime.evaluate',
       {
-        expression: `Object.keys(getEventListeners(document.querySelector('#about-repo')) || {}).join(',')`,
+        expression: `Object.keys(getEventListeners(document.querySelector('#about-issues')) || {}).join(',')`,
         returnByValue: true,
         includeCommandLineAPI: true,
       },
     ],
   ]).then((r) => r[0]);
-  check('原项目地址指向上游仓库', linkInfo.href === 'https://github.com/NepPure/tarkov-offline-map', linkInfo.href);
-  check('原项目地址挂了点击处理（交给系统浏览器，不在窗口里跳转）', /click/.test(String(listeners)), `listeners=${listeners}`);
+  check('问题反馈指向项目 Issues', linkInfo.href === 'https://github.com/SunLRikka/SunMap/issues', linkInfo.href);
+  check('问题反馈挂了点击处理（交给系统浏览器，不在窗口里跳转）', /click/.test(String(listeners)), `listeners=${listeners}`);
 
   // 4) 关闭
   await ev(`document.querySelector('#about-ok').click()`);
