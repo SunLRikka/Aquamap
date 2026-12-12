@@ -110,16 +110,25 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
     // equipment card's screen footprint does not encode the item's grid size.
     // The equipped rig's icon sits to the left of its first contents grid and
     // scrolls with it. The three 6B45 rigs share the same short label.
-    const rigTop = rig.length ? Math.min(...rig.map(grid => grid.y)) - at(3) : 0;
-    if (rigTop >= viewTop && excludedEquipment?.rig !== true) {
-      regions.push({ x: own, y: rigTop, w: at(170), h: at(167), source: 'equipment',
-        container: 'rig', cell, equipmentTypes: ['rig'] });
+    for (const [container, contents] of [['rig', rig], ['backpack', backpack]]) {
+      if (!contents.length || excludedEquipment?.[container]) continue;
+      const y = Math.min(...contents.map(grid => grid.y)) - at(2);
+      if (y < viewTop || y + at(172) > viewBottom) continue;
+      regions.push({ x: own - at(1), y, w: at(172), h: at(172), source: 'equipment',
+        container, cell, equipmentTypes: [container] });
+    }
+    // 特殊栏跟随口袋滚动，三格之间有间隙，不能按连续的背包网格推算。
+    for (const [index, dx] of [387, 485, 584].entries()) {
+      const container = `special${index + 1}`;
+      if (excludedEquipment?.[container]) continue;
+      regions.push({ x: own + at(dx), y: pockets.y - at(2), w: at(89), h: at(90),
+        source: 'equipment', container, cell, equipmentTypes: ['specialSlot'] });
     }
     const slots = [
-      ['earpiece', -788, 220, 170, 167, ['headphones']],
-      ['headwear', -543, 220, 170, 167, ['helmet', '6ae86466726040b858086332']],
+      ['earpiece', -789, 221, 172, 172, ['headphones']],
+      ['headwear', -543, 221, 172, 172, ['helmet', '6ae86466726040b858086332']],
       ['faceCover', -297, 220, 170, 167, ['helmet', '6ae86466726040b858086332', '6ae867bee0a2cd1aac055edf', '6ae867bd630aa29a5c055ede', '6ae867bf063e50592c055ee0', '6ae875046ff1388359032d4c']],
-      ['armband', -788, 442, 170, 75, ['5b3f15d486f77432d0509248']],
+      ['armband', -789, 443, 172, 63, ['5b3f15d486f77432d0509248']],
       ['armor', -543, 442, 170, 167, ['armor']],
       ['eyewear', -297, 442, 170, 167, ['glasses']],
       ['dogtag', -788, 547, 170, 73, ['6aa0113024680d57d406b661']],
@@ -129,7 +138,7 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
       ['scabbard', -297, 894, 170, 167, ['5447e1d04bdc2dff2f8b4567', '6ae864612cb831a2b808632e', '6ae86461a9a43f9f0608632f']],
     ];
     for (const [container, dx, y, w, h, equipmentTypes] of slots) {
-      if (excludedEquipment?.[container] === true) continue;
+      if (container === 'dogtag' ? excludedEquipment?.dogtag !== false : excludedEquipment?.[container] === true) continue;
       const box = { x: own + at(dx), y: at(y), w: at(w), h: at(h) };
       if (box.x < 0 || box.x + box.w > own || box.y + box.h > viewBottom) continue;
       regions.push({ ...box, source: 'equipment', container, cell, equipmentTypes });
@@ -150,4 +159,40 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
   return result('inventory', regions);
 }
 
-module.exports = { detectBackpackRegions };
+function isInsuredSlot({ width, height, pixels }, box, cell) {
+  const { x, y, w, h } = box;
+  const orange = (px, py) => {
+    if (px < 0 || py < 0 || px >= width || py >= height) return false;
+    const i = (py * width + px) * 4;
+    const b = pixels[i], g = pixels[i + 1], r = pixels[i + 2];
+    return r > 100 && g > 60 && r > g * 1.14 && r < g * 2 && g > b * 1.24;
+  };
+  const at = n => Math.round(n * cell / 84.16);
+  // One edge can belong to a neighbouring insured slot. Require three long edges.
+  function edge(horizontal, start, length, fixed) {
+    for (let d = -at(3); d <= at(3); d++) {
+      let count = 0;
+      for (let j = 1; j <= 16; j++) {
+        const p = start + Math.round(length * j / 17);
+        if (horizontal ? orange(p, fixed + d) : orange(fixed + d, p)) count++;
+      }
+      if (count >= 13) return true;
+    }
+    return false;
+  }
+  if ([edge(true, x, w, y), edge(true, x, w, y + h - 1), edge(false, y, h, x),
+    edge(false, y, h, x + w - 1)].filter(Boolean).length >= 3) return true;
+  // The hollow shield moves up one line when durability is shown below it.
+  for (const offset of [23, 41]) {
+    for (let dy = -at(4); dy <= at(4); dy++) for (let dx = -at(4); dx <= at(4); dx++) {
+      const cx = x + w - at(15) + dx, top = y + h - at(offset) + dy;
+      const hit = (u, v) => orange(cx + at(u), top + at(v));
+      if (!hit(0, 1) || hit(0, 6) || hit(-2, 5) || hit(2, 5)) continue;
+      if (hit(-4, 1) && hit(4, 1) && hit(-6, 5) && hit(6, 5)
+          && hit(-4, 10) && hit(4, 10) && (hit(0, 13) || hit(0, 14))) return true;
+    }
+  }
+  return false;
+}
+
+module.exports = { detectBackpackRegions, isInsuredSlot };

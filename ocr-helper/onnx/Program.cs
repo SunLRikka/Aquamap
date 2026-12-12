@@ -66,6 +66,8 @@ string Handle(string command)
         {
             using var document = JsonDocument.Parse(command);
             var root = document.RootElement;
+            if (root.TryGetProperty("gameClient", out var client) && client.ValueKind == JsonValueKind.True)
+                return JsonSerializer.Serialize(ScreenCapture.GetGameClient(), OcrJson.Default.GameClient);
             bool hasRaidHud = root.TryGetProperty("raidHud", out var raidHud);
             bool hasRaidRegion = root.TryGetProperty("raidScreen", out var raidRegion);
             if (hasRaidHud || hasRaidRegion)
@@ -198,8 +200,10 @@ static bool TryParseBox(IEnumerable<string> values, out int[]? box)
 internal sealed record OcrLine(string Text, float Confidence, int[][] Box);
 internal sealed record OcrReply(string Text, IReadOnlyList<OcrLine> Lines);
 internal sealed record OcrFailure(string Error);
+internal sealed record GameClient(int X, int Y, int Width, int Height);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(OcrReply))]
 [JsonSerializable(typeof(OcrFailure))]
+[JsonSerializable(typeof(GameClient))]
 internal partial class OcrJson : JsonSerializerContext;

@@ -3,14 +3,16 @@
 const BACKPACK_RESULT_CHANNEL = 'backpack-value:result';
 const BACKPACK_DISMISS_CHANNEL = 'backpack-value:dismiss';
 const DEFAULT_BACKPACK_VALUE_THRESHOLD = 10000;
-const BACKPACK_EQUIPMENT_SLOTS = Object.freeze(['earpiece', 'headwear', 'faceCover', 'armband', 'armor', 'rig', 'eyewear', 'dogtag', 'primary', 'secondary', 'holster', 'scabbard']);
+const BACKPACK_EQUIPMENT_SLOTS = Object.freeze(['earpiece', 'headwear', 'faceCover', 'armband', 'armor', 'rig', 'backpack',
+  'special1', 'special2', 'special3', 'eyewear', 'dogtag', 'primary', 'secondary', 'holster', 'scabbard']);
 const DEFAULT_BACKPACK_SETTINGS = Object.freeze({
   backpackValueEnabled: true,
   backpackValueThreshold: DEFAULT_BACKPACK_VALUE_THRESHOLD,
   backpackCloseOnTab: true,
   backpackGridEnabled: false,
   backpackHudEnabled: true,
-  excludedEquipment: Object.freeze({}),
+  backpackIgnoreInsured: false,
+  excludedEquipment: Object.freeze({ dogtag: true }),
   protectFirNeeds: true,
   protectNonFirNeeds: true,
   backpackHudScale: 1,
@@ -41,8 +43,9 @@ function normalizeBackpackSettings(patch = {}, current = DEFAULT_BACKPACK_SETTIN
       result[key] = {};
       for (const slot of BACKPACK_EQUIPMENT_SLOTS) {
         const next = Object.hasOwn(value ?? {}, slot) ? value[slot] : undefined;
-        const prior = Object.hasOwn(previous ?? {}, slot) && previous[slot] === true;
-        if (typeof next === 'boolean' ? next : prior) result[key][slot] = true;
+        const prior = previous?.[slot];
+        const excluded = typeof next === 'boolean' ? next : typeof prior === 'boolean' ? prior : fallback[slot] === true;
+        if (excluded || fallback[slot]) result[key][slot] = excluded;
       }
     } else if (key === 'backpackValueThreshold') {
       result[key] = normalizeBackpackThreshold(value, normalizeBackpackThreshold(previous));

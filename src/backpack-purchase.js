@@ -21,11 +21,12 @@ function createBackpackPurchaseLookup({ mode, fetchedAt, snapshot, context, trad
     const fleaPrice = record.last;
     const fleaAllowed = !item.types?.includes('noFlea') && item.fleaAllowed !== false;
     if (fleaAllowed && positive(fleaPrice) && (record.offers == null || positive(record.offers))) {
-      const level = item.minFlea;
-      const state = !Number.isInteger(level) || level < 0 || (level > 0 && playerStatus?.pmcLevel == null) ? 'unknown'
-        : level > (playerStatus?.pmcLevel ?? 0) ? 'locked' : 'available';
-      const reason = state === 'locked' ? '需要 PMC Lv ' + level : state === 'unknown' ? '跳蚤解锁等级待确认' : '';
-      result.push({ source: 'flea', name: '跳蚤购入', price: fleaPrice, state, reason });
+      // 快照的 0 表示无额外物品限制，仍需达到跳蚤市场的基础等级。
+      const level = item.minFlea === 0 ? 15 : positive(item.minFlea) ? item.minFlea : null;
+      const state = !level || !positive(playerStatus?.pmcLevel) ? 'unknown'
+        : playerStatus.pmcLevel < level ? 'locked' : 'available';
+      const reason = state === 'locked' ? `需 Lv${level}` : state === 'unknown' && level ? `Lv${level} 可购` : '';
+      result.push({ source: 'flea', name: '跳蚤购入', price: fleaPrice, level, state, reason });
     }
 
     const cash = matchingSnapshot ? (matchingSnapshot[item.id] || []).map(row => ({

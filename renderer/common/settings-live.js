@@ -65,7 +65,12 @@ export const LIVE_FIELDS = [
   { sel: '#set-backpack-exclude-armor', path: 'excludedEquipment.armor', kind: 'bool' },
   { sel: '#set-backpack-exclude-rig', path: 'excludedEquipment.rig', kind: 'bool' },
   { sel: '#set-backpack-exclude-eyewear', path: 'excludedEquipment.eyewear', kind: 'bool' },
-  { sel: '#set-backpack-exclude-dogtag', path: 'excludedEquipment.dogtag', kind: 'bool' },
+  { sel: '#set-backpack-ignore-insured', path: 'backpackIgnoreInsured', kind: 'bool' },
+  { sel: '#set-backpack-exclude-backpack', path: 'excludedEquipment.backpack', kind: 'bool' },
+  { sel: '#set-backpack-exclude-special1', path: 'excludedEquipment.special1', kind: 'bool' },
+  { sel: '#set-backpack-exclude-special2', path: 'excludedEquipment.special2', kind: 'bool' },
+  { sel: '#set-backpack-exclude-special3', path: 'excludedEquipment.special3', kind: 'bool' },
+  { sel: '#set-backpack-exclude-dogtag', path: 'excludedEquipment.dogtag', kind: 'bool', fallback: true },
   { sel: '#set-backpack-exclude-primary', path: 'excludedEquipment.primary', kind: 'bool' },
   { sel: '#set-backpack-exclude-secondary', path: 'excludedEquipment.secondary', kind: 'bool' },
   { sel: '#set-backpack-exclude-holster', path: 'excludedEquipment.holster', kind: 'bool' },
@@ -202,7 +207,7 @@ export function paintBackpackSettings(doc, config) {
     const input = doc.querySelector(field.sel);
     if (!input) continue;
     const [key, slot] = field.path.split('.');
-    if (slot) input.checked = config[key]?.[slot] === true;
+    if (slot) input.checked = (config[key]?.[slot] ?? field.fallback) === true;
     else if (field.kind !== 'bool') input.value = String(config[key] ?? field.fallback);
     else if (typeof config[key] === 'boolean') input.checked = config[key];
     else if (typeof field.fallback === 'boolean') input.checked = field.fallback;

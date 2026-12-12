@@ -18,7 +18,9 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 
 test('背包装备复选框按单个槽生成增量，保护开关各自还原', async () => {
   const { fieldOf, patchFor, paintBackpackSettings } = await import('../renderer/common/settings-live.js');
-  const input = new Map(['primary', 'secondary', 'holster', 'scabbard'].map(slot => [`#set-backpack-exclude-${slot}`, {}]));
+  const slots = ['primary', 'secondary', 'holster', 'scabbard', 'dogtag', 'special1', 'special2', 'special3'];
+  const input = new Map(slots.map(slot => [`#set-backpack-exclude-${slot}`, {}]));
+  input.set('#set-backpack-ignore-insured', {});
   for (const kind of ['fir', 'non-fir']) input.set(`#set-backpack-protect-${kind}`, {});
   const doc = { querySelector: sel => input.get(sel) };
   paintBackpackSettings(doc, { excludedEquipment: { primary: true }, protectFirNeeds: false });
@@ -26,6 +28,15 @@ test('背包装备复选框按单个槽生成增量，保护开关各自还原',
   assert.equal(input.get('#set-backpack-exclude-secondary').checked, false);
   assert.equal(input.get('#set-backpack-protect-fir').checked, false);
   assert.equal(input.get('#set-backpack-protect-non-fir').checked, true);
+  assert.equal(input.get('#set-backpack-exclude-dogtag').checked, true);
+  paintBackpackSettings(doc, { excludedEquipment: { dogtag: false, special2: true }, backpackIgnoreInsured: true });
+  assert.equal(input.get('#set-backpack-exclude-dogtag').checked, false);
+  assert.equal(input.get('#set-backpack-ignore-insured').checked, true);
+  for (const slot of ['special1', 'special2', 'special3']) {
+    const sel = `#set-backpack-exclude-${slot}`;
+    assert.equal(input.get(sel).checked, slot === 'special2');
+    assert.deepStrictEqual(patchFor(fieldOf(sel), { checked: true }), { excludedEquipment: { [slot]: true } });
+  }
   assert.deepStrictEqual(patchFor(fieldOf('#set-backpack-exclude-primary'), { checked: false }),
     { excludedEquipment: { primary: false } });
   assert.deepStrictEqual(patchFor(fieldOf('#set-backpack-protect-non-fir'), { checked: false }),

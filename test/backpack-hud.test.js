@@ -91,13 +91,17 @@ test('Tab 可独立禁用且不拦截 Alt+Tab，Esc 始终收起', () => {
   assert.equal(backpackDismissKey(99, keys, {}), false);
 });
 
-test('格子层需要全屏截图大小与 DPI 一致', () => {
-  const { backpackGridBounds } = require('../src/backpack-hud');
+test('格子层保留负坐标副屏、窗口客户区和超宽截图裁切偏移，拒绝跨屏与过时尺寸', () => {
+  const { backpackGridLayout } = require('../src/backpack-hud');
   const bounds = { x: -1280, y: 8, width: 1280, height: 720 };
   const display = { bounds, scaleFactor: 1.5 };
-  assert.deepEqual(backpackGridBounds(display, { width: 1920, height: 1080 }), bounds);
-  assert.equal(backpackGridBounds(display, { width: 1910, height: 1080 }), null);
-  assert.equal(backpackGridBounds(display, { width: 1920, height: 900 }), null);
+  const origin = { x: -1920, y: 12 };
+  const client = { ...origin, width: 1920, height: 1080 };
+  assert.deepEqual(backpackGridLayout(client, client, display, origin), { bounds, offset: { x: 0, y: 0 } });
+  const wide = { x: -1813, y: 73, width: 1600, height: 720 };
+  assert.deepEqual(backpackGridLayout(wide, wide, display, origin).offset, { x: 267, y: 61 });
+  assert.equal(backpackGridLayout(wide, client, display, origin), null);
+  assert.equal(backpackGridLayout({ ...wide, x: -1100 }, wide, display, origin), null);
   assert.deepEqual(backpackHudBounds(bounds, { width: 600, height: 400 }), {
     x: -616, y: 312, width: 600, height: 400,
   });

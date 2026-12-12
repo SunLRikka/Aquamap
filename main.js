@@ -84,7 +84,7 @@ const { parseScreenshotFilename } = require('./src/parsers');
 const { createBackpackCropReader } = require('./src/backpack-value-crops');
 const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors } = require('./src/raid-experience-state');
 const { createRaidExtractCapture } = require('./src/raid-extracts-capture');
-const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds, backpackGridBounds, backpackDismissKey,
+const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds, backpackGridLayout, backpackDismissKey,
   BACKPACK_HUD_MIN_WIDTH, BACKPACK_HUD_MIN_HEIGHT } = require('./src/backpack-hud');
 const { mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
 const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
@@ -6395,7 +6395,7 @@ async function scanTraderStatus(event) {
     let details;
     try { details = JSON.parse(raw); } catch { /* 旧引擎可回退为纯文字。 */ }
     const values = await recognizeTraderStatusCrops({ ...image.getSize(), fullText: details?.text ?? (details ? '' : raw),
-      lines: details?.lines, readBox: box => runOcrFile(input, box) });
+      pixels: image.toBitmap(), lines: details?.lines, readBox: box => runOcrFile(input, box) });
     return { canceled: false, screenshots: [{ name: path.basename(file), ...values }] };
   } finally {
     if (temporaryFile) await fs.promises.unlink(temporaryFile).catch(() => {});
@@ -6670,12 +6670,9 @@ const backpackHud = createBackpackHud({
     win.on('resize', rememberBounds);
     return win;
   },
-  createGridWindow: ({ imageSize }) => {
-    const displays = screen.getAllDisplays().filter(display => backpackGridBounds(display, imageSize));
-    const cursorDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    const display = displays.length === 1 ? displays[0] : displays.find(item => item.id === cursorDisplay.id);
-    if (!display) { appLog('[backpack] 格子标记跳过：截图与显示器尺寸不匹配'); return null; }
-    return new BrowserWindow({ ...backpackGridBounds(display, imageSize), show: false, focusable: false,
+  createGridWindow: ({ gridLayout }) => {
+    if (!gridLayout) { appLog('[backpack] 格子标记跳过：无法匹配游戏客户区'); return null; }
+    return new BrowserWindow({ ...gridLayout.bounds, useContentSize: true, show: false, focusable: false,
       skipTaskbar: true, alwaysOnTop: true, frame: false, resizable: false, movable: false, hasShadow: false,
       transparent: true, backgroundColor: '#00000000',
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
@@ -6715,6 +6712,19 @@ function backpackNeeds(itemId, mode) {
   return needs;
 }
 
+async function locateBackpackGrid(originalSize, context) {
+  if (!settings.backpackGridEnabled) return null;
+  try {
+    if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
+    if (!paddleReady) return null;
+    // Geometry only. Keep the screenshot and client in physical pixels until rendering.
+    const client = JSON.parse(await paddleRequest('{"gameClient":true}', 6000, () => canAnalyzeBackpack(context)));
+    if (!savedBackpackHudBounds(client)) return null;
+    const display = screen.getDisplayMatching(screen.screenToDipRect(null, client));
+    return backpackGridLayout(client, originalSize, display, screen.dipToScreenPoint(display.bounds));
+  } catch { return null; }
+}
+
 async function runBackpackAnalysis(bytes, context) {
   const original = nativeImage.createFromBuffer(bytes);
   if (original.isEmpty()) return { reason: '图片解码失败' };
@@ -6727,6 +6737,7 @@ async function runBackpackAnalysis(bytes, context) {
     excludedEquipment: context.excludedEquipment,
   });
   if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true };
+  const gridLayout = await locateBackpackGrid(original.getSize(), context);
   if (!ensureEconIndex() || !econByText) return { reason: '物价索引不可用' };
   const io = fs.promises;
   await io.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
@@ -6746,12 +6757,13 @@ async function runBackpackAnalysis(bytes, context) {
         traderName,
         taskName: id => ensureQuestTasks().find(task => task.id === id)?.name,
       });
-      return { ...decorated, display: backpackDisplaySettings(),
+      return { ...decorated, gridLayout, display: backpackDisplaySettings(),
         rows: decorated.rows.map(row => ({ ...row, purchaseQuotes: purchase(econById.get(row.itemId)) })) };
     };
     const payload = await analyzeBackpackImage({ width, height, pixels, detection, byText: econByText,
       mode: context.mode, threshold: context.threshold, getNeeds: backpackNeeds, loadItemIcon: loadStashItemIcon,
       protectFirNeeds: context.protectFirNeeds, protectNonFirNeeds: context.protectNonFirNeeds,
+      backpackIgnoreInsured: settings.backpackIgnoreInsured,
       onProvisional: provisional => {
         if (canAnalyzeBackpack(context)) backpackHud.show({ payload: decorate(provisional), context });
       },

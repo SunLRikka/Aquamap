@@ -8,6 +8,7 @@
   const format = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 });
   const roubles = value => Number.isFinite(value) ? `₽${format.format(value)}` : '—';
   const sources = { rig: '胸挂', pockets: '口袋', backpack: '背包', right: '右侧物资',
+    special1: '特殊装备栏 格 1', special2: '特殊装备栏 格 2', special3: '特殊装备栏 格 3',
     earpiece: '耳机', headwear: '头部装备', faceCover: '面罩', armband: '袖标', armor: '护甲', eyewear: '眼镜', dogtag: '狗牌',
     primary: '主武器（吊索）', secondary: '主武器（背部）', holster: '枪套', scabbard: '刀鞘' };
   const advice = { keep: '建议保留', low: '低单格价', review: '待确认', value: '—' };
@@ -142,7 +143,9 @@
           const buy = document.createElement('small');
           buy.className = 'purchase-quote';
           buy.dataset.state = quote.state;
-          const marker = quote.state === 'locked' ? ' · 未解锁' : quote.state === 'unknown' ? ' · 待确认' : '';
+          buy.dataset.source = quote.source;
+          const marker = quote.source === 'flea' ? (quote.reason ? ' · ' + quote.reason : '')
+            : quote.state === 'locked' ? ' · 未解锁' : quote.state === 'unknown' ? ' · 待确认' : '';
           buy.textContent = quote.name + ' ' + roubles(quote.price) + marker;
           if (quote.reason) buy.title = quote.reason;
           priceColumn.append(buy);

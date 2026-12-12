@@ -8,8 +8,12 @@
     provisionalShown = payload?.phase === 'provisional';
     const fragment = document.createDocumentFragment();
     const { width, height } = payload?.imageSize || {};
+    const offset = payload?.gridLayout?.offset || { x: 0, y: 0 };
+    const dpr = window.devicePixelRatio || 1;
+    const px = physical => `${physical / dpr}px`;
     if (payload?.status === 'inventory' && width > 0 && height > 0) {
-      for (const { bounds, advice, itemId, conversionHint } of payload.rows || []) {
+      for (const { bounds, advice, itemId, conversionHint, insured } of payload.rows || []) {
+        if (insured && payload.display?.backpackIgnoreInsured) continue;
         const markType = payload.display?.profitableConversionHints !== false && advice !== 'keep' && conversionHint?.extraPerSlot > 0 ? 'conversion' : advice;
         if (!itemId || !bounds || !['keep', 'low', 'value', 'conversion'].includes(markType)) continue;
         const { x, y, w, h } = bounds;
@@ -18,10 +22,11 @@
         const mark = document.createElement('span');
         mark.className = 'mark';
         mark.dataset.advice = markType;
-        mark.style.left = `${x / width * 100}%`;
-        mark.style.top = `${y / height * 100}%`;
-        mark.style.width = `${w / width * 100}%`;
-        mark.style.height = `${h / height * 100}%`;
+        mark.style.left = px(offset.x + x);
+        mark.style.top = px(offset.y + y);
+        mark.style.width = px(w);
+        mark.style.height = px(h);
+        mark.style.boxShadow = `inset 0 0 0 ${px(2)} var(--frame)`;
         fragment.append(mark);
       }
     }

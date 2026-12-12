@@ -1,5 +1,7 @@
 'use strict';
 
+const { centeredCanvas } = require('./ocr-frame');
+
 const BACKPACK_HUD_MIN_WIDTH = 360;
 const BACKPACK_HUD_MIN_HEIGHT = 180;
 
@@ -25,13 +27,14 @@ function backpackHudBounds(workArea, preferred = {}) {
   };
 }
 
-function backpackGridBounds(display, imageSize) {
+function backpackGridLayout(client, original, display, origin) {
+  if (!savedBackpackHudBounds(client) || client.width !== original.width || client.height !== original.height) return null;
   const { bounds, scaleFactor } = display;
-  if (!imageSize || !Number.isFinite(scaleFactor) || scaleFactor <= 0) return null;
-  // Coordinates are only known for a screenshot that covers this display.
-  if (Math.abs(bounds.width * scaleFactor - imageSize.width) > 2
-      || Math.abs(bounds.height * scaleFactor - imageSize.height) > 2) return null;
-  return { ...bounds };
+  const x = client.x - origin.x, y = client.y - origin.y;
+  // A single transparent window cannot follow two different monitor DPIs.
+  if (x < -2 || y < -2 || x + client.width > bounds.width * scaleFactor + 2
+      || y + client.height > bounds.height * scaleFactor + 2) return null;
+  return { bounds, offset: { x: x + centeredCanvas(original.width, original.height).offsetX, y } };
 }
 
 function backpackDismissKey(code, keys, settings, altKey = false) {
@@ -74,13 +77,22 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     if (windows.get(kind) !== window || window.win.isDestroyed() || !current || !eligible(current.context)) return;
     if (!window.shown && provisional?.context === current.context && provisional !== current
         && current.payload.phase === 'final') {
-      window.win.webContents.send(channel, { ...provisional.payload, display: current.payload.display });
+      window.win.webContents.send(channel, forDisplay(provisional.payload));
     }
-    window.win.webContents.send(channel, current.payload);
+    window.win.webContents.send(channel, forDisplay(current.payload));
     if (!window.shown) {
       window.shown = true;
       window.win.showInactive();
     }
+  }
+
+  function forDisplay(payload) {
+    const { display } = current.payload;
+    const result = display ? { ...payload, display } : payload;
+    if (!payload.rows?.some(row => row.insuredLow)) return result;
+    const rows = payload.rows.map(row => row.insuredLow
+      ? { ...row, advice: display?.backpackIgnoreInsured ? 'value' : 'low' } : row);
+    return { ...result, rows, totals: { ...payload.totals, lowRows: rows.filter(row => row.advice === 'low').length } };
   }
 
   async function watchGridForeground(window) {
@@ -169,5 +181,5 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
 
 module.exports = {
   BACKPACK_HUD_MIN_WIDTH, BACKPACK_HUD_MIN_HEIGHT, backpackHudBounds, savedBackpackHudBounds,
-  backpackGridBounds, backpackDismissKey, createBackpackHud,
+  backpackGridLayout, backpackDismissKey, createBackpackHud,
 };

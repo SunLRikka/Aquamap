@@ -156,9 +156,12 @@ test('HUD 缩放随窗口尺寸更新，新增装备槽来源显示中文名', (
 });
 
 test('格子直标按物品边缘绘制内框，保留保护优先级且不写入格内字符', () => {
-  const { ids, render } = setup(gridScript);
+  const { ids, render, window } = setup(gridScript);
+  window.devicePixelRatio = 1.25;
   const bounds = { x: 200, y: 150, w: 100, h: 50 };
-  render({ status: 'inventory', imageSize: { width: 800, height: 500 }, rows: [
+  render({ status: 'inventory', imageSize: { width: 800, height: 500 },
+    gridLayout: { offset: { x: 105, y: 20 } }, display: { backpackIgnoreInsured: true }, rows: [
+    { itemId: 'insured', bounds, advice: 'low', insured: true },
     { itemId: 'low', bounds, advice: 'low' },
     { itemId: 'keep', bounds, advice: 'keep', conversionHint: { extraPerSlot: 20 } },
     { itemId: 'high', bounds, advice: 'value' },
@@ -169,9 +172,10 @@ test('格子直标按物品边缘绘制内框，保留保护优先级且不写�
   assert.deepEqual(ids.marks.children.map(mark => mark.dataset.advice), ['low', 'keep', 'value', 'conversion']);
   for (const mark of ids.marks.children) {
     assert.equal(mark.textContent, '');
-    assert.deepEqual(mark.style, { left: '25%', top: '30%', width: '12.5%', height: '10%' });
+    assert.deepEqual(mark.style, { left: '244px', top: '136px', width: '80px', height: '40px',
+      boxShadow: 'inset 0 0 0 1.6px var(--frame)' });
   }
-  assert.match(gridCss, /box-shadow: inset 0 0 0 2px/);
+  assert.match(gridCss, /pointer-events: none/);
 });
 
 test('数值 HUD 标题栏可拖动，关闭按钮可点击', () => {
@@ -207,14 +211,18 @@ test('购买价格紧邻估值显示，独立标示跳蚤解锁与商人任务�
   const { ids, calls } = setup();
   calls.render({ status: 'inventory', rows: [{ itemId: 'id', totalPrice: 42000, perSlot: 42000, priceSource: 'trader',
     purchaseQuotes: [
-      { name: '跳蚤购入', price: 62000, state: 'locked', reason: '需要 PMC Lv 25' },
+      { source: 'flea', name: '跳蚤购入', price: 62000, state: 'locked', reason: '需 Lv25' },
+      { source: 'flea', name: '跳蚤购入', price: 62000, state: 'unknown', reason: 'Lv25 可购' },
+      { source: 'flea', name: '跳蚤购入', price: 62000, state: 'available', reason: '' },
       { name: '俄商购入', price: 48000, state: 'unknown', reason: '购买条件待确认' },
     ] }] });
   const price = ids.rows.children[0].children[3];
   assert.equal(price.textContent, '₽42,000');
   assert.deepEqual(price.children.map(node => [node.textContent, node.dataset.state, node.title]), [
     ['商人', undefined, undefined],
-    ['跳蚤购入 ₽62,000 · 未解锁', 'locked', '需要 PMC Lv 25'],
+    ['跳蚤购入 ₽62,000 · 需 Lv25', 'locked', '需 Lv25'],
+    ['跳蚤购入 ₽62,000 · Lv25 可购', 'unknown', 'Lv25 可购'],
+    ['跳蚤购入 ₽62,000', 'available', undefined],
     ['俄商购入 ₽48,000 · 待确认', 'unknown', '购买条件待确认'],
   ]);
 });

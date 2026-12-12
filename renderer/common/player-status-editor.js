@@ -149,9 +149,16 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy }) 
         '<details><summary>识别原文</summary><pre>' + escapeHtml(shot.text) + '</pre></details>' : '') + '</section>';
     }).join('');
     review.innerHTML = '<form novalidate><fieldset><legend>核对识别结果</legend>' +
-      '<p class="muted">勾选并修正要采用的结果。空白字段会保留原值。</p>' + groups +
+      '<p class="muted">勾选并修正要采用的结果。空白字段会保留原值。</p>' +
+      (count ? '<div class="player-status-actions"><button type="button" data-select="all">全选</button>' +
+        '<button type="button" data-select="none">全不选</button></div>' : '') + groups +
       '<div class="player-status-actions">' + (count ? '<button type="submit">保存勾选结果</button>' : '') +
       '<button type="button" data-dismiss>关闭结果</button></div></fieldset></form>';
+    for (const button of review.querySelectorAll('[data-select]')) {
+      button.addEventListener('click', () => {
+        for (const input of review.querySelectorAll('[name="apply"]')) input.checked = button.dataset.select === 'all';
+      });
+    }
     const matched = screenshots.flatMap(shot => shot.traders || []);
     const selects = review.querySelectorAll('select[name="trader"]');
     for (const [i, select] of selects.entries()) {

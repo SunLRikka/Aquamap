@@ -100,9 +100,14 @@ test('Chinese Wiki unlocks track standing, exact same-trader tier and accepted p
   traders[TRADER_IDS.fence] = { standing: 2.99 };
   const ctx = { tasksById, doneTaskIds: completed, playerStatus: { pmcLevel: 52, traders } };
   const requirements = questRequirementModel(collector, ctx).requirements;
-  const crown = requirements.find(row => row.label.startsWith('全商人'));
+  const crown = requirements.filter(row => row.label.endsWith('/👑'));
   const standing = requirements.find(row => row.label.includes('好感 ≥ 3.0'));
-  assert.equal(crown?.state, 'met');
+  assert.deepEqual(crown.map(row => row.traderId), Object.keys(traders).filter(id => id !== TRADER_IDS.fence));
+  assert.ok(crown.every(row => row.state === 'met'));
+  traders[prapor].level = 2;
+  const missing = questRequirementModel(collector, ctx).requirements.find(row => row.traderId === prapor);
+  assert.equal(missing.state, 'missing');
+  assert.match(missing.label, / II\/👑$/u);
   assert.equal(standing?.state, 'missing');
   traders[TRADER_IDS.fence].standing = 3;
   assert.equal(questRequirementModel(collector, ctx).requirements.find(row => row.label === standing.label).state, 'met');

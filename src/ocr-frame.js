@@ -66,4 +66,4 @@ function mapOcrBox(box, source, target) {
   return { x, y, w: Math.max(1, right - x), h: Math.max(1, bottom - y) };
 }
 
-module.exports = { getOcrFrameLayout, prepareOcrFrame, centerOcrFrame, prepareTraderOcrFrame, mapOcrBox, getRaidExtractBox, RAID_EXTRACT_SIZE };
+module.exports = { centeredCanvas, getOcrFrameLayout, prepareOcrFrame, centerOcrFrame, prepareTraderOcrFrame, mapOcrBox, getRaidExtractBox, RAID_EXTRACT_SIZE };

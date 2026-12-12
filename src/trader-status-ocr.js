@@ -247,7 +247,39 @@ function readPortraitStrip(options) {
   return { pmcLevel, traders };
 }
 
-async function readFixedPortrait(fixed, whole, readBox) {
+// The pale badge is inset from the portrait border. Only count thin vertical
+// strokes through its middle, away from the serifs and the portrait outline.
+function badgeLevel({ pixels, width, height }, { x, y, w, h }) {
+  if (!pixels || pixels.length !== width * height * 4 || w < 20 || h < 20) return null;
+  const left = x + Math.round(.24 * w), right = x + Math.round(.86 * w);
+  const top = y + Math.round(.39 * h), bottom = y + Math.round(.62 * h);
+  const columns = [];
+  for (let col = left; col < right; col++) {
+    const strip = [];
+    for (let row = top; row < bottom; row++) strip.push(pixels[(row * width + col) * 4 + 1]);
+    columns.push(median(strip));
+  }
+  const paper = Math.max(...columns);
+  if (paper < 150 || Math.min(columns[0], columns.at(-1)) < paper * .7) return null;
+  const dark = columns.map(value => value < paper * .62);
+  const centers = [];
+  for (let i = 0; i < dark.length; i++) {
+    if (!dark[i]) continue;
+    const start = i;
+    while (dark[i + 1]) i++;
+    if (i - start + 1 > w * .11) return null;
+    centers.push(left + (start + i) / 2);
+  }
+  if (!centers.length || centers.length > 3 ||
+      Math.abs((centers[0] + centers.at(-1)) / 2 - (x + w * .54)) > w * .085) return null;
+  for (let i = 1; i < centers.length; i++) {
+    const gap = (centers[i] - centers[i - 1]) / w;
+    if (gap < .13 || gap > .245) return null;
+  }
+  return centers.length;
+}
+
+async function readFixedPortrait(fixed, whole, readBox, frame) {
   const hits = [];
   async function read(box) {
     if (typeof readBox !== 'function') return [];
@@ -259,9 +291,8 @@ async function readFixedPortrait(fixed, whole, readBox) {
   }
   const traders = [];
   for (const { traderId, badgeCrop, repCrop, columnCrop, level, standing } of fixed.columns) {
-    // A full-screen badge may gain an extra I from the border. Read its own box
-    // first, then the wider portrait crop if the narrow OCR cannot read the glyph.
-    const badge = single((await read(badgeCrop)).map(slotLevel).filter(value => value != null));
+    const glyph = single((await read(badgeCrop)).map(slotLevel).filter(value => value != null));
+    const badge = glyph === 4 || level === 4 ? 4 : badgeLevel(frame, badgeCrop) ?? glyph;
     const rep = single((await read(repCrop)).map(text => slotStanding(text, traderId)).filter(value => value != null));
     const column = badge == null || rep == null ? await read(columnCrop) : [];
     const row = {
@@ -275,10 +306,10 @@ async function readFixedPortrait(fixed, whole, readBox) {
   return { pmcLevel, traders, text: [...new Set([whole.text, ...hits].filter(Boolean))].join('\n\n').slice(0, 9000) };
 }
 
-async function recognizeTraderStatusCrops({ width, height, readBox, fullText, lines }) {
+async function recognizeTraderStatusCrops({ width, height, pixels, readBox, fullText, lines }) {
   const whole = parseTraderStatusOcr(fullText);
   const spatial = readPortraitLayout({ width, height, lines });
-  if (spatial.fixed) return readFixedPortrait(spatial.fixed, whole, readBox);
+  if (spatial.fixed) return readFixedPortrait(spatial.fixed, whole, readBox, { width, height, pixels });
   const results = [whole, spatial];
   if (typeof readBox === 'function') {
     if (spatial.columnCrops.length) {

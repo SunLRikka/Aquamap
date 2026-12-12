@@ -143,6 +143,14 @@ export function isBossGroup(key) {
   return k === 'boss' || k.startsWith('boss:');
 }
 
+export function markerFontSize(view, group, sf, iconSize, baseSize) {
+  const scale = view.markerLabelScale || 1;
+  // 撤离点用钳制并应用图例倍率后的实际图标大小，避免文字提前停止放大。
+  if (!view.mini && group.startsWith('extract_')) return iconSize * (12 / baseSize) * scale;
+  const raw = (view.mini ? 10 : 12) * sf * scale;
+  return Math.max(view.markerMinSize * 0.55, Math.min(view.markerMaxSize * 0.6, raw));
+}
+
 /** Boss 图例配色：按分组键做稳定哈希，同一个 BOSS 每次进来颜色都一样 */
 const BOSS_LEGEND_COLORS = [
   '#f87171', '#fb7185', '#f97316', '#facc15', '#a3e635', '#34d399',
@@ -2900,9 +2908,7 @@ export class MapView {
       const label = this.mini
         ? (miniLabeled && miniLabeled.has(m) ? shortText(m.shortLabel || m.label, 8) : null)
         : (this.#labelVisible(m) ? (m.shortLabel || m.label) : null);
-      // 文字标签也做像素钳制，随图标一起缩放但不失控
-      const rawFs = (this.mini ? 10 : 12) * sf * (this.markerLabelScale || 1);
-      const fs = Math.max(this.markerMinSize * 0.55, Math.min(this.markerMaxSize * 0.6, rawFs));
+      const fs = markerFontSize(this, m.group, sf, iconSize, baseSize);
       if (icon) {
         const img = document.createElementNS(ns(), 'image');
         img.setAttribute('href', 'app://data/icons/' + icon);

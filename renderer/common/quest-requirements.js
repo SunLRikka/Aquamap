@@ -31,17 +31,11 @@ export function questRequirementModel(task, { tasksById, tradersById, checkedTas
   const nameOf = id => traderDisplayName(tradersById?.get(id), communityNames)
     || globalThis.AquaDisplayNames.traderName(id, '未知商人', communityNames);
   const traderStatus = playerStatus?.traders;
-  const levels = new Map();
+  // 黑商单独按好感核对，裁判不在皇冠要求里。合并普通门槛，避免同一商人出现两次。
+  const levels = new Map(wiki?.crown ? crownIds.map(id => [id, 4]) : []);
   const modeLevels = task.traderLevelsByMode?.[mode === 'pve' ? 'pve' : 'regular'] || [];
   for (const { traderId, level } of [...modeLevels, ...wiki?.traderLevels || []]) {
     if (LL_LABELS[level]) levels.set(traderId, Math.max(level, levels.get(traderId) || 0));
-  }
-  if (wiki?.crown) {
-    const missing = crownIds.filter(id => traderStatus?.[id]?.level !== 4);
-    requirements.push({ label: '全商人 👑（除竞技场裁判）',
-      title: missing.length ? `还需达到皇冠：${missing.map(nameOf).join('、')}` : crownIds.map(nameOf).join('、'),
-      state: missing.length ? 'missing' : 'met' });
-    for (const id of crownIds) levels.delete(id);
   }
   for (const [traderId, level] of levels) {
     const name = nameOf(traderId);

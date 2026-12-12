@@ -41,6 +41,30 @@ test('cash offer selection considers all offers when the cheapest is locked', as
   assert.equal(selectCashOffer([unlocked], null, true), null);
 });
 
+test('商人总览全选和全不选覆盖所有截图及 PMC，不自动保存', async () => {
+  const { mountTraderStatusScan } = await import('../renderer/common/player-status-editor.js');
+  const scan = {}, message = {}, inputs = [{}, {}, {}];
+  const buttons = ['all', 'none'].map(select => ({ dataset: { select }, addEventListener(type, fn) { this[type] = fn; } }));
+  const review = { replaceChildren() {}, querySelector() { return { addEventListener() {} }; },
+    querySelectorAll(sel) { return ({ '[data-select]': buttons, '[name="apply"]': inputs })[sel] || []; } };
+  const panel = { querySelector(sel) { return ({ '#trader-shot-pick': scan, '[role="status"]': message,
+    '.player-status-review': review })[sel] || {}; } };
+  let saved = false;
+  mountTraderStatusScan(panel, { mode: 'regular', traderName: id => id, onBusy() {}, api: {
+    recognizeTraderStatus: async () => ({ screenshots: [{ pmcLevel: 26, traders: [{ level: 2 }] }, { traders: [{ level: 1 }] }] }),
+    applyTraderStatusScan() { saved = true; },
+  } });
+  await scan.onclick();
+  assert.equal(message.textContent, '');
+  assert.equal(review.innerHTML.match(/name="apply"/g).length, inputs.length);
+  for (const button of buttons) {
+    assert.ok(review.innerHTML.includes(`type="button" data-select="${button.dataset.select}"`));
+    button.click();
+    assert.ok(inputs.every(input => input.checked === (button.dataset.select === 'all')));
+    assert.equal(saved, false);
+  }
+});
+
 test('OCR review applies only supplied fields and rejects conflicts and unassigned traders', async () => {
   const { mergePlayerStatusReview } = await import('../renderer/common/player-status-editor.js');
   const draft = rawProgress.playerStatus;

@@ -13,28 +13,41 @@ internal static class ScreenCapture
         finally { if (previousDpi != 0) SetThreadDpiAwarenessContext(previousDpi); }
     }
 
+    private static GameClient PhysicalGameClient()
+    {
+        nint window = GetForegroundWindow();
+        if (window == 0 || GetWindowThreadProcessId(window, out uint processId) == 0)
+            throw new InvalidOperationException("No foreground game window");
+        using var process = Process.GetProcessById((int)processId);
+        if (!process.ProcessName.Equals("EscapeFromTarkov", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Game is not in the foreground");
+        var origin = new ScreenPoint();
+        if (!GetClientRect(window, out var client) || !ClientToScreen(window, ref origin) ||
+            client.Right < 320 || client.Bottom < 240 || GetForegroundWindow() != window)
+            throw new InvalidOperationException("Game client region is unavailable");
+        return new GameClient(origin.X, origin.Y, client.Right, client.Bottom);
+    }
+
+    internal static GameClient GetGameClient()
+    {
+        nint previousDpi = SetThreadDpiAwarenessContext(-4);
+        try { return PhysicalGameClient(); }
+        finally { if (previousDpi != 0) SetThreadDpiAwarenessContext(previousDpi); }
+    }
+
     internal static Mat ReadRaidRegion(Func<int, int, Rect> bounds, int referenceHeight = 0)
     {
         nint previousDpi = SetThreadDpiAwarenessContext(-4);
         try
         {
-            nint window = GetForegroundWindow();
-            if (window == 0 || GetWindowThreadProcessId(window, out uint processId) == 0)
-                throw new InvalidOperationException("No foreground game window");
-            using var process = Process.GetProcessById((int)processId);
-            if (!process.ProcessName.Equals("EscapeFromTarkov", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Game is not in the foreground");
-            var origin = new ScreenPoint();
-            if (!GetClientRect(window, out var client) || !ClientToScreen(window, ref origin) ||
-                client.Right < 320 || client.Bottom < 240 || GetForegroundWindow() != window)
-                throw new InvalidOperationException("Game client region is unavailable");
-            var box = bounds(client.Right, client.Bottom);
-            var crop = ReadPhysical(origin.X + box.X, origin.Y + box.Y, box.Width, box.Height);
-            if (referenceHeight == 0 || referenceHeight == client.Bottom) return crop;
+            var client = PhysicalGameClient();
+            var box = bounds(client.Width, client.Height);
+            var crop = ReadPhysical(client.X + box.X, client.Y + box.Y, box.Width, box.Height);
+            if (referenceHeight == 0 || referenceHeight == client.Height) return crop;
             using (crop)
             {
                 // Scale against the original client height, never the cropped panel height.
-                var normalized = bounds(ScaleRaidDimension(client.Right, referenceHeight, client.Bottom), referenceHeight);
+                var normalized = bounds(ScaleRaidDimension(client.Width, referenceHeight, client.Height), referenceHeight);
                 return ResizeRaidHud(crop, normalized);
             }
         }

@@ -1,7 +1,7 @@
 'use strict';
 
 const { DEFAULT_BACKPACK_VALUE_THRESHOLD } = require('./backpack-value-contract');
-const { detectBackpackRegions } = require('./backpack-value-roi');
+const { detectBackpackRegions, isInsuredSlot } = require('./backpack-value-roi');
 const { detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 const { itemsForLabel, slotBackground, beefCan, needsStackQuantity } = require('./stash-shot');
 const { isFlashDrivePair, resolveFlashDrivePair, matchStashItemIcon } = require('./stash-shot-icons');
@@ -100,15 +100,18 @@ function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNon
 
 /** Price and advice for occurrences whose OCR identity and layout have already been checked. */
 function valueBackpackRows({ occurrences = [], mode = 'regular', threshold = DEFAULT_BACKPACK_VALUE_THRESHOLD,
-  getNeeds, protect, protectFirNeeds = true, protectNonFirNeeds = true } = {}) {
+  getNeeds, protect, protectFirNeeds = true, protectNonFirNeeds = true, backpackIgnoreInsured = false } = {}) {
   const cutoff = Number.isFinite(threshold) && threshold >= 0 ? threshold : DEFAULT_BACKPACK_VALUE_THRESHOLD;
   const totals = { knownValue: 0, pricedRows: 0, unresolvedRows: 0, keepRows: 0, lowRows: 0 };
   const rows = occurrences.map(occurrence => {
     const { item, source, container, box, fir = 'unknown', count = null, reason = null, displayName } = occurrence;
-    const width = box.cols, height = box.rows;
+    const equipped = source === 'equipment' && item;
+    const width = equipped ? item.w ?? item.width : box.cols;
+    const height = equipped ? item.h ?? item.height : box.rows;
     const { x, y, w, h } = box;
     const bounds = [x, y, w, h].every(Number.isFinite) ? { x, y, w, h } : null;
-    const base = { source, ...(container ? { container } : {}), width, height, count, fir, bounds };
+    const base = { source, ...(container ? { container } : {}), width, height, count, fir, bounds,
+      ...(occurrence.insured ? { insured: true } : {}) };
     if (!item) {
       totals.unresolvedRows++;
       return { ...base, itemId: null, name: displayName || '未确认物品', iconUrl: null, unitPrice: null,
@@ -132,7 +135,9 @@ function valueBackpackRows({ occurrences = [], mode = 'regular', threshold = DEF
     if (price.unitPrice === null) reasons.push('当前模式无报价');
     else if (!price.priceComplete) reasons.push('跳蚤报价未确认');
     const review = reason || perSlot === null || !price.priceComplete || reasons.includes('需求未确认');
-    const advice = protectedItem ? 'keep' : review ? 'review' : perSlot < cutoff ? 'low' : 'value';
+    const low = !protectedItem && !review && perSlot < cutoff;
+    if (low && occurrence.insured) base.insuredLow = true;
+    const advice = protectedItem ? 'keep' : review ? 'review' : low && !(backpackIgnoreInsured && occurrence.insured) ? 'low' : 'value';
     if (totalPrice !== null) { totals.knownValue += totalPrice; totals.pricedRows++; }
     if (review) totals.unresolvedRows++;
     if (advice === 'keep') totals.keepRows++;
@@ -167,6 +172,10 @@ async function readText(ocrBox, box) {
 }
 
 async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadItemIcon) {
+  if (slot.container === 'armband' && /^evas[l1]on$/i.test(text)) text = 'Evasion';
+  if (equipmentTypes?.includes('specialSlot') && /^[千于]扰器$/.test(text)) text = '干扰器';
+  if (slot.source === 'pockets') text = text.replace(/^[5-8]\s+/, '');
+  if (slot.cols === 1 && slot.rows === 2 && /^aquamar[l1]?$/i.test(text)) text = 'Aquamari';
   let candidates = itemsForLabel(byText, text), count = null;
   if (!candidates.length) {
     const clipped = croppedLabels.get(text.toLowerCase().replace(/\s+/g, ''));
@@ -199,7 +208,11 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
   if (fits.length > 1 && /^6b45$/i.test(text.trim())) {
     // The equipped rig uses a square icon even though its item occupies 3×4.
     const shape = equipmentTypes ? 'icon' : 'grid';
-    const visual = await matchStashItemIcon(image, slot, fits, item => load6B45Icon(item, shape));
+    // The equipped card has a frame and padding not present in the icon template.
+    const pad = Math.round(cell * .045);
+    const inner = { ...slot, x: slot.x + pad, y: slot.y + pad, w: slot.w - pad * 2, h: slot.h - pad * 2 };
+    const match = box => matchStashItemIcon(image, box, fits, item => load6B45Icon(item, shape));
+    const visual = (equipmentTypes && await match(inner)) || await match(slot);
     if (visual) fits = [visual];
   }
   // Prestige variants of a dogtag share their faction text. A helmet label also
@@ -223,22 +236,25 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
  */
 async function analyzeBackpackImage({ width, height, pixels, detection, economyItems, byText,
   mode = 'regular', threshold, ocrBox, getNeeds, protect, protectFirNeeds, protectNonFirNeeds,
-  includeEquipment = true, excludedEquipment, onProvisional, loadItemIcon }) {
+  includeEquipment = true, excludedEquipment, backpackIgnoreInsured, onProvisional, loadItemIcon }) {
   const image = { width, height, pixels };
   const { status, regions } = detection ?? detectBackpackRegions(image, { includeEquipment, excludedEquipment });
   const occurrences = [];
   if (status === 'inventory' && typeof ocrBox === 'function') {
     const index = byText ?? buildEconIndex(Array.isArray(economyItems) ? { items: economyItems } : economyItems).byText;
     for (const region of regions) for (const box of region.equipmentTypes ? [region] : detectStashSlots(image, region)) {
-      const equipmentInset = region.equipmentTypes ? Math.round(box.w * .31) : 0;
+      const equipmentInset = region.equipmentTypes ? Math.round(box.w * (region.container === 'special1' ? .34
+        : region.equipmentTypes.includes('specialSlot') ? 0 : .31)) : 0;
       const labelBox = { ...box, x: box.x + equipmentInset, w: box.w - equipmentInset };
       const crop = labelCrop(labelBox, region.cell);
       const extended = labelCrop(labelBox, region.cell, true);
       if (!showsLabel(image, extended)) continue;
-      const position = { source: region.source, container: region.container, box, cell: region.cell };
+      const position = { source: region.source, container: region.container, box, cell: region.cell,
+        insured: isInsuredSlot(image, box, region.cell) };
       let label, count;
       try {
-        const parse = text => parseLabel(index, text, box, image, region.cell, region.equipmentTypes, loadItemIcon);
+        const slot = { ...box, source: region.source };
+        const parse = text => parseLabel(index, text, slot, image, region.cell, region.equipmentTypes, loadItemIcon);
         const text = await readText(ocrBox, crop);
         label = await parse(text);
         if (!label.item) {
@@ -266,14 +282,12 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
         occurrences.push({ ...position, fir: 'unknown', reason: 'OCR 暂不可用' });
         continue;
       }
-      const footprint = region.equipmentTypes && label.item
-        ? { ...box, cols: label.item.w, rows: label.item.h } : box;
-      occurrences.push({ ...position, box: footprint, fir: 'pending', count, item: label.item,
+      occurrences.push({ ...position, fir: 'pending', count, item: label.item,
         reason: label.item ? null : label.reason, displayName: label.displayName });
     }
   }
   const payloadFor = () => ({ status, mode, regions, imageSize: { width, height },
-    ...valueBackpackRows({ occurrences, mode, threshold, protect, protectFirNeeds, protectNonFirNeeds,
+    ...valueBackpackRows({ occurrences, mode, threshold, protect, protectFirNeeds, protectNonFirNeeds, backpackIgnoreInsured,
       getNeeds: typeof getNeeds === 'function' ? cachedNeeds : undefined }) });
   const needsById = new Map();
   function cachedNeeds(itemId, mode) {

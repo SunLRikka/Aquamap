@@ -162,14 +162,19 @@ test('背包开关与阈值共享保存和恢复规则，保留零、旧版字�
     assert.equal(normalizeBackpackSettings({ backpackValueThreshold: bad }, restored).backpackValueThreshold, 12543);
   }
   assert.equal(normalizeBackpackSettings({ backpackValueThreshold: 0 }, restored).backpackValueThreshold, 0);
-  assert.deepEqual(restored.excludedEquipment, {});
+  assert.deepEqual(restored.excludedEquipment, { dogtag: true });
+  assert.equal(restored.backpackIgnoreInsured, false);
+  const custom = normalizeBackpackSettings({ excludedEquipment: { dogtag: false, special1: true, special3: true },
+    backpackIgnoreInsured: true });
+  assert.deepEqual(normalizeBackpackSettings(JSON.parse(JSON.stringify(custom))), custom);
+  assert.deepEqual(custom.excludedEquipment, { dogtag: false, special1: true, special3: true });
   assert.equal(restored.protectFirNeeds, true);
   assert.equal(restored.protectNonFirNeeds, true);
   const equipped = normalizeBackpackSettings({ excludedEquipment: { primary: true, holster: true },
     protectFirNeeds: false }, restored);
   const sparsePatch = normalizeBackpackSettings({ excludedEquipment: { primary: false, holster: 'false', rig: true },
     protectFirNeeds: 'true', protectNonFirNeeds: false }, equipped);
-  assert.deepEqual(sparsePatch.excludedEquipment, { holster: true, rig: true });
+  assert.deepEqual(sparsePatch.excludedEquipment, { dogtag: true, holster: true, rig: true });
   assert.equal(sparsePatch.protectFirNeeds, false);
   assert.equal(sparsePatch.protectNonFirNeeds, false);
   assert.deepEqual(normalizeBackpackSettings(JSON.parse(JSON.stringify(sparsePatch))), sparsePatch);
@@ -238,11 +243,11 @@ test('弹层画面可选估值装备，医疗耐久尾字与截断短名单独�
   const med = { ...plainItem, id: 'med', name: '止血剂', w: 1, h: 1, types: ['meds'] };
   const mag = { ...plainItem, id: 'mag', name: '弹鼓', short: 'PMAG D-60', w: 1, h: 2 };
   const { BACKPACK_EQUIPMENT_SLOTS } = require('../src/backpack-value-contract');
-  assert.deepEqual(detectBackpackRegions(image).regions.filter(r => r.source === 'equipment').map(r => r.container),
-    BACKPACK_EQUIPMENT_SLOTS.filter(key => key !== 'rig'));
+  assert.deepEqual(detectBackpackRegions(image).regions.filter(r => r.source === 'equipment').map(r => r.container).sort(),
+    BACKPACK_EQUIPMENT_SLOTS.filter(key => !['rig', 'dogtag'].includes(key)).sort());
   assert.deepEqual(detectBackpackRegions(image, { excludedEquipment: { primary: true, scabbard: true, earpiece: true } })
-    .regions.filter(r => r.source === 'equipment').map(r => r.container),
-    BACKPACK_EQUIPMENT_SLOTS.filter(key => !['primary', 'scabbard', 'earpiece', 'rig'].includes(key)));
+    .regions.filter(r => r.source === 'equipment').map(r => r.container).sort(),
+    BACKPACK_EQUIPMENT_SLOTS.filter(key => !['primary', 'scabbard', 'earpiece', 'rig', 'dogtag'].includes(key)).sort());
   const result = await analyzeBackpackImage({ ...image, includeEquipment: true, economyItems: [gun, med, mag],
     getNeeds: emptyNeeds, ocrBox: box => box.x < 875 ? 'M4A1 Custom' : box.y < 700 ? '止血剂 5' : 'PMAG D-6' });
   assert.deepEqual(result.rows.map(r => [r.itemId, r.count]), [['med', 1], ['mag', 1], ['gun', 1]]);
@@ -267,7 +272,7 @@ test('6B45 通用、医疗和突击胸挂使用同名方形图标分别匹配，
   const detection = detectBackpackRegions(image);
   const rig = detection.regions.find(r => r.source === 'equipment' && r.container === 'rig');
   const armor = detection.regions.find(r => r.source === 'equipment' && r.container === 'armor');
-  assert.deepEqual([rig.x, rig.y, rig.w, rig.h], [875, 220, 170, 167]);
+  assert.deepEqual([rig.x, rig.y, rig.w, rig.h], [874, 221, 172, 172]);
   assert.equal(detectBackpackRegions(image, { excludedEquipment: { rig: true } }).regions
     .some(r => r.source === 'equipment' && r.container === 'rig'), false);
 
@@ -287,5 +292,51 @@ test('6B45 通用、医疗和突击胸挂使用同名方形图标分别匹配，
     const result = await analyzeBackpackImage({ ...image, economyItems: items, detection: { ...detection, regions: [armor, rig] },
       getNeeds: emptyNeeds, ocrBox: () => '6B45' });
     assert.deepEqual(result.rows.map(row => [row.container, row.itemId]), [['armor', body.id], ['rig', item.id]]);
+    assert.equal(result.rows[1].perSlot, result.rows[1].totalPrice / 12);
   }
+});
+
+test('穿戴背包和特殊格按本地占格估值，排除不影响内容区或其他特殊格', async () => {
+  const { image, pockets, rect, pixel } = gameFrame();
+  pockets(875, 645);
+  rect(1051, 875, 170, 84);
+  const detection = detectBackpackRegions(image, { excludedEquipment: { special2: true, dogtag: false } });
+  const slots = detection.regions.filter(r => r.source === 'equipment');
+  assert.ok(slots.some(r => r.container === 'dogtag'));
+  assert.deepEqual(slots.filter(r => r.container.startsWith('special')).map(r => r.container), ['special1', 'special3']);
+  const labels = { backpack: 'Trooper 35', special1: 'Surv12', special3: '千扰器', armband: 'Evaslon' };
+  const regions = slots.filter(r => labels[r.container]);
+  for (const r of regions) for (let j = 10; j < 35; j++) pixel(r.x + r.w - j, r.y + 8, [225, 225, 225]);
+  const result = await analyzeBackpackImage({ ...image, detection: { ...detection, regions }, getNeeds: emptyNeeds,
+    economyItems: require('../data/economy-dump.json').items,
+    ocrBox: box => labels[regions.find(r => box.x >= r.x && box.x < r.x + r.w && Math.abs(box.y - r.y) < 10).container] });
+  assert.deepEqual(result.rows.map(r => [r.container, r.width, r.height, !!r.itemId]), [
+    ['backpack', 5, 7, true], ['special1', 3, 1, true], ['special3', 1, 1, true], ['armband', 1, 1, true],
+  ]);
+  for (const row of result.rows) assert.equal(row.perSlot, row.totalPrice / (row.width * row.height));
+  const excluded = detectBackpackRegions(image, { excludedEquipment: { backpack: true, special1: true } });
+  assert.ok(excluded.regions.some(r => r.source === 'backpack'));
+  assert.ok(!excluded.regions.some(r => ['backpack', 'special1', 'dogtag'].includes(r.container)));
+});
+
+test('保险识别区分邻边、完整橙框和空心盾牌；开启后保留报价并取消低价提示', () => {
+  const { isInsuredSlot } = require('../src/backpack-value-roi');
+  const { image, pixel } = gameFrame();
+  const orange = [54, 129, 193];
+  const box = { x: 100, y: 100, w: 84, h: 84 };
+  const check = () => isInsuredSlot(image, box, 84);
+  for (let i = 100; i < 184; i++) pixel(100, i, orange);
+  assert.equal(check(), false);
+  for (let i = 100; i < 184; i++) { pixel(i, 100, orange); pixel(i, 183, orange); }
+  assert.equal(check(), true);
+  image.pixels.fill(0);
+  for (let y = 0; y < 15; y++) for (let x = -6; x <= 6; x++) {
+    if (y < 2 || Math.abs(Math.abs(x) - Math.min(6, 14 - y)) <= 1) pixel(169 + x, 161 + y, orange);
+  }
+  assert.equal(check(), true);
+  assert.equal(rowOf({}, { insured: true }).advice, 'low');
+  const kept = rowOf({ backpackIgnoreInsured: true }, { insured: true });
+  assert.equal(kept.advice, 'value');
+  assert.equal(kept.perSlot, 6000);
+  assert.equal(rowOf({ backpackIgnoreInsured: true }).advice, 'low');
 });

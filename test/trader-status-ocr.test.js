@@ -134,6 +134,32 @@ test('实机商人栏的固定槽位补齐漏字，隔离右侧下一信任度�
     [[2, 1.71], [2, 1.32], [1, 1.967], [2, 1.94], [2, 1.95], [2, 2.17], [2, 1.86], [2, 1.63], [1, 0.05]]);
 });
 
+test('商人总览九列轮换四级：排除徽章边框、纠正错误的 III、保留皇冠', async () => {
+  const width = 1920, height = 1080, pitch = 125;
+  const lines = Object.keys(TRADER_IDS).map((text, i) => {
+    const x = 68 + i * pitch;
+    return { text, box: [[x - 5, 150], [x + 5, 150], [x + 5, 160], [x - 5, 160]] };
+  });
+  for (let offset = 0; offset < 4; offset++) {
+    const levels = lines.map((_, i) => 1 + (i + offset) % 4);
+    const pixels = Buffer.alloc(width * height * 4, 220);
+    const result = await recognizeTraderStatusCrops({ width, height, pixels, lines, fullText: 'PMC Level 26',
+      readBox: async ({ x, y, w, h }) => {
+        if (w > 50 || y > 120) return '0.35';
+        const i = Math.floor(x / pitch), level = levels[i];
+        if (level === 4) return ['IV', '♛', '👑'][i % 3];
+        const strokes = Array.from({ length: level }, (_, n) => .54 + (n - (level - 1) / 2) * .18);
+        for (const ratio of [.16, ...strokes]) {
+          const col = x + Math.round(w * ratio);
+          for (let row = y + 4; row < y + h - 4; row++) pixels[(row * width + col) * 4 + 1] = 12;
+        }
+        return level === 3 ? 'II' : 'ⅡI';
+      } });
+    assert.deepEqual(result.traders.map(row => row.traderId), Object.values(TRADER_IDS));
+    assert.deepEqual(result.traders.map(row => row.level), levels);
+  }
+});
+
 const original = process.env.AQUAMAP_TRADER_ORIGINAL;
 test('本机 ONNX OCR 回放 2026-12-12 商人总览原图', { skip: !original, timeout: 60000 }, async () => {
   const { spawn } = require('node:child_process');
