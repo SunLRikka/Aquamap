@@ -588,6 +588,24 @@ test('仓库物品图案的错位蓝灰像素不切断两格物品，相邻真�
   assert.equal(slots.filter(s => s.x === x + cell).length, 2);
 });
 
+test('本地图标索引覆盖全部有素材的重名候选，不限任务需求、配色数量和占格', () => {
+  const { byText } = buildEconIndex(require('../data/economy-dump.json'));
+  const assets = new Set(fs.readdirSync(path.join(repo, 'data', 'item-icons')));
+  const expected = new Set();
+  for (const group of byText.values()) {
+    if (new Set(group.map(item => item.id)).size < 2) continue;
+    for (const { id, grid, icon } of group) {
+      if ([grid, icon, `${id}_grid.webp`, `${id}_icon.webp`, `${id}-grid.webp`, `${id}-icon.webp`].some(name => assets.has(name))) expected.add(id);
+    }
+  }
+  const index = require('../src/stash-shot-icon-index.json');
+  assert.deepEqual(new Set(Object.keys(index)), expected, '更新物品快照后请运行 node tools/stash-shot-regression.js --write-icon-index');
+  for (const id of expected) for (const shape of ['grid', 'icon']) {
+    const icon = loadStashItemIcon({ id }, shape);
+    assert.ok(icon && icon.width <= 20 && icon.height <= 20, `${id}/${shape}`);
+  }
+});
+
 test('图标索引区分同名同格候选，缺少判别证据时仍需人工核对', async () => {
   const { matchStashItemIcon } = require('../src/stash-shot-icons');
   const candidates = [{ id: '5913877a86f774432f15d444' }, { id: '62987e26a77ec735f90a2995' }];

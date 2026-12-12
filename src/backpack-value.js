@@ -3,9 +3,7 @@
 const { DEFAULT_BACKPACK_VALUE_THRESHOLD } = require('./backpack-value-contract');
 const { detectBackpackRegions, isInsuredSlot } = require('./backpack-value-roi');
 const { detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
-const { itemsForLabel, slotBackground, beefCan, needsStackQuantity } = require('./stash-shot');
-const { isFlashDrivePair, resolveFlashDrivePair, matchStashItemIcon } = require('./stash-shot-icons');
-const { inflateSync } = require('node:zlib');
+const { itemsForLabel, resolveSlotItem, needsStackQuantity } = require('./stash-shot');
 const { buildEconIndex } = require('./econ-index');
 
 const yieldToRenderer = () => new Promise(resolve => setImmediate(resolve));
@@ -15,19 +13,6 @@ const isTaskItem = item => item?.questItem === true || item?.isQuestItem === tru
   || item?.types?.some(type => /^(?:quest|task)(?:[-_ ]?item)?$/i.test(type));
 const croppedLabels = new Map([['pmagd-6', 'PMAG D-60'], ['#fireklea', '#FireKlean']]);
 const isMoney = item => ['Roubles', 'Dollars', 'Euros'].includes(item.nameEn);
-const armorIcons = new Map();
-
-function load6B45Icon(item, shape) {
-  const key = item.id + '/' + shape;
-  if (!armorIcons.has(key)) {
-    const feature = require('./backpack-6b45-icons.json')[item.id]?.[shape];
-    if (!feature) return null;
-    const [width, height, encoded] = feature;
-    const pixels = inflateSync(Buffer.from(encoded, 'base64'), { maxOutputLength: width * height * 4 });
-    armorIcons.set(key, { width, height, pixels });
-  }
-  return armorIcons.get(key);
-}
 
 function bestBackpackPrice(item, mode) {
   const record = item.p?.[mode];
@@ -171,7 +156,7 @@ async function readText(ocrBox, box) {
     .map(text => String(text ?? '').trim()).filter(Boolean).join(' ');
 }
 
-async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadItemIcon) {
+async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadItemIcon, readStack) {
   if (slot.container === 'armband' && /^evas[l1]on$/i.test(text)) text = 'Evasion';
   if (equipmentTypes?.includes('specialSlot') && /^[千于]扰器$/.test(text)) text = '干扰器';
   if (slot.source === 'pockets') text = text.replace(/^[5-8]\s+/, '');
@@ -191,30 +176,11 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
     const suffix = text.match(/^(.+?)\s*[×xX]\s*(\d{1,6})$/u);
     if (suffix) { candidates = itemsForLabel(byText, suffix[1]); count = Number(suffix[2]); }
   }
-  let fits = candidates.filter(item => equipmentTypes
+  const fits = candidates.filter(item => equipmentTypes
     ? equipmentTypes.some(type => type === item.cat || type === item.category || item.types?.includes(type))
     : ((item.w === slot.cols && item.h === slot.rows) || (item.h === slot.cols && item.w === slot.rows)));
-  if (isFlashDrivePair(slot, fits)) fits = [await resolveFlashDrivePair(image, slot, fits, loadItemIcon)];
-  if (fits.length > 1 && fits.every(item => ['blue', 'green', 'red', 'black'].includes(item.bg))
-    && new Set(fits.map(item => item.bg)).size === fits.length) {
-    const bg = slotBackground(image, slot, cell);
-    const colored = fits.filter(item => item.bg === bg);
-    if (colored.length === 1) fits = colored;
-  }
-  if (fits.length > 1) {
-    const beef = beefCan(image, slot, fits);
-    if (beef) fits = [beef];
-  }
-  if (fits.length > 1 && /^6b45$/i.test(text.trim())) {
-    // The equipped rig uses a square icon even though its item occupies 3×4.
-    const shape = equipmentTypes ? 'icon' : 'grid';
-    // The equipped card has a frame and padding not present in the icon template.
-    const pad = Math.round(cell * .045);
-    const inner = { ...slot, x: slot.x + pad, y: slot.y + pad, w: slot.w - pad * 2, h: slot.h - pad * 2 };
-    const match = box => matchStashItemIcon(image, box, fits, item => load6B45Icon(item, shape));
-    const visual = (equipmentTypes && await match(inner)) || await match(slot);
-    if (visual) fits = [visual];
-  }
+  const item = await resolveSlotItem(image, slot, cell, fits, loadItemIcon, () => count ?? readStack());
+  if (item) return { item, count };
   // Prestige variants of a dogtag share their faction text. A helmet label also
   // omits the Ronin paint variant. Preserve the identified family for review.
   if (fits.length > 1 && slot.container === 'dogtag' && /^(?:USEC|BEAR)$/i.test(text)) {
@@ -223,7 +189,7 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
   if (fits.length > 1 && equipmentTypes && text === '浪人面罩') {
     return { item: null, count, displayName: 'DevTac 浪人面罩', reason: '面罩配色待确认' };
   }
-  return { item: fits.length === 1 ? fits[0] : null, count,
+  return { item: null, count,
     reason: fits.length > 1 ? '物品重名' : candidates.length ? '占格不符' : '物品未识别' };
 }
 
@@ -254,7 +220,18 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
       let label, count;
       try {
         const slot = { ...box, source: region.source };
-        const parse = text => parseLabel(index, text, slot, image, region.cell, region.equipmentTypes, loadItemIcon);
+        // Both label attempts and the final valuation must use the same counter.
+        let stackCount;
+        const readStack = async () => {
+          if (stackCount !== undefined) return stackCount;
+          const inset = Math.max(1, Math.round(region.cell * .02));
+          const h = Math.round(region.cell * .22);
+          const counter = await readText(ocrBox, { x: box.x + Math.floor(box.w * .37),
+            y: box.y + box.h - h - inset, w: box.w - Math.floor(box.w * .37) - inset, h });
+          stackCount = /^[1-9]\d{0,8}$/.test(counter) ? Number(counter) : null;
+          return stackCount;
+        };
+        const parse = text => parseLabel(index, text, slot, image, region.cell, region.equipmentTypes, loadItemIcon, readStack);
         const text = await readText(ocrBox, crop);
         label = await parse(text);
         if (!label.item) {
@@ -272,11 +249,7 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
         }
         count = label.count;
         if (label.item && (needsStackQuantity(label.item) || isMoney(label.item)) && count === null) {
-          const inset = Math.max(1, Math.round(region.cell * .02));
-          const h = Math.round(region.cell * .22);
-          const counter = await readText(ocrBox, { x: box.x + Math.floor(box.w * .37),
-            y: box.y + box.h - h - inset, w: box.w - Math.floor(box.w * .37) - inset, h });
-          if (/^[1-9]\d{0,8}$/.test(counter)) count = Number(counter);
+          count = await readStack();
         } else if (label.item && count === null) { count = 1; }
       } catch {
         occurrences.push({ ...position, fir: 'unknown', reason: 'OCR 暂不可用' });

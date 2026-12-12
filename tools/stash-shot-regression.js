@@ -12,11 +12,9 @@ const path = require('node:path');
 const { byText } = buildEconIndex(require('../data/economy-dump.json'));
 const modes = require('../data/requirements-dump.json').modes;
 const taskItems = { ...modes.pve };
-const allTaskItems = Object.assign({}, ...Object.values(modes));
 const { buildHideoutIndex } = require('../src/ocr-needs');
 for (const itemId of buildHideoutIndex(require('../data/market-dump.json').hideout.modules).keys()) {
   if (!Object.hasOwn(taskItems, itemId)) taskItems[itemId] = [];
-  if (!Object.hasOwn(allTaskItems, itemId)) allTaskItems[itemId] = [];
 }
 
 function readImplementation(revision) {
@@ -98,49 +96,54 @@ function decode(file) {
   return { width: decoded.stdout.readUInt32LE(), height: decoded.stdout.readUInt32LE(4), pixels: decoded.stdout.subarray(8) };
 }
 
-// Regenerate only from bundled public art. Pillow is a development tool;
-// the app reads the compact BGRA templates through the normal ASAR loader.
+// node tools/stash-shot-regression.js --write-icon-index
+// A worn item can share its square card with items of different grid sizes.
+// Collect all folded OCR collisions before filtering by slot or quest needs.
 function generateIconIndex() {
   const items = new Map();
   for (const candidates of byText.values()) {
-    const footprints = Object.groupBy(candidates, item => [item.w, item.h].sort((a, b) => a - b).join('x'));
-    for (const entries of Object.values(footprints)) {
-      const group = [...new Map(entries.map(item => [item.id, item])).values()];
-      if (group.length < 2 || group.length > 12 || !group.some(item => current.isRelevant(item, allTaskItems))) continue;
-      for (const item of group) items.set(item.id, item);
-    }
+    if (new Set(candidates.map(item => item.id)).size < 2) continue;
+    for (const item of candidates) items.set(item.id, item);
   }
-  const lists = [...items].sort(([a], [b]) => a.localeCompare(b)).map(([id, item]) => [id,
-    [...new Set([item.grid, `${id}_grid.webp`, `${id}-grid.webp`, item.icon])]
-      .filter(name => typeof name === 'string' && /^[\w-]+\.webp$/i.test(name))]);
+  const lists = [...items].sort(([a], [b]) => a.localeCompare(b)).map(([id, item]) => {
+    const files = shape => [item[shape], `${id}_${shape}.webp`, `${id}-${shape}.webp`]
+      .filter(name => typeof name === 'string' && /^[\w-]+\.webp$/i.test(name));
+    return [id, files('grid'), files('icon'), item.w === 1 && item.h === 1];
+  });
   const program = `
 import base64, json, pathlib, sys, zlib
 from PIL import Image
 root = pathlib.Path(sys.argv[1])
 index = {}
-for item_id, candidates in json.load(sys.stdin):
+def encode(candidates):
     for name in candidates:
-        try:
-            with Image.open(root / name) as asset:
-                image = asset.convert("RGBA")
-        except OSError:
+        if not (root / name).is_file():
             continue
-        image.thumbnail((48, 48), Image.Resampling.LANCZOS)
-        data = base64.b64encode(zlib.compress(image.tobytes("raw", "BGRA"), 9)).decode("ascii")
-        index[item_id] = [*image.size, data]
-        break
+        with Image.open(root / name) as asset:
+            image = asset.convert("RGB")
+        # Preserve aspect ratio for rotations, including long, narrow cards.
+        w, h = image.size
+        size = [max(4, round(v * 20 / max(w, h))) for v in (w, h)]
+        small = image.resize(size, Image.Resampling.BOX)
+        data = zlib.compress(small.tobytes("raw", "BGR"), 9)
+        return [*size, base64.b64encode(data).decode("ascii")]
+for item_id, grid, icon, single in json.load(sys.stdin):
+    card = encode(grid)
+    square = encode(icon) if not card or not single else None
+    if card or square:
+        index[item_id] = [card, square] if square else [card]
 print(json.dumps(index, indent=None, separators=(",", ":")))
 `;
   const assets = path.join(__dirname, '..', 'data', 'item-icons');
   const generated = spawnSync('python', ['-c', program, assets], {
-    input: JSON.stringify(lists), encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+    input: JSON.stringify(lists), encoding: 'utf8', maxBuffer: 12 * 1024 * 1024, windowsHide: true,
   });
   if (generated.status !== 0) throw new Error((generated.stderr || 'Could not generate icon index').trim());
   const index = JSON.parse(generated.stdout);
   const rows = Object.entries(index).map(([id, value]) => `  ${JSON.stringify(id)}: ${JSON.stringify(value)}`);
   const content = `{\n${rows.join(',\n')}\n}\n`;
   fs.writeFileSync(path.join(__dirname, '..', 'src', 'stash-shot-icon-index.json'), content);
-  console.log('ICON_INDEX', rows.length, Buffer.byteLength(content));
+  console.log('ICON_INDEX', rows.length, 'of', items.size, 'items;', Buffer.byteLength(content), 'bytes');
 }
 
 function totals(result) {

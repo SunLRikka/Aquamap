@@ -128,6 +128,18 @@ test('normalizeRelease：有新版 → hasUpdate=true 并挑出资产', () => {
   assert.strictEqual(r.asset.name, 'AquaMap-2.6.8-win-x64.zip');
 });
 
+test('2.6.9 测试包可识别 2.7.0 正式版的 Windows 目录包及校验值，更新后不再提示', () => {
+  const name = 'AquaMap-2.7.0-win-x64.zip';
+  const digest = 'b'.repeat(64);
+  const release = { tag_name: 'v2.7.0', draft: false, prerelease: false, body: `${digest}  ${name}`,
+    assets: [{ name: 'latest.json' }, { name: 'SHA256SUMS.txt' }, { name, browser_download_url: `https://github.com/SunLRikka/Aquamap/releases/download/v2.7.0/${name}` }] };
+  const offer = uc.normalizeRelease(release, '2.6.9');
+  assert.ok(offer.hasUpdate);
+  assert.strictEqual(offer.asset.name, name);
+  assert.strictEqual(offer.sha256, digest);
+  assert.strictEqual(uc.normalizeRelease(release, '2.7.0').hasUpdate, false);
+});
+
 test('normalizeRelease：用户没开预发布 → 预发布版本直接跳过', () => {
   const r = uc.normalizeRelease({
     tag_name: '2.7.0-beta.1',

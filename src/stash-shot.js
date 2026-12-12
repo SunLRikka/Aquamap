@@ -57,7 +57,7 @@ function recognizeStashText(text, byText, taskItems) {
   }
   return { matched: [...matched.values()], unresolved };
 }
-module.exports = { recognizeStashText, itemsForLabel, slotBackground, beefCan, needsStackQuantity, isRelevant };
+module.exports = { recognizeStashText, itemsForLabel, slotBackground, beefCan, needsStackQuantity, isRelevant, resolveSlotItem };
 
 const { detectStashRegions, detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 
@@ -123,6 +123,27 @@ function needsStackQuantity(item) {
   return item.types?.includes('ammo') && !item.types?.includes('grenade');
 }
 
+// A package and its loose contents can have the same label AND footprint.
+// A numeric counter breaks a tie, but never overrides a confident package
+// match. A missing counter is not evidence that this must be a package.
+async function resolveSlotItem(image, slot, cell, fits, loadItemIcon, readStack) {
+  if (fits.length < 2) return fits[0] || null;
+  if (isFlashDrivePair(slot, fits)) return resolveFlashDrivePair(image, slot, fits, loadItemIcon);
+  if (fits.every(item => ['blue', 'green', 'red', 'black'].includes(item.bg))
+    && new Set(fits.map(item => item.bg)).size === fits.length) {
+    const bg = slotBackground(image, slot, cell);
+    const colored = fits.find(item => item.bg === bg);
+    if (colored) return colored;
+  }
+  const visual = beefCan(image, slot, fits) || await matchStashItemIcon(image, slot, fits, loadItemIcon);
+  if (visual) return visual;
+  const stacks = fits.filter(needsStackQuantity);
+  if (stacks.length && stacks.length < fits.length && await readStack() > 1) {
+    return stacks.length === 1 ? stacks[0] : matchStashItemIcon(image, slot, stacks, loadItemIcon);
+  }
+  return null;
+}
+
 /** Read only the label strip of each verified item rectangle. OCR receives
  * integer coordinates in the original screenshot. It may return plain text or
  * positioned lines, but the crop itself establishes which item owns the label.
@@ -177,39 +198,28 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
         if (!candidates.length && slot.cols === 1 && slot.rows === 1) unidentified.push({ ...slot, cell: region.cell });
         continue;
       }
-      let fits = candidates.filter(item => !isQuestItem(item) && Number.isInteger(item.w) && Number.isInteger(item.h)
+      const fits = candidates.filter(item => !isQuestItem(item) && Number.isInteger(item.w) && Number.isInteger(item.h)
         && ((item.w === slot.cols && item.h === slot.rows) || (item.h === slot.cols && item.w === slot.rows)));
-      if (isFlashDrivePair(slot, fits)) fits = [await resolveFlashDrivePair(image, slot, fits, loadItemIcon)];
-      if (fits.length > 1 && fits.every(item => ['blue', 'green', 'red', 'black'].includes(item.bg)) && new Set(fits.map(item => item.bg)).size === fits.length) {
-        const bg = slotBackground(image, slot, region.cell);
-        const colored = fits.filter(item => item.bg === bg);
-        if (colored.length === 1) fits = colored;
-      }
-      if (fits.length > 1) {
-        const beef = beefCan(image, slot, fits);
-        if (beef) fits = [beef];
-      }
-      if (fits.length > 1) {
-        const visual = await matchStashItemIcon(image, slot, fits, loadItemIcon);
-        if (visual) fits = [visual];
-      }
-      if (fits.length !== 1 || count < 1) {
+      let stackCount;
+      const readStack = async () => {
+        if (explicitCount) return count;
+        if (stackCount !== undefined) return stackCount;
+        const h = Math.round(region.cell * .22);
+        const text = await readLabel({ x: slot.x + inset, y: slot.y + slot.h - h - inset, w: slot.w - inset * 2, h });
+        stackCount = /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null;
+        return stackCount;
+      };
+      const item = await resolveSlotItem(image, slot, region.cell, fits, loadItemIcon, readStack);
+      if (!item || count < 1) {
         const partialIds = !fits.length ? candidates.filter(item => isRelevant(item, taskItems) && item.w >= slot.cols && item.h >= slot.rows && (item.w > slot.cols || item.h > slot.rows)).map(item => item.id) : [];
         notes(text, !fits.length ? '占格不符' : '重名或数量无效', slot, partialIds.length ? { partialIds: [...new Set(partialIds)] } : {});
         continue;
       }
-      const item = fits[0];
       if (!isRelevant(item, taskItems)) continue;
       const stack = needsStackQuantity(item);
       if (!explicitCount && stack) {
-        // Ammunition stack counters occupy the bottom-right of the tile.
-        // Require the whole counter to be numeric. Durability like 3/3 is rejected.
-        const stackHeight = Math.round(region.cell * .22);
-        const stackBox = { x: slot.x + inset, y: slot.y + slot.h - stackHeight - inset, w: slot.w - inset * 2, h: stackHeight };
-        const stackResult = await ocrBox(stackBox);
-        const quantity = (Array.isArray(stackResult) ? stackResult.map(r => r.text).join(' ') : String(stackResult || '')).trim();
-        if (!/^[1-9]\d{0,8}$/.test(quantity)) { notes(text, '堆叠数量未确认', slot); continue; }
-        count = Number(quantity);
+        count = await readStack();
+        if (!count) { notes(text, '堆叠数量未确认', slot); continue; }
       }
       const iconUrl = typeof item.icon === 'string' && /^[a-zA-Z0-9_-]+\.webp$/.test(item.icon)
         ? 'app://data/item-icons/' + item.icon : undefined;

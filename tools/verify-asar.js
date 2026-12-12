@@ -59,7 +59,8 @@ if (files.length) {
   ok(!dataEntries.some((name) => asar.statFile(p, name.slice(1).split('/').join(path.sep)).unpacked)
     && !fs.existsSync(path.join(unpackedDir, 'data')), 'ASAR 内的 data/ 全部归档，无散装 data/');
   for (const entry of ['renderer/library.js', 'renderer/backpack-value-overlay.html', 'renderer/common/route-planner.js',
-    'src/backpack-value.js', 'src/backpack-value-roi.js', 'src/raid-screenshot-job.js']) {
+    'src/backpack-value.js', 'src/backpack-value-roi.js', 'src/raid-screenshot-job.js',
+    'src/stash-shot-icons.js', 'src/stash-shot-icon-index.json']) {
     ok(hasFile(entry), `清单含 ${entry}`);
   }
   const resources = path.dirname(p);

@@ -61,10 +61,17 @@ test('ONNX helper 常驻文件模式保留旧 wire、中文路径和结构化框
   // or player-specific paths are part of the fixtures or test output.
   const raidImage = process.env.AQUAMAP_OCR_TEST_CUSTOMS;
   const rigImage = process.env.AQUAMAP_OCR_TEST_RIG;
-  if (raidImage || rigImage) {
-    const decode = file => {
-      const png = spawnSync('python', ['-c', 'import struct,sys;from PIL import Image;i=Image.open(sys.argv[1]).convert("RGBA");sys.stdout.buffer.write(struct.pack("<II",*i.size)+i.tobytes("raw","BGRA"))',
-        file], { maxBuffer: 48 * 1024 * 1024, windowsHide: true });
+  const bagImage = process.env.AQUAMAP_OCR_TEST_BAG;
+  if (raidImage || rigImage || bagImage) {
+    const decode = (file, height = 0) => {
+      const png = spawnSync('python', ['-c', `
+import struct, sys
+from PIL import Image
+i = Image.open(sys.argv[1]).convert('RGBA')
+h = int(sys.argv[2])
+if h: i = i.resize((round(i.width*h/i.height), h), Image.Resampling.LANCZOS)
+sys.stdout.buffer.write(struct.pack('<II', *i.size) + i.tobytes('raw', 'BGRA'))`,
+        file, String(height)], { maxBuffer: 48 * 1024 * 1024, windowsHide: true });
       assert.equal(png.status, 0, 'Pillow must decode the field PNG');
       return { width: png.stdout.readUInt32LE(), height: png.stdout.readUInt32LE(4), pixels: png.stdout.subarray(8) };
     };
@@ -100,6 +107,28 @@ test('ONNX helper 常驻文件模式保留旧 wire、中文路径和结构化框
       const result = await analyzeBackpackImage({ ...image, economyItems: items,
         detection: { status: 'inventory', regions: [rig] }, ocrBox: async box => (await read(file, box)).lines });
       assert.deepEqual(result.rows.map(row => row.name), ['6B45 防弹胸挂（医疗型，数码丛林迷彩）']);
+    }
+    if (bagImage) {
+      const { analyzeBackpackImage, bestBackpackPrice } = require('../src/backpack-value');
+      const { mapOcrBox } = require('../src/ocr-frame');
+      const { encodeBackpackCrop } = require('../src/backpack-value-crops');
+      const items = require('../data/economy-dump.json').items;
+      const full = decode(bagImage), small = decode(bagImage, 1080);
+      const file = path.join(scratch, 'bag-crop.bmp');
+      const result = await analyzeBackpackImage({ ...full, economyItems: items, backpackIgnoreInsured: true,
+        getNeeds: () => ({ rows: [] }), ocrBox: async box => {
+          fs.writeFileSync(file, encodeBackpackCrop(small, mapOcrBox(box, full, small)));
+          return (await read(file)).text;
+        } });
+      assert.equal(result.totals.pricedRows, 19);
+      assert.equal(result.totals.unresolvedRows, 0);
+      const loose = items.find(i => i.short === 'M856A1' && i.types.includes('ammo'));
+      const mask = items.find(i => i.name === 'DevTac 浪人面罩');
+      const price = item => bestBackpackPrice(item, 'regular').unitPrice;
+      assert.deepEqual(result.rows.filter(row => row.source === 'rig' && row.itemId === loose.id)
+        .map(row => [row.count, row.totalPrice]), [[80, 80 * price(loose)], [80, 80 * price(loose)]]);
+      const head = result.rows.find(row => row.container === 'headwear');
+      assert.deepEqual([head.itemId, head.totalPrice], [mask.id, price(mask)]);
     }
   }
 

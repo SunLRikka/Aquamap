@@ -125,6 +125,73 @@ test('analyze scopes OCR to labelled grid cells, supports ammunition quantities 
   assert.deepEqual(result.totals, { knownValue: 156000, pricedRows: 2, unresolvedRows: 2, keepRows: 0, lowRows: 1 });
 });
 
+// Project grid art into a different size, with a slight tint and HUD marks.
+function projectCard(pixel, box, item, pad = 0) {
+  const { width, height, pixels } = require('../src/stash-shot-icons').loadStashItemIcon(item, 'grid');
+  for (let y = pad; y < box.h - pad; y++) for (let x = pad; x < box.w - pad; x++) {
+    const col = Math.floor((x - pad) * width / (box.w - 2 * pad));
+    const row = Math.floor((y - pad) * height / (box.h - 2 * pad));
+    const i = (row * width + col) * 4;
+    const mark = (y === 8 && x > box.w * .65) || (y > box.h * .82 && x > box.w * .76);
+    pixel(box.x + x, box.y + y, mark ? [222, 222, 222] : [pixels[i] * .9, pixels[i + 1] * .9 + 3, pixels[i + 2] * .9]);
+  }
+}
+
+test('同简称 M856A1 两格散装各读取一次数量，包装按件估值，耐久数字不冒充堆叠', async () => {
+  const { image, pockets, rect, pixel, label } = gameFrame();
+  pockets(875, 645);
+  rect(1051, 875, 170, 84);
+  const detection = detectBackpackRegions(image);
+  const regions = detection.regions.filter(r => r.source === 'pockets');
+  const boxes = regions.map(region => detectStashSlots(image, region)[0]);
+  const items = require('../data/economy-dump.json').items.filter(item => item.short === 'M856A1');
+  const loose = items.find(item => item.types.includes('ammo'));
+  const packs = items.filter(item => item !== loose);
+  assert.equal(packs.length, 2);
+  const expected = [loose, loose, ...packs];
+  const counts = [80, 37, 1, 1];
+  const reads = [];
+  const analyze = (counter, loadItemIcon) => analyzeBackpackImage({ ...image, detection: { ...detection, regions },
+    economyItems: items.slice().reverse(), getNeeds: emptyNeeds, loadItemIcon, ocrBox: crop => {
+      if (crop.y < 690) return 'M856A1';
+      const index = boxes.findIndex(b => crop.x >= b.x && crop.x < b.x + b.w);
+      reads.push(index);
+      return counter ?? String(counts[index]);
+    } });
+  // Second cell: no usable art; the unambiguous numeric counter is sufficient.
+  expected.forEach((item, i) => i === 1 ? label(boxes[i].x, boxes[i].y) : projectCard(pixel, boxes[i], item, 2));
+  const result = await analyze();
+  const totals = expected.map((item, i) => bestBackpackPrice(item, 'regular').unitPrice * counts[i]);
+  assert.deepEqual(result.rows.map(r => [r.itemId, r.count, r.totalPrice]), expected.map((item, i) => [item.id, counts[i], totals[i]]));
+  assert.deepEqual(reads, [0, 1]);
+  assert.equal(result.totals.knownValue, totals.reduce((a, b) => a + b));
+  const invalid = await analyze('3/3', () => null);
+  assert.equal(invalid.totals.unresolvedRows, boxes.length);
+  assert.equal(invalid.totals.knownValue, 0);
+});
+
+test('头部按方形装备卡分辨浪人面罩全部四种配色，模糊或缺图不猜原版', async () => {
+  const { image, pockets, rect, pixel } = gameFrame();
+  pockets(875, 645);
+  rect(1051, 875, 170, 84);
+  const detection = detectBackpackRegions(image);
+  const head = detection.regions.find(r => r.container === 'headwear');
+  const items = require('../data/economy-dump.json').items.filter(item => item.short === '浪人面罩').reverse();
+  assert.deepEqual(items.map(i => i.name).sort(), ['', '（实验室安保）', '（永恒之绿）', '（野兽）'].map(s => `DevTac 浪人面罩${s}`).sort());
+  const scan = async loadItemIcon => (await analyzeBackpackImage({ ...image, detection: { ...detection, regions: [head] },
+    economyItems: items, getNeeds: emptyNeeds, ocrBox: () => '浪人面罩', loadItemIcon })).rows[0];
+  for (const item of items) {
+    projectCard(pixel, head, item, 4);
+    const row = await scan();
+    assert.equal(row.itemId, item.id, item.name);
+    assert.equal(row.totalPrice, bestBackpackPrice(item, 'regular').unitPrice);
+    assert.equal(row.perSlot, row.totalPrice / 4);
+  }
+  assert.equal((await scan(() => null)).advice, 'review');
+  for (let y = 16; y < head.h; y++) for (let x = 0; x < head.w; x++) pixel(head.x + x, head.y + y);
+  assert.deepEqual((await scan()).reasons, ['面罩配色待确认']);
+});
+
 test('背包估值只在当前模式比较有效跳蚤和玩家卖给商人的报价', () => {
   const price = (record, item = {}) => bestBackpackPrice({
     ...plainItem, ...item, p: { regular: plainItem.p.regular, pve: record },
@@ -264,7 +331,7 @@ test('弹层画面可选估值装备，医疗耐久尾字与截断短名单独�
 
 test('6B45 通用、医疗和突击胸挂使用同名方形图标分别匹配，护甲槽按装备类型匹配', async () => {
   const { inflateSync } = require('node:zlib');
-  const templates = require('../src/backpack-6b45-icons.json');
+  const templates = require('./backpack-6b45-icons.json');
   const items = require('../data/economy-dump.json').items.filter(item => Object.hasOwn(templates, item.id));
   const { image, pockets, rect, pixel } = gameFrame();
   pockets(875, 645);
