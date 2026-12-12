@@ -13,9 +13,10 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
   const step = Math.max(1, at(3));
   const viewTop = at(105);
   const viewBottom = at(1264);
-  const right = width - at(874);
+  // The inventory columns stay centered when a 16:10 viewport clips the sides.
+  const right = Math.round(width / 2 + 406 * scale);
   const own = right - at(811);
-  if (own < at(130) || right + at(830) >= width) return result('none');
+  if (own < at(130) || right + at(365) >= width) return result('none');
 
   const divider = (x, y) => x >= 0 && x < width && y >= 0 && y < height
     && isStashDivider(pixels, (y * width + x) * 4);

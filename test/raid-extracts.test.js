@@ -30,7 +30,7 @@ test('整图 ROI 只请求一次，颜色、中文后缀和独立状态列均可
   const got = await recognizeRaidExtracts({ width, height, pixels, extracts, ocrBox: async box => {
     calls++;
     assert.deepEqual(box, getRaidExtractBox(width, height));
-    assert.deepEqual(box, { x: 680, y: 0, w: 320, h: 312 });
+    assert.deepEqual(box, { x: 658, y: 0, w: 342, h: 312 });
     return { text: lines.map(row => row.text).join('\n'), lines };
   } });
   assert.equal(calls, 1);
@@ -52,11 +52,11 @@ test('裁剪小图按本地像素和坐标判色，独立的 EXFIL 编号可以�
 test('略微越过裁剪边界的 OCR 四点框在判色前截回像素范围', async () => {
   const width = 1000, height = 600;
   const pixels = Buffer.alloc(width * height * 4);
-  paint(pixels, width, 680, 20, [34, 213, 35]);
+  paint(pixels, width, 658, 20, [34, 213, 35]);
   const read = x => recognizeRaidExtracts({ width, height, pixels, extracts,
     ocrBox: async () => ({ lines: [line('撤离点01 3号门', x, 20, 125)] }) });
-  assert.deepEqual(await read(679), [{ id: 'gate', status: 'available' }]);
-  assert.deepEqual(await read(677), []);
+  assert.deepEqual(await read(657), [{ id: 'gate', status: 'available' }]);
+  assert.deepEqual(await read(655), []);
 });
 
 test('拒绝单个裸名称、低置信行、名字子串、重复歧义与越界行', async () => {

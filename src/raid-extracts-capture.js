@@ -5,7 +5,8 @@ const path = require('node:path');
 const { createDoublePress } = require('./raid-experience-state');
 const { readRaidPng } = require('./raid-screenshot-job');
 const { setTimeout: delay } = require('node:timers/promises');
-const { getRaidExtractBox, recognizeRaidExtracts } = require('./raid-extracts');
+const { recognizeRaidExtracts } = require('./raid-extracts');
+const { RAID_EXTRACT_SIZE } = require('./ocr-frame');
 
 // The watcher can fire after the PNG header is present but before the game closes the file.
 async function readCompleteRaidPng(file) {
@@ -75,7 +76,7 @@ function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensur
     if (live) job.liveStarted = true;
     const canPublish = () => current(job) && (!live || !job.filePublished);
     const canDispatch = () => canPublish() && (!live || now() - job.at <= liveWindowMs);
-    let scratch, file, attempted = false;
+    let scratch, file, inputFile, attempted = false;
     let attempts = 0;
     try {
       if (!canDispatch()) return;
@@ -88,7 +89,7 @@ function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensur
       if (!canDispatch() || !await ensureReady() || !canDispatch()) return;
       await fs.mkdir(tempRoot, { recursive: true });
       scratch = await fs.mkdtemp(path.join(tempRoot, 'extracts-'));
-      file = path.join(scratch, live ? 'region.png' : 'capture.png');
+      file = path.join(scratch, 'region.png');
       const call = async args => {
         const reply = JSON.parse(await request(JSON.stringify(args), 6000, canDispatch));
         if (reply?.error) throw new Error(reply.error);
@@ -96,7 +97,6 @@ function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensur
       };
       let image, result, entries = [];
       if (live) {
-        const { x, y, w, h } = getRaidExtractBox(10000, 10000);
         // Retry against a later frame if the first capture saw an incomplete
         // HUD. The shared queue must never dispatch either capture late.
         for (const name of ['region.png', 'region-retry.png']) {
@@ -104,7 +104,7 @@ function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensur
           file = path.join(scratch, name);
           attempted = true;
           attempts++;
-          result = await call({ raidScreen: [x, y, w, h], captureFile: file });
+          result = await call({ raidHud: RAID_EXTRACT_SIZE, captureFile: file });
           if (!result || !canPublish()) return;
           try {
             image = await decodeImage(await fs.readFile(file));
@@ -116,14 +116,14 @@ function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensur
           if (entries.length) break;
         }
       } else {
-        image = await decodeImage(bytes);
-        if (!image) return;
-        await fs.writeFile(file, bytes, { flag: 'wx' });
+        inputFile = path.join(scratch, 'capture.png');
+        await fs.writeFile(inputFile, bytes, { flag: 'wx' });
         attempted = true;
-        entries = await recognizeRaidExtracts({ ...image, extracts, ocrBox: async ({ x, y, w, h }) => {
-          result = await call({ file, box: [x, y, w, h] });
-          return result;
-        } });
+        result = await call({ raidHud: RAID_EXTRACT_SIZE, file: inputFile, captureFile: file });
+        if (!result || !canPublish()) return;
+        image = await decodeImage(await fs.readFile(file));
+        if (image) entries = await recognizeRaidExtracts({ ...image, extracts,
+          origin: { x: 0, y: 0 }, ocrBox: () => result });
       }
       if (!image || !canPublish()) return;
       if (entries.length) {
@@ -139,6 +139,7 @@ function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensur
       if (attempted && current(job)) log(`识别失败 · ${source} · map=${job.mapId}`);
     } finally {
       if (file) await fs.unlink(file).catch(() => {});
+      if (inputFile) await fs.unlink(inputFile).catch(() => {});
       if (scratch) await fs.rmdir(scratch).catch(() => {});
       if (!live) {
         if (!job.filePublished && current(job)) void run(job, 'live');

@@ -71,21 +71,18 @@ test('ONNX helper 常驻文件模式保留旧 wire、中文路径和结构化框
     const read = async (file, box) => JSON.parse(await request(JSON.stringify({ file,
       box: box ? [box.x, box.y, box.w, box.h] : undefined })));
     if (raidImage) {
-      const { getRaidExtractBox, recognizeRaidExtracts } = require('../src/raid-extracts');
+      const { recognizeRaidExtracts } = require('../src/raid-extracts');
+      const { RAID_EXTRACT_SIZE } = require('../src/ocr-frame');
       const maps = require('../src/maps-data');
       maps.load(require.resolve('../data/maps-dump.json'));
       const { extracts } = maps.getByKey('customs');
       const file = path.resolve(raidImage);
-      const source = decode(file);
-      const roi = getRaidExtractBox(source.width, source.height);
-      assert.deepEqual(roi, { x: 1740, y: 0, w: 820, h: 748 });
-      const crop = path.join(scratch, 'raid-replay.png');
-      const saved = spawnSync('python', ['-c', 'import sys;from PIL import Image;i=Image.open(sys.argv[1]);i.crop(tuple(map(int,sys.argv[3:]))).save(sys.argv[2])',
-        file, crop, roi.x, roi.y, roi.x + roi.w, roi.y + roi.h], { windowsHide: true });
-      assert.equal(saved.status, 0, 'Pillow must create the live-sized crop');
-      const full = await recognizeRaidExtracts({ ...source, extracts, ocrBox: box => read(file, box) });
-      const live = await recognizeRaidExtracts({ ...decode(crop), extracts, origin: { x: 0, y: 0 }, ocrBox: () => read(crop) });
-      assert.deepEqual(live, full);
+      const captureFile = path.join(scratch, 'raid-replay.png');
+      const result = JSON.parse(await request(JSON.stringify({ raidHud: RAID_EXTRACT_SIZE, file, captureFile })));
+      assert.equal(result.error, undefined);
+      const crop = decode(captureFile);
+      assert.deepEqual([crop.width, crop.height], [615, 561]);
+      const live = await recognizeRaidExtracts({ ...crop, extracts, origin: { x: 0, y: 0 }, ocrBox: () => result });
       assert.deepEqual(live.map(({ id, status }) => [extracts.find(point => point.id === id).name, status]), [
         ['宿舍载具撤离点', 'conditional'], ['ZB-013', 'conditional'], ['ZB-1011', 'available'],
         ['老加油站', 'conditional'], ['通往军事基地的铁路', 'available'],

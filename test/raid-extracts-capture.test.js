@@ -33,14 +33,11 @@ async function fixture(t, options = {}) {
       if (!valid()) return null;
       const cmd = JSON.parse(wire);
       commands.push(cmd);
-      if (cmd.raidScreen) {
-        await fs.writeFile(cmd.captureFile, 'live-crop');
-        return JSON.stringify({ lines: empty ? [] : [row('撤离点01 3号门 已开放', 10)] });
-      }
-      assert.deepEqual(await fs.readFile(cmd.file), shotPng);
-      return JSON.stringify({ lines: empty ? [] : [row('撤离点01 3号门 已开放', 710)] });
+      if (cmd.file) assert.deepEqual(await fs.readFile(cmd.file), shotPng);
+      await fs.writeFile(cmd.captureFile, 'normalized-crop');
+      return JSON.stringify({ lines: empty ? [] : [row('撤离点01 3号门 已开放', 10)] });
     },
-    decodeImage: bytes => bytes.toString() === 'live-crop' ? { width: 320, height: 312 } : { width: 1000, height: 600 },
+    decodeImage: () => ({ width: 615, height: 561 }),
     tempRoot, publish: value => published.push(value), log: line => logged.push(line),
     ...options,
   });
@@ -94,7 +91,9 @@ test('OO hotkey and watcher accept a late complete screenshot while the live fal
   await until(() => f.published.length === 1);
   resumeLive(true);
   assert.deepEqual(f.published, [gate]);
-  assert.deepEqual(f.commands.map(cmd => cmd.box), [[680, 0, 320, 312]]);
+  assert.equal(f.commands.length, 1);
+  assert.ok(f.commands[0].file);
+  assert.deepEqual(f.commands[0].raidHud, [615, 561, 1080]);
   await until(async () => (await fs.readdir(f.tempRoot)).length === 0);
 });
 
@@ -108,7 +107,7 @@ test('OO falls back to cropped coordinates and zero results preserve the last va
   f.live();
   await until(() => f.logged.some(line => line.startsWith('0 个点')));
   assert.deepEqual(f.published, [gate]);
-  assert.deepEqual(f.commands.map(cmd => cmd.raidScreen), Array(3).fill([6800, 0, 3200, 5200]));
+  assert.deepEqual(f.commands.map(cmd => cmd.raidHud), Array(3).fill([615, 561, 1080]));
   await until(async () => (await fs.readdir(f.tempRoot)).length === 0);
 });
 
@@ -152,10 +151,10 @@ test('OO retries a blank live frame and accepts a known HUD on the same crop-loc
   const f = await fixture(t, { async request(wire, _timeout, valid) {
     assert.equal(valid(), true);
     const cmd = JSON.parse(wire);
-    assert.deepEqual(cmd.raidScreen, [6800, 0, 3200, 5200]);
+    assert.deepEqual(cmd.raidHud, [615, 561, 1080]);
     await fs.writeFile(cmd.captureFile, 'live-crop');
     return JSON.stringify({ lines: ++captures === 1 ? [] : [row('撤离点01 3号门 已开放', 10)] });
-  }, decodeImage: () => ({ width: 820, height: 748 }) });
+  }, decodeImage: () => ({ width: 615, height: 561 }) });
   f.press();
   f.advance(350);
   f.live();
@@ -167,14 +166,12 @@ test('OO retries a blank live frame and accepts a known HUD on the same crop-loc
 test('OO associates a late game PNG after two blank live frames', async t => {
   const f = await fixture(t, { async request(wire) {
     const cmd = JSON.parse(wire);
-    if (cmd.raidScreen) {
-      await fs.writeFile(cmd.captureFile, 'live-crop');
-      return JSON.stringify({ lines: [] });
-    }
-    assert.deepEqual(cmd.box, [1740, 0, 820, 748]);
-    return JSON.stringify({ lines: [row('撤离点01 3号门 已开放', 1810)] });
-  }, decodeImage: bytes => bytes.toString() === 'live-crop'
-    ? { width: 820, height: 748 } : { width: 2560, height: 1440 } });
+    assert.deepEqual(cmd.raidHud, [615, 561, 1080]);
+    await fs.writeFile(cmd.captureFile, 'normalized-crop');
+    if (!cmd.file) return JSON.stringify({ lines: [] });
+    assert.deepEqual(await fs.readFile(cmd.file), shotPng);
+    return JSON.stringify({ lines: [row('撤离点01 3号门 已开放', 95)] });
+  } });
   f.press();
   f.advance(350);
   f.live();

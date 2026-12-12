@@ -66,15 +66,13 @@ string Handle(string command)
         {
             using var document = JsonDocument.Parse(command);
             var root = document.RootElement;
-            if (root.TryGetProperty("raidScreen", out var raidRegion))
+            bool hasRaidHud = root.TryGetProperty("raidHud", out var raidHud);
+            bool hasRaidRegion = root.TryGetProperty("raidScreen", out var raidRegion);
+            if (hasRaidHud || hasRaidRegion)
             {
-                var bounds = ParseJsonBox(raidRegion);
-                if (bounds.Any(n => n < 0 || n > 10_000) || bounds[0] + bounds[2] > 10_000 ||
-                    bounds[1] + bounds[3] > 10_000 || bounds[2] < 100 || bounds[3] < 100)
-                    throw new ArgumentException("Invalid raid screen region");
                 var captureFile = root.GetProperty("captureFile").GetString();
                 if (string.IsNullOrEmpty(captureFile)) throw new ArgumentException("Missing raid crop output path");
-                using var crop = ScreenCapture.ReadRaidRegion(bounds);
+                using var crop = hasRaidHud ? ReadRaidHud(raidHud, root) : ReadLegacyRaidRegion(raidRegion);
                 if (!Cv2.ImEncode(".png", crop, out var data)) throw new InvalidOperationException("Could not encode raid crop");
                 using (var output = new FileStream(captureFile, FileMode.CreateNew, FileAccess.Write)) output.Write(data);
                 var rows = engine.Read(crop, 0, 0, false);
@@ -139,7 +137,45 @@ static Mat CropFile(Mat image, int[] box, out int x, out int y)
     return width == 0 || height == 0 ? new Mat() : new Mat(image, new Rect(x, y, width, height));
 }
 
-static int[] ParseJsonBox(JsonElement value)
+static Mat ReadRaidHud(JsonElement value, JsonElement request)
+{
+    int[] size = value.EnumerateArray().Select(n => n.GetInt32()).ToArray();
+    if (size.Length != 3 || size.Any(n => n < 1 || n > 4096) || size[1] > size[2])
+        throw new ArgumentException("Invalid raid HUD size");
+    var (widthAtReference, heightAtReference, referenceHeight) = (size[0], size[1], size[2]);
+    Rect Bounds(int width, int height)
+    {
+        var w = Math.Min(width, ScreenCapture.ScaleRaidDimension(widthAtReference, height, referenceHeight));
+        var h = ScreenCapture.ScaleRaidDimension(heightAtReference, height, referenceHeight);
+        return new Rect(width - w, 0, w, h);
+    }
+
+    if (!request.TryGetProperty("file", out var source))
+        return ScreenCapture.ReadRaidRegion(Bounds, referenceHeight);
+
+    using var image = Cv2.ImDecode(File.ReadAllBytes(source.GetString()!), ImreadModes.Color | ImreadModes.IgnoreOrientation);
+    if (image.Empty()) throw new InvalidDataException("image decode failed");
+    using var crop = new Mat(image, Bounds(image.Width, image.Height));
+    var normalized = Bounds(ScreenCapture.ScaleRaidDimension(image.Width, referenceHeight, image.Height), referenceHeight);
+    return ScreenCapture.ResizeRaidHud(crop, normalized);
+}
+
+Mat ReadLegacyRaidRegion(JsonElement value)
+{
+    var bounds = ParseJsonBox(value);
+    if (bounds.Any(n => n < 0 || n > 10_000) || bounds[0] + bounds[2] > 10_000 ||
+        bounds[1] + bounds[3] > 10_000 || bounds[2] < 100 || bounds[3] < 100)
+        throw new ArgumentException("Invalid raid screen region");
+    return ScreenCapture.ReadRaidRegion((width, height) =>
+    {
+        int x = width * bounds[0] / 10_000;
+        int y = height * bounds[1] / 10_000;
+        return new Rect(x, y, width * (bounds[0] + bounds[2]) / 10_000 - x,
+            height * (bounds[1] + bounds[3]) / 10_000 - y);
+    });
+}
+
+int[] ParseJsonBox(JsonElement value)
 {
     if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 4)
         throw new ArgumentException("box must be [x,y,w,h]");

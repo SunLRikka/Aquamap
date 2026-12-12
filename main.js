@@ -134,6 +134,7 @@ const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
 const { normalizePlayerStatus, mergePlayerStatusReview } = require('./renderer/common/player-state');
 const { recognizeTraderStatusCrops } = require('./src/trader-status-ocr');
+const { prepareOcrFrame, centerOcrFrame, prepareTraderOcrFrame, mapOcrBox } = require('./src/ocr-frame');
 const { traderName: resolveTraderName } = require('./renderer/common/display-names');
 const { normalizeRitualPresets } = require('./renderer/common/ritual-plan');
 const { buildConversionIndex, bestConversionHint, withBackpackConversionHints } = require('./src/profitable-conversions');
@@ -6362,6 +6363,7 @@ async function scanTraderStatus(event) {
   const owner = verifyTraderStatusSender(event);
   if (traderStatusScanRunning) throw new Error('商人截图正在识别');
   traderStatusScanRunning = true;
+  let scratch, temporaryFile;
   try {
     const pick = await dialog.showOpenDialog(owner, {
       title: '选择商人总览截图', properties: ['openFile'],
@@ -6371,17 +6373,30 @@ async function scanTraderStatus(event) {
     if (pick.canceled || !file) return { canceled: true, screenshots: [] };
     const stat = await fs.promises.stat(file);
     if (!stat.isFile() || stat.size > 64 * 1024 * 1024) throw new Error('请选择不超过 64 MB 的截图文件');
-    const image = await readScanImage(file);
-    if (image.isEmpty()) throw new Error('无法读取商人截图');
+    const original = await readScanImage(file);
+    if (original.isEmpty()) throw new Error('无法读取商人截图');
+    const image = prepareTraderOcrFrame(original, (pixels, size) => nativeImage.createFromBitmap(pixels, size));
     if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
     if (!paddleProc || !paddleReady) throw new Error('OCR 引擎未就绪，请稍后重试');
-    const raw = await paddleRequest(JSON.stringify({ file }), 60000);
+    if (image !== original) {
+      const io = fs.promises;
+      await io.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
+      scratch = await io.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT, 'traders-'));
+      temporaryFile = path.join(scratch, 'overview.png');
+      await io.writeFile(temporaryFile, image.toPNG(), { flag: 'wx' });
+    }
+    const input = temporaryFile ?? file;
+    const raw = await paddleRequest(JSON.stringify({ file: input }), 60000);
     let details;
     try { details = JSON.parse(raw); } catch { /* 旧引擎可回退为纯文字。 */ }
     const values = await recognizeTraderStatusCrops({ ...image.getSize(), fullText: details?.text ?? (details ? '' : raw),
-      lines: details?.lines, readBox: box => runOcrFile(file, box) });
+      lines: details?.lines, readBox: box => runOcrFile(input, box) });
     return { canceled: false, screenshots: [{ name: path.basename(file), ...values }] };
-  } finally { traderStatusScanRunning = false; }
+  } finally {
+    if (temporaryFile) await fs.promises.unlink(temporaryFile).catch(() => {});
+    if (scratch) await fs.promises.rmdir(scratch).catch(() => {});
+    traderStatusScanRunning = false;
+  }
 }
 
 function applyTraderStatusScan(event, mode, rows) {
@@ -6688,10 +6703,13 @@ function backpackNeeds(itemId, mode) {
 }
 
 async function runBackpackAnalysis(bytes, context) {
-  const image = nativeImage.createFromBuffer(bytes);
-  if (image.isEmpty()) return { reason: '图片解码失败' };
-  const { width, height } = image.getSize();
-  const pixels = image.toBitmap();
+  const original = nativeImage.createFromBuffer(bytes);
+  if (original.isEmpty()) return { reason: '图片解码失败' };
+  // Slot borders are only a few pixels wide. Locate them before interpolation
+  // blends their colors, then map every OCR crop to the 1080p frame.
+  const source = centerOcrFrame(original);
+  const { width, height } = source.getSize();
+  const pixels = source.toBitmap();
   const detection = detectBackpackRegions({ width, height, pixels }, {
     excludedEquipment: context.excludedEquipment,
   });
@@ -6700,7 +6718,10 @@ async function runBackpackAnalysis(bytes, context) {
   const io = fs.promises;
   await io.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
   const scratch = await io.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT, 'bag-'));
-  const readCrop = createBackpackCropReader({ image: { width, height, pixels }, scratch,
+  const image = prepareOcrFrame(source);
+  const normalizedSize = image.getSize();
+  const readCrop = createBackpackCropReader({
+    image: { ...normalizedSize, pixels: image === source ? pixels : image.toBitmap() }, scratch,
     readFile: input => runOcrFile(input) });
   try {
     const deadline = Date.now() + 20_000;
@@ -6723,7 +6744,7 @@ async function runBackpackAnalysis(bytes, context) {
       },
       ocrBox: async box => {
         if (!canAnalyzeBackpack(context) || Date.now() >= deadline) throw new Error('Backpack OCR expired');
-        return readCrop(box);
+        return readCrop(mapOcrBox(box, { width, height }, normalizedSize));
       },
     });
     return { payload: decorate(payload), context };

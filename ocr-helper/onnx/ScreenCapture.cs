@@ -13,7 +13,7 @@ internal static class ScreenCapture
         finally { if (previousDpi != 0) SetThreadDpiAwarenessContext(previousDpi); }
     }
 
-    internal static Mat ReadRaidRegion(int[] region)
+    internal static Mat ReadRaidRegion(Func<int, int, Rect> bounds, int referenceHeight = 0)
     {
         nint previousDpi = SetThreadDpiAwarenessContext(-4);
         try
@@ -28,14 +28,30 @@ internal static class ScreenCapture
             if (!GetClientRect(window, out var client) || !ClientToScreen(window, ref origin) ||
                 client.Right < 320 || client.Bottom < 240 || GetForegroundWindow() != window)
                 throw new InvalidOperationException("Game client region is unavailable");
-            int x = client.Right * region[0] / 10_000;
-            int y = client.Bottom * region[1] / 10_000;
-            return ReadPhysical(origin.X + x, origin.Y + y,
-                client.Right * (region[0] + region[2]) / 10_000 - x,
-                client.Bottom * (region[1] + region[3]) / 10_000 - y);
+            var box = bounds(client.Right, client.Bottom);
+            var crop = ReadPhysical(origin.X + box.X, origin.Y + box.Y, box.Width, box.Height);
+            if (referenceHeight == 0 || referenceHeight == client.Bottom) return crop;
+            using (crop)
+            {
+                // Scale against the original client height, never the cropped panel height.
+                var normalized = bounds(ScaleRaidDimension(client.Right, referenceHeight, client.Bottom), referenceHeight);
+                return ResizeRaidHud(crop, normalized);
+            }
         }
         finally { if (previousDpi != 0) SetThreadDpiAwarenessContext(previousDpi); }
     }
+
+    internal static Mat ResizeRaidHud(Mat crop, Rect normalized)
+    {
+        if (crop.Width == normalized.Width && crop.Height == normalized.Height) return crop.Clone();
+        var resized = new Mat();
+        Cv2.Resize(crop, resized, new Size(normalized.Width, normalized.Height),
+            interpolation: crop.Height > normalized.Height ? InterpolationFlags.Area : InterpolationFlags.Linear);
+        return resized;
+    }
+
+    internal static int ScaleRaidDimension(int length, int height, int referenceHeight) =>
+        Math.Max(1, (int)Math.Round((double)length * height / referenceHeight, MidpointRounding.AwayFromZero));
 
     private static Mat ReadPhysical(int x, int y, int width, int height)
     {

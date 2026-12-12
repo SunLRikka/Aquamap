@@ -2,11 +2,7 @@
 
 // Keep the capture and file OCR paths on the same ROI. Coordinates are in
 // physical pixels. The wide right margin leaves room for long localized names.
-function getRaidExtractBox(width, height) {
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return null;
-  const x = Math.floor(width * 0.68);
-  return { x, y: 0, w: width - x, h: Math.max(1, Math.floor(height * 52 / 100)) };
-}
+const { getRaidExtractBox } = require('./ocr-frame');
 
 const TITLE = /^(?:(?:找到|寻找|查看|前往|定位)?撤离点(?:列表)?|(?:find\s+the\s+|find\s+|available\s+)?(?:extraction|exfil)\s+(?:points?|zones?))\s*[:：]?$/i;
 const SLOT = /^(?:exfil|exit|撤离点?)\s*#?\s*(?:\d{2}|\d(?=\D|$))\s*[:：.\-]?\s*/i;
