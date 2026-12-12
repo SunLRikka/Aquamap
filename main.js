@@ -89,6 +89,7 @@ const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds, backpackGr
 const { mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
 const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
 const { detectBackpackRegions, analyzeBackpackImage } = require('./src/backpack-value');
+const { canValue, detectHealth } = require('./src/raid-mascots');
 const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_SETTINGS, normalizeBackpackSettings } = require('./src/backpack-value-contract');
 const { stripRetiredSettings } = require('./src/settings-migration');
 const { createRaidAlerts, MIN_LEAD_SEC, MAX_LEAD_SEC } = require('./src/raid-alerts');
@@ -3034,6 +3035,13 @@ function loadSettings() {
     markerScale: 0.5,           // 标记大小乘数
     // 图例里单独调的倍率（用户 2026-11-15）：marker group key -> 1~4。没调过的类不出现。
     markerGroupScales: {},
+    markerPins: {},
+    sniperScavNormal: false,
+    mascotCompanions: true,
+    mascotTreasure: false,
+    mascotHealth: false,
+    mascotBossUnlocked: false,
+    mascotBoss: false,
     markerMinSize: 4,           // 图标最小像素（缩小时图标不低于此，避免看不见）
     markerMaxSize: 13,          // 图标最大像素（放大时图标不超过此，避免挡完地图）
     labelScale: 0.8,            // 地名文字大小乘数
@@ -6368,11 +6376,11 @@ const BACKPACK_OVERLAY_URL = 'app://renderer/backpack-value-overlay.html';
 const BACKPACK_GRID_URL = 'app://renderer/backpack-value-grid.html';
 let backpackShotRevision = 0;
 function backpackDisplaySettings() {
-  return { ...normalizeBackpackSettings(settings), profitableConversionHints: settings.profitableConversionHints !== false };
+  return { ...normalizeBackpackSettings(settings), profitableConversionHints: settings.profitableConversionHints !== false,
+    mascotHealth: settings.mascotHealth === true, mascotTreasure: settings.mascotTreasure === true && canValue(settings) };
 }
 function backpackSkipReason(context) {
-  if (settings.backpackValueEnabled === false || settings.ocrEnabled === false
-      || (!settings.backpackGridEnabled && !settings.backpackHudEnabled)) return '背包估值、显示模式或 OCR 已关闭';
+  if (!canValue(settings) && settings.mascotHealth !== true) return '背包估值、显示模式或 OCR 已关闭';
   if (questShot) return '正在收集任务或仓库截图';
   if (context.mode !== currentGameMode() || context.map !== state.mapId || context.session !== raidSession
       || context.startedAt !== raidSeenAt || context.directory !== settings.screenshotsPath) return '截图来源或战局已切换';
@@ -6452,8 +6460,16 @@ function backpackNeeds(itemId, mode) {
   return needs;
 }
 
-async function locateBackpackGrid(originalSize, context) {
-  if (!settings.backpackGridEnabled) return null;
+async function locateBackpackGrid(originalSize, context, healthOnly = false) {
+  if (!settings.backpackGridEnabled && !settings.mascotTreasure && !settings.mascotHealth) return null;
+  // 单独显示健康提示不启动识字引擎。没有客户区数据时，只接受唯一匹配分辨率的全屏显示器。
+  if (healthOnly && (!paddleReady || settings.ocrEnabled === false)) {
+    const displays = screen.getAllDisplays().filter(({ bounds, scaleFactor }) =>
+      Math.round(bounds.width * scaleFactor) === originalSize.width && Math.round(bounds.height * scaleFactor) === originalSize.height);
+    if (displays.length !== 1) return null;
+    const origin = screen.dipToScreenPoint(displays[0].bounds);
+    return backpackGridLayout({ ...origin, ...originalSize }, originalSize, displays[0], origin);
+  }
   try {
     if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
     if (!paddleReady) return null;
@@ -6473,11 +6489,22 @@ async function runBackpackAnalysis(bytes, context) {
   const source = centerOcrFrame(original);
   const { width, height } = source.getSize();
   const pixels = source.toBitmap();
+  if (settings.mascotHealth === true) {
+    const alerts = detectHealth({ width, height, pixels });
+    if (alerts.length) {
+      const gridLayout = await locateBackpackGrid(original.getSize(), context, true);
+      if (!gridLayout) return { reason: '无法确定状态提示位置', nonBackpack: true };
+      return { context, payload: { status: 'health', alerts, imageSize: { width, height }, gridLayout,
+        display: backpackDisplaySettings() } };
+    }
+  }
+  if (!canValue(settings)) return { reason: '未检测到身体异常', nonBackpack: true };
   const detection = detectBackpackRegions({ width, height, pixels }, {
     excludedEquipment: context.excludedEquipment,
   });
   if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true };
   const gridLayout = await locateBackpackGrid(original.getSize(), context);
+  if (!canValue(settings) || !canAnalyzeBackpack(context)) return { reason: '背包估值已取消' };
   if (!ensureEconIndex() || !econByText) return { reason: '物价索引不可用' };
   const io = fs.promises;
   await io.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
@@ -6505,13 +6532,14 @@ async function runBackpackAnalysis(bytes, context) {
       protectFirNeeds: context.protectFirNeeds, protectNonFirNeeds: context.protectNonFirNeeds,
       backpackIgnoreInsured: settings.backpackIgnoreInsured,
       onProvisional: provisional => {
-        if (canAnalyzeBackpack(context)) backpackHud.show({ payload: decorate(provisional), context });
+        if (canValue(settings) && canAnalyzeBackpack(context)) backpackHud.show({ payload: decorate(provisional), context });
       },
       ocrBox: async box => {
-        if (!canAnalyzeBackpack(context) || Date.now() >= deadline) throw new Error('Backpack OCR expired');
+        if (!canValue(settings) || !canAnalyzeBackpack(context) || Date.now() >= deadline) throw new Error('Backpack OCR expired');
         return readCrop(mapOcrBox(box, { width, height }, normalizedSize));
       },
     });
+    if (!canValue(settings)) return { reason: '背包估值已关闭', nonBackpack: true };
     return { payload: decorate(payload), context };
   } finally {
     await io.rmdir(scratch).catch(() => {});
@@ -7776,7 +7804,9 @@ function setupIpc() {
     }
     backpackHud.closeIfIneligible();
     const conversionDisplayChanged = ['profitableConversionHints', 'communityNames'].some(key => Object.hasOwn(patch || {}, key));
-    if (conversionDisplayChanged || Object.keys(DEFAULT_BACKPACK_SETTINGS).some(key => Object.hasOwn(patch || {}, key))) {
+    if (['mascotHealth', 'mascotTreasure', 'ocrEnabled', 'backpackValueEnabled'].some(key => Object.hasOwn(patch || {}, key))) {
+      backpackHud.close();
+    } else if (conversionDisplayChanged || Object.keys(DEFAULT_BACKPACK_SETTINGS).some(key => Object.hasOwn(patch || {}, key))) {
       backpackHud.refresh(backpackDisplaySettings());
     }
     if (conversionDisplayChanged) refreshOcrConversion();
@@ -9100,6 +9130,11 @@ ipcMain.handle = (channel, fn) => rawIpcHandle(channel, async (...args) => {
 });
 
 app.whenReady().then(async () => {
+  // Windows 标题栏和 Alt+Tab 不依赖资源管理器对旧版同名 EXE 的图标缓存。
+  const windowIcon = nativeImage.createFromDataURL('data:image/png;base64,' + TRAY_ICON_PNG_B64);
+  app.on('browser-window-created', (_event, win) => {
+    if (!windowIcon.isEmpty()) win.setIcon(windowIcon);
+  });
   // 兼容模式：argv 里没有 --no-sandbox 就先带参数重启自己（appendSwitch 对渲染进程沙箱无效）。
   // 这一步在**建任何窗口之前**，所以用户不会看到闪一下的窗口。
   if (relaunchForSandbox) {

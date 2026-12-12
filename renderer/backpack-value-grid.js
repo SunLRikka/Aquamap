@@ -11,7 +11,7 @@
     const offset = payload?.gridLayout?.offset || { x: 0, y: 0 };
     const dpr = window.devicePixelRatio || 1;
     const px = physical => `${physical / dpr}px`;
-    if (payload?.status === 'inventory' && width > 0 && height > 0) {
+    if (payload?.status === 'inventory' && payload.display?.backpackGridEnabled !== false && width > 0 && height > 0) {
       for (const { bounds, advice, itemId, conversionHint, insured } of payload.rows || []) {
         if (insured && payload.display?.backpackIgnoreInsured) continue;
         const markType = payload.display?.profitableConversionHints !== false && advice !== 'keep' && conversionHint?.extraPerSlot > 0 ? 'conversion' : advice;
@@ -29,6 +29,32 @@
         mark.style.boxShadow = `inset 0 0 0 ${px(2)} var(--frame)`;
         fragment.append(mark);
       }
+    }
+    function sticker(art, left, top, size, label, below) {
+      if (!/^[a-z-]+$/.test(art)) return;
+      const badge = document.createElement('div');
+      badge.className = label ? 'raid-mascot health' : 'raid-mascot treasure' + (below ? ' below' : '');
+      badge.style.left = px(offset.x + left);
+      badge.style.top = px(offset.y + top);
+      badge.style.width = px(size);
+      const image = document.createElement('img');
+      image.src = `./mascots/${art}.png`;
+      image.alt = '';
+      badge.append(image);
+      if (label) {
+        const caption = document.createElement('span');
+        caption.textContent = label;
+        badge.append(caption);
+      }
+      fragment.append(badge);
+    }
+    if (payload?.status === 'health' && payload.display?.mascotHealth && height > 0) {
+      const size = Math.round(height * .092);
+      for (const [index, alert] of payload.alerts.slice(0, 6).entries()) {
+        sticker(alert.art, height * .132 + (index % 3) * size * 1.2, height * .05 + Math.floor(index / 3) * size * 1.4, size, alert.label);
+      }
+    } else if (payload?.display?.mascotTreasure) {
+      for (const m of payload.treasure || []) sticker(m.art, m.left, m.top, m.size, '', m.below);
     }
     marks.replaceChildren(fragment);
   }

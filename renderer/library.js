@@ -1,3 +1,4 @@
+import { bossCostume } from './common/boss-costume.js';
 'use strict';
 
 import { isEditableKeyEvent, wireLocalHotkeys } from './common/keyboard-input.js';
@@ -375,6 +376,13 @@ function collectionLevels() { return state.collection.hideoutLevels?.[state.coll
 
 // 位置等高频 state 广播不触发资料库 IO；只有模式或任务完成进度改变才刷新。
 function collectionStateChanged(st) {
+  if (st?.config) {
+    const enabled = st.config.mascotBossUnlocked === true && st.config.mascotBoss === true;
+    if (state.costumes !== enabled) {
+      state.costumes = enabled;
+      if (state.data && state.tab === 'boss') render();
+    }
+  }
   if (ritualUI.observe(st?.config) && state.tab === 'ritual') render();
   let changed = false;
   if (st?.gameMode && st.gameMode !== state.gameMode) {
@@ -1786,6 +1794,7 @@ function renderBoss() {
   }
   const columns = [
     { key: 'portrait', label: '头像', sortable: false, width: '46px', cell: function (r) {
+      if (state.costumes) return `<img class="thumb" loading="lazy" alt="" src="app://data/icons/${bossCostume(r.b.normalizedName)}" />`;
       return '<img class="thumb" loading="lazy" alt="" src="app://data/boss-portraits/' + escapeHtml(r.portrait) + '" />';
     } },
     { key: 'name', label: '中文名', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {

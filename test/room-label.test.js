@@ -37,7 +37,7 @@ test('房间号缩放门槛和字号，独立渲染/图例接线', async () => {
   assert.ok(narrow.strokeWidth < normal.strokeWidth);
   const view = fs.readFileSync(path.resolve(__dirname, '../renderer/common/map-view.js'), 'utf8');
   assert.match(view, /push\('roomLabel', room\.x, room\.z, room\.y/);
-  assert.match(view, /if \(m\.roomLabel && !roomLabelAtZoom\(this\.view\.scale, this\.refScale\)\) continue;/);
+  assert.match(view, /if \(m\.roomLabel && !markerPin\(this\.markerPins, m\.group\) && !roomLabelAtZoom\(this\.view\.scale, this\.refScale\)\) continue;/);
   assert.match(view, /roomLabelFontSize\(this\.view\.scale, this\.refScale, this\.mini\)[\s\S]{0,140}\* gScale/);
   assert.match(view, /entry\('roomLabel'\)[\s\S]{0,100}id: 'g-room-label'/);
 });

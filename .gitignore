@@ -27,12 +27,13 @@ dist*/
 out/
 release/
 
-# build/ 是 electron-builder 的 buildResources 目录：里面**只有** icon.png / splash.bmp
+# build/ 是 electron-builder 的 buildResources 目录：里面**只有** icon.png / icon.ico / splash.bmp
 # 是真正要提交的，其它全是历次折腾留下的临时脚本、日志和中间产物（1.1G）。
-# 所以按白名单收：先整体忽略，再把这两个捞回来。
+# 所以按白名单收：先整体忽略，再放行这三份素材。
 # （不能只写 `build/*.exe` —— 那等于什么都没挡住。）
 build/*
 !build/icon.png
+!build/icon.ico
 !build/splash.bmp
 
 # 用户的运行时数据：配置、标注、任务进度、日志、诊断归档。

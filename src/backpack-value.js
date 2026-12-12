@@ -124,6 +124,7 @@ function valueBackpackRows({ occurrences = [], mode = 'regular', threshold = DEF
     if (low && occurrence.insured) base.insuredLow = true;
     const advice = protectedItem ? 'keep' : review ? 'review' : low && !(backpackIgnoreInsured && occurrence.insured) ? 'low' : 'value';
     if (totalPrice !== null) { totals.knownValue += totalPrice; totals.pricedRows++; }
+    if (review && protectedItem) base.needsReview = true;
     if (review) totals.unresolvedRows++;
     if (advice === 'keep') totals.keepRows++;
     if (advice === 'low') totals.lowRows++;

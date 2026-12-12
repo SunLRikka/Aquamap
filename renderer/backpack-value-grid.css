@@ -10,3 +10,22 @@ body { margin: 0; overflow: hidden; pointer-events: none; }
 }
 .mark[data-advice="value"],
 .mark[data-advice="conversion"] { --frame: #66c6ac; }
+
+.raid-mascot {
+  position: fixed; pointer-events: none; text-align: center;
+  filter: drop-shadow(0 2px 3px #0009); container-type: inline-size;
+}
+.raid-mascot img { display: block; width: 100%; }
+.raid-mascot span {
+  display: inline-block; padding: 2px 5px; border-radius: 5px; white-space: nowrap;
+  background: #101827ea; color: white; font: 600 clamp(10px, 14cqw, 18px)/1.35 system-ui;
+}
+.treasure::after {
+  content: ''; position: absolute; bottom: -5px; left: calc(50% - 6px);
+  border-top: 7px solid #ffda67; border-inline: 6px solid transparent;
+}
+.treasure.below::after { top: -5px; bottom: auto; transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .treasure img { animation: celebrate .65s ease-out 3; }
+  @keyframes celebrate { 50% { translate: 0 -7%; } }
+}

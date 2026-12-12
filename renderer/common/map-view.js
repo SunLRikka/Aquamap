@@ -1,6 +1,7 @@
 import { keyMatches } from './wiki-guides.js';
-import { LabelGrid, mapPriority } from './label-grid.js';
-import { dollCategoriesForPoint } from './doll-categories.js';
+import { bossCostume } from './boss-costume.js';
+import { LabelGrid, mapPriority, markerPin } from './label-grid.js';
+import { dollCategoriesForPoint, dollMatches } from './doll-categories.js';
 import { isEditableKeyEvent } from './keyboard-input.js';
 import { isRoutePoint } from './route-planner-contract.js';
 import { routeFloorKey } from './radar-navigation.js';
@@ -2266,6 +2267,8 @@ export class MapView {
     if (!this.proj || !items.length) return;
     const showZones = !this.#off('quest:zone');
     const showSpots = !this.#off('quest:spot');
+    const zonePin = this.labelGrid ? markerPin(this.markerPins, 'quest:zone') : 0;
+    const spotPin = this.labelGrid ? markerPin(this.markerPins, 'quest:spot') : 0;
     // 任务名称（用户 2026-11-26）：图标正下方的任务名。收集后统一画，方便做距离去重。
     // 任务名称跟随「任务标记」组头的 Aa 开关（用户 2026-11-26：别单独成项，做进 Aa 里）。
     // 默认显示：老存档里没有这个键也算开（只有明确关过才不写）。
@@ -2329,6 +2332,7 @@ export class MapView {
         }
         if (!boxNear) continue;
         const sc = this.#worldToScreen(pc.x, pc.y);
+        if (this.labelGrid && !this.labelGrid.quest(sc.x, sc.y, questBox, zonePin)) continue;
         // 地点标记 = 橘色半透明小框（可点，用来弹详情卡）
         const box = document.createElementNS(ns(), 'rect');
         box.setAttribute('x', String(sc.x - questBox / 2));
@@ -2350,12 +2354,13 @@ export class MapView {
         });
         markFrag.appendChild(box);
         // 任务名称：先收集，循环完按距离去重再画（同一任务多个刷点挤在一起时只标最下面那个）
-        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: item.label });
+        if (showNames && item.label) namePts.push({ x: sc.x, y: sc.y, label: item.label, pin: zonePin });
       }
       for (const sp of showSpots ? item.spots || [] : []) {
         const pr = this.proj.project(sp.x, sp.z);
         if (cullR > 0 && Math.hypot(pr.x - this.view.cx, pr.y - this.view.cy) > cullR + questBox) continue;
         const s = this.#worldToScreen(pr.x, pr.y);
+        if (this.labelGrid && !this.labelGrid.quest(s.x, s.y, spotR * 2, spotPin)) continue;
         // 刷新点 = 橘色虚线圈（和图例 swatch 同款，里面不再点实心小点）
         const c = document.createElementNS(ns(), 'circle');
         c.setAttribute('cx', String(s.x));
@@ -2375,7 +2380,7 @@ export class MapView {
           if (this.onQuestClick) this.onQuestClick(item, sp);
         });
         markFrag.appendChild(c);
-        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: item.label });
+        if (showNames && item.label) namePts.push({ x: s.x, y: s.y, label: item.label, pin: spotPin });
       }
     }
     // ---- 任务名称（用户 2026-11-26）----
@@ -2385,8 +2390,8 @@ export class MapView {
     if (namePts.length) {
       const GAP = this.mini ? 20 : 30;      // 小于这个屏幕距离 = 挤在一起
       const picked = [];
-      for (const p of namePts.slice().sort((a, b) => b.y - a.y)) {
-        if (picked.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < GAP)) continue;
+      for (const p of namePts.slice().sort((a, b) => b.pin - a.pin || b.y - a.y)) {
+        if (!p.pin && picked.some((q) => q.pin !== 1 && Math.hypot(q.x - p.x, q.y - p.y) < GAP)) continue;
         picked.push(p);
       }
       for (const p of picked) {
@@ -2406,7 +2411,7 @@ export class MapView {
         // item.label 是「任务名 · 商人名」，这里只写任务名（商人名留在 tooltip 里）
         const label = String(p.label).split(' · ')[0];
         t.textContent = label.length > 14 ? label.slice(0, 13) + '…' : label;
-        if (!this.labelGrid || this.labelGrid.reserve(p.x, p.y + 12, textWidth(t.textContent, 12) + 10, 18)) markFrag.appendChild(t);
+        if (!this.labelGrid || this.labelGrid.reserve(p.x, p.y + 12, textWidth(t.textContent, 12) + 10, 18, false, p.pin)) markFrag.appendChild(t);
       }
     }
     this.questLayer.appendChild(frag);
@@ -2418,8 +2423,23 @@ export class MapView {
     this.#renderOverlay();
   }
 
-  setDollCategory(category) {
-    this.dollCategory = category;
+  setMapPreferences(config) {
+    const costumes = config.mascotBossUnlocked === true && config.mascotBoss === true;
+    const normal = config.sniperScavNormal === true;
+    const pins = config.markerPins || {};
+    if (this.costumes === costumes && this.sniperScavNormal === normal &&
+        JSON.stringify(this.markerPins) === JSON.stringify(pins)) return;
+    this.markerPins = pins;
+    this.sniperScavNormal = normal;
+    if (this.costumes !== costumes) {
+      this.costumes = costumes;
+      this.markerCache = null;
+    }
+    this.#renderOverlay();
+  }
+
+  setDollCategories(categories) {
+    this.dollCategories = categories;
     this.#renderOverlay();
   }
 
@@ -2513,6 +2533,7 @@ export class MapView {
     if (m.group === 'transit' && has('extract_transit')) return 'extract_transit.png';
     if (isBossGroup(m.group)) {
       const boss = String(m.boss || '');
+      if (this.costumes) return bossCostume(boss);
       if (boss && has('boss_' + boss)) return 'boss_' + boss + '.png';
       return has('spawn_boss') ? 'spawn_boss.png' : null;
     }
@@ -2541,6 +2562,7 @@ export class MapView {
       if (has('spawn_bot_pmc')) return 'spawn_bot_pmc.png';
       return null;
     }
+    if (this.costumes && m.group === 'cultist') return bossCostume('cultist-priest');
     if (m.group === 'sniperScav') return 'spawn_sniper_scav.png';
     if (m.group === 'cultist') return 'spawn_cultist-priest.png';
     if (m.group === 'wikiKey') return this.keyMarkerIcon(m.group);
@@ -2620,6 +2642,7 @@ export class MapView {
   #labelVisible(m) {
     if (this.mini) return false;
     if (this.#textOff(m.group)) return false; // 图例里把这一大类的文字关掉了 -> 只留图标
+    if (markerPin(this.markerPins, m.group) && !isLabelGroup(m.group) && m.group !== 'loose' && !m.group.startsWith('spawn')) return true;
     if (m.group === 'loose' || isLabelGroup(m.group) || m.group.startsWith('spawn')) return false;
     const always = ['extract_pmc', 'extract_scav', 'extract_shared', 'transit'];
     if (always.includes(m.group) || isBossGroup(m.group)) return true;
@@ -2798,7 +2821,6 @@ export class MapView {
 
   #paintOverlayInner() {
     this.labelGrid = this.mini ? null : new LabelGrid();
-    this.#renderQuests();
     this.#renderAnnos();
     this.#renderPeers();
     this.#renderRoute();
@@ -2845,7 +2867,7 @@ export class MapView {
     // 标记（图标 + 中文名标签，复刻原站样式）
     const markers = this.#visibleMarkers();
     const grid = this.labelGrid;
-    if (grid) markers.sort((a, b) => mapPriority(a) - mapPriority(b));
+    if (grid) markers.sort((a, b) => mapPriority(a, this.markerPins) - mapPriority(b, this.markerPins));
     // 分两个层收：普通标记进 markerLayer，任务点进 questMarkLayer（层序见 #overlayLayerSpecs）。
     // 任务点必须压在物资点之上，否则箱子图标一密就把任务地点盖掉了。
     if (!this.markerLayer || !this.markerLayer.isConnected) {
@@ -2860,6 +2882,8 @@ export class MapView {
     }
     const frag = document.createDocumentFragment();      // 图例标记
     const questFrag = document.createDocumentFragment(); // 任务点（压在上面）
+    const pinned = document.createDocumentFragment();
+    const forced = document.createDocumentFragment();
     this.markerEls = [];
     // 标记大小（复刻原站逻辑：屏幕尺寸恒定≈24px/文字12px，乘以用户"标记大小"设置，
     // 并随缩放轻微增长；下限保证整图视图仍可辨识）
@@ -2876,7 +2900,14 @@ export class MapView {
       : Math.max(0.3, this.view.scale / (ref || 1))) * uiScale;
     const miniLabeled = this.mini ? this.#miniLabelSet(markers) : null;
     const raidStatuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
+    // 图钉优先的普通点先占位，再绘制任务标记与名称，最后才是其余普通点。
+    let questsRendered = false;
     for (const m of markers) {
+      const pin = grid ? markerPin(this.markerPins, m.group) : 0;
+      if (!questsRendered && pin !== 2) {
+        this.#renderQuests();
+        questsRendered = true;
+      }
       // "地名"没有图标、标记本身就是那行字：关掉它的文字就没什么可画的了（图例里对它只给
       // "整类隐藏"的提示，不给 Aa 开关；这里兜住手改配置 / 雷达直接画文字两条路）。
       if (isLabelGroup(m.group) && this.#textOff(m.group)) continue;
@@ -2904,9 +2935,9 @@ export class MapView {
         // Keep every exit and any specifically selected key. Thin secondary icons only
         // in overview, so adjacent points can be inspected individually at close zoom.
         const required = mapPriority(m) <= 1 || this.view.scale >= ref * 2.5 ||
-          (m.group === 'wikiKey' && this.keyFilter?.size) || (m.group === 'wikiDoll' && this.dollCategory);
+          (m.group === 'wikiKey' && this.keyFilter?.size) || (m.group === 'wikiDoll' && this.dollCategories?.size);
         const side = icon ? iconSize + 2 : 12;
-        if (!grid.reserve(s.x, s.y, side, side, required)) continue;
+        if (!grid.reserve(s.x, s.y, side, side, required, pin)) continue;
       }
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       el.setAttribute('transform', `translate(${s.x} ${s.y})`);
@@ -2941,7 +2972,7 @@ export class MapView {
       if (overview && m.extractName) label = label && m.extractName;
       if (grid && label && icon) {
         const width = textWidth(label, fs) + 14;
-        if (fs < 9 || !grid.reserve(s.x, s.y + iconSize / 2 + 1 + (fs + 6) / 2, width, fs + 6)) label = null;
+        if ((!pin && fs < 9) || !grid.reserve(s.x, s.y + iconSize / 2 + 1 + (fs + 6) / 2, width, fs + 6, false, pin)) label = null;
       }
       if (icon) {
         const img = document.createElementNS(ns(), 'image');
@@ -2981,7 +3012,7 @@ export class MapView {
         }
         if (overview && !m.roomLabel) fsLabel = Math.min(fsLabel, 15);
         if (grid && !grid.rotated(s.x, s.y - (m.roomLabel ? 0 : fsLabel * .5),
-          textWidth(m.label, fsLabel) + 12, fsLabel + 9, roomLayout?.angle)) continue;
+          textWidth(m.label, fsLabel) + 12, fsLabel + 9, roomLayout?.angle, pin)) continue;
         const style = mapLabelStyle(fsLabel);
         text.setAttribute('x', '0');
         text.setAttribute('y', m.roomLabel ? '0' : '-2');
@@ -3054,14 +3085,17 @@ export class MapView {
       });
       // 任务点（quest:zone / quest:spot / 队友勾的任务 quest:peer:*）走高优先级层
       const isQuestMark = String(m.group || '').startsWith('quest:');
-      (isQuestMark ? questFrag : frag).appendChild(el);
+      (pin === 1 ? forced : pin === 2 ? pinned : isQuestMark ? questFrag : frag).appendChild(el);
       this.markerEls.push(el);
       m._el = el;
     }
+    if (!questsRendered) this.#renderQuests();
     const old = this.overlaySvg.querySelectorAll('.map-marker');
     old.forEach((o) => o.remove());
     this.markerLayer.appendChild(frag);
     this.questMarkLayer.appendChild(questFrag);
+    this.questMarkLayer.appendChild(pinned);
+    this.questMarkLayer.appendChild(forced);
     this.#renderKeyLink();
     this.#renderSwitchLink();
     this.#renderStoryPin();
@@ -3667,6 +3701,7 @@ export class MapView {
     if (!this.markerCache) this.markerCache = this.#buildMarkers();
     let list = (this.markerCache || []).filter((m) => m && m.group === groupKey
       && Number.isFinite(m.x) && Number.isFinite(m.z));
+    if (groupKey === 'wikiDoll' && !unfiltered) list = list.filter(m => dollMatches(m, this.dollCategories));
     if (groupKey === 'wikiKey' && !unfiltered) list = list.filter(m => keyMatches(m, this.keyFilter));
     // 任务区域 / 刷新点**不在 markerCache 里**（它们单独在 questLayer 里画），
     // 从 questItems 里取；顺带带上 item/zone，点「→」时能弹任务详情卡。
@@ -3760,7 +3795,7 @@ export class MapView {
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
       if (this.#off(m.group)) continue;
       if (m.group === 'wikiKey' && !keyMatches(m, this.keyFilter)) continue;
-      if (m.group === 'wikiDoll' && this.dollCategory && !m.dollCategories?.includes(this.dollCategory)) continue;
+      if (m.group === 'wikiDoll' && !dollMatches(m, this.dollCategories)) continue;
       // 楼层：先判定"在不在当前层"，再决定藏起来还是虚线淡显（cache 里的对象是复用的，先清标记）
       // 只有撤离点/转移点/BTR 豁免（见 FLOOR_ALWAYS_GROUPS 的注释）；
       // **Boss 跟着楼层走**：不在当前层就淡显（offFloorStyle='ghost'）或隐藏（'hide'）。
@@ -3768,8 +3803,8 @@ export class MapView {
       // 自定义房间名严格按楼层显示，即使普通标记设置为全楼层或淡显。
       if (m.callout && currentFloor && this.#markerFloorLayer(m) !== currentFloor) continue;
       if (m.roomLabel && !roomLabelOnFloor(m, currentFloor, this.baseLayer)) continue;
-      if (m.roomLabel && !roomLabelAtZoom(this.view.scale, this.refScale)) continue;
-      if (floorTarget && !FLOOR_ALWAYS_GROUPS.has(m.group) && this.#markerFloorLayer(m) !== floorTarget) {
+      if (m.roomLabel && !markerPin(this.markerPins, m.group) && !roomLabelAtZoom(this.view.scale, this.refScale)) continue;
+      if (floorTarget && !(this.sniperScavNormal && m.group === 'sniperScav') && !FLOOR_ALWAYS_GROUPS.has(m.group) && this.#markerFloorLayer(m) !== floorTarget) {
         if (this.offFloorStyle !== 'ghost') continue;
         m.offFloor = true;
       }

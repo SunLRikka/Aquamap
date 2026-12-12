@@ -76,7 +76,8 @@ test('标记分流：图例标记进 marker-layer，任务点进 quest-mark-laye
   assert.match(js, /this\.questMarkLayer\.appendChild\(questFrag\)/, '任务点没有进 quest-mark-layer');
   // 分流判定：按分组前缀 quest: 走高层
   assert.match(js, /startsWith\('quest:'\)\s*\)\s*\(isQuestMark \? questFrag : frag\)|isQuestMark = String\(m\.group/, '没有按 quest: 前缀分流标记');
-  assert.match(js, /\(isQuestMark \? questFrag : frag\)\.appendChild\(el\)/, '标记没有按 isQuestMark 分流');
+  assert.match(js, /\(pin === 1 \? forced : pin === 2 \? pinned : isQuestMark \? questFrag : frag\)\.appendChild\(el\)/, '置顶分流后，普通标记仍按 isQuestMark 分层');
+  assert.match(js, /this\.questMarkLayer\.appendChild\(questFrag\);\s*this\.questMarkLayer\.appendChild\(pinned\);\s*this\.questMarkLayer\.appendChild\(forced\);/, '任务点、优先标记、强显标记应依次绘制');
 });
 
 test('任务地点、刷新点、名称和定位高亮走高层，且只清理任务渲染器自己的节点', () => {

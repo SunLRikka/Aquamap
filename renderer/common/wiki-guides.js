@@ -46,9 +46,9 @@ export function buildKeyMenu(markers, selection, onChange) {
   all.type = 'button';
   all.textContent = '显示全部';
   const list = document.createElement('div');
-  const selected = new Set(selection);
+  const selected = new Set(choices.filter(item => !selection || selection.has(item.id)).map(item => item.id));
   const sync = () => {
-    title.textContent = selected.size ? `已选 ${selected.size} / ${choices.length} 种` : `全部 ${choices.length} 种钥匙`;
+    title.textContent = selected.size !== choices.length ? `已选 ${selected.size} / ${choices.length} 种` : `全部 ${choices.length} 种钥匙`;
     for (const row of list.children) {
       row.hidden = !row.textContent.toLowerCase().includes(input.value.trim().toLowerCase());
       row.firstChild.checked = selected.has(row.firstChild.value);
@@ -61,12 +61,15 @@ export function buildKeyMenu(markers, selection, onChange) {
     row.append(box, `${item.name} · ${item.count}`);
     box.addEventListener('change', () => {
       if (box.checked) selected.add(item.id); else selected.delete(item.id);
-      sync(); onChange(new Set(selected));
+      sync(); onChange(selected.size === choices.length ? null : new Set(selected));
     });
     list.append(row);
   }
   input.addEventListener('input', sync);
-  all.addEventListener('click', () => { selected.clear(); input.value = ''; sync(); onChange(new Set()); });
+  all.addEventListener('click', () => {
+    for (const item of choices) selected.add(item.id);
+    input.value = ''; sync(); onChange(selected.size === choices.length ? null : new Set(selected));
+  });
   menu.append(title, input, all, list);
   sync();
   return menu;

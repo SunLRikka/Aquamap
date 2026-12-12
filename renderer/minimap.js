@@ -351,6 +351,7 @@ async function applyState(s, superseded) {
     view.setMarkerScale(s.config.markerScale || 1);
     // 图例里单独调的倍率，雷达上也跟着（主窗口和雷达是同一个 MapView 类）
     view.setMarkerGroupScales(s.config.markerGroupScales || null);
+    view.setMapPreferences(s.config);
     view.setMarkerSizeLimits(s.config.markerMinSize, s.config.markerMaxSize);
     view.setLabelScale(s.config.labelScale || 1);
     // 任务点：同一份勾选状态 + 同一套透明度（主地图上什么样，雷达上就什么样）。

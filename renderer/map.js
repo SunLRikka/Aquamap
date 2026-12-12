@@ -11,7 +11,8 @@ import { isRoutePoint } from './common/route-planner-contract.js';
 import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
 import { buildKeyMenu, nearestTaskGuide } from './common/wiki-guides.js';
 import { tasksForMode } from './common/quest-filter.js';
-import { dollCategoryForObjective } from './common/doll-categories.js';
+import { markerPin } from './common/label-grid.js';
+import { dollCategoryForObjective, dollTask, missingDolls } from './common/doll-categories.js';
 import { applyTaskWikiData, loadTaskWikiData, taskWikiItemIcon } from './common/task-wiki-data.js';
 import { createNearbySpawnCard, nearbyTaskSpawns } from './common/nearby-spawn.js';
 import { routeFloorKey } from './common/radar-navigation.js';
@@ -291,6 +292,7 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
       api.setConfig({ uiScale: v }).catch(() => {});   // 主进程 setZoomFactor，立即生效
     });
   }
+  bindMascots();
   $('#btn-about').addEventListener('click', openAbout);
   // 沙箱兜底提示条的「知道了」：只隐藏，不改计数（计数只在首次显示时加，见 maybeShowSandboxBanner）
   const odClose = document.getElementById('ocr-disabled-close');
@@ -415,6 +417,8 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   });
 
   // 应用初始配置到视图
+  syncMascots();
+  view.setMapPreferences(state.cfg);
   view.setMarkerToggles(state.cfg.markerToggles);
   view.setLabelToggles(state.cfg.labelToggles); // 图例大类里"关掉文字"的（只留图标）
   view.setOffFloorStyle(offFloorOf(state.cfg));
@@ -466,6 +470,10 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
     if (state.detail && state.detail.id === f.mapId) applyPendingFocus();
   });
   api.onPricesUpdated(() => questInventory.refresh());
+  const stopDollSync = api.onQuestInventoryChanged(message => {
+    if (message?.mode === quest.progressMode) scheduleDollTracking();
+  });
+  window.addEventListener('unload', stopDollSync, { once: true });
   await applyMainState(state.applyState);
 }
 
@@ -477,6 +485,7 @@ function setAllToggles(on) {
   for (const key of Object.keys(view.markerToggles || {})) toggles[key] = on;
   for (const gid of view.allGroupIds()) toggles[gid] = on;
   api.setConfig({ markerToggles: toggles });
+  if (on) view.setKeyFilter(null);
   view.setMarkerToggles(toggles);
   renderLegend();
 }
@@ -510,21 +519,135 @@ function openMarkerCard(m) {
   else showInfoCard(m);
 }
 
-let dollCategory = null;
-function setDollCategory(category) {
-  dollCategory = DOLL_CATEGORIES.includes(category) ? category : null;
-  if (dollCategory) {
-    view.setMarkerToggles({ wikiDoll: true });
-    state.cfg.markerToggles = { ...state.cfg.markerToggles, wikiDoll: true };
-    api.setConfig({ markerToggles: { wikiDoll: true } }).catch(() => {});
+let dollAuto = false;
+let dollTarget = null;
+let dollRequest = 0;
+let dollTimer;
+let dollStatus = '';
+
+function showDollSelection(categories, reveal = false) {
+  view.setDollCategories(categories);
+  if (reveal) {
+    const markerToggles = { wikiDoll: true };
+    view.setMarkerToggles(markerToggles);
+    api.setConfig({ markerToggles }).catch(() => {});
+    collapsedLegendGroups.delete('g-wiki-doll');
     $('#legend-panel').classList.remove('collapsed');
+    $('#btn-legend').classList.add('active');
   }
-  view.setDollCategory(dollCategory);
   renderLegend();
+  if (reveal) $('#legend-body .legend-doll-category')?.scrollIntoView({ block: 'nearest' });
+}
+
+function selectDolls(categories, reveal = true) {
+  ++dollRequest;
+  dollAuto = false;
+  dollTarget = null;
+  dollStatus = '';
+  showDollSelection(categories, reveal);
+}
+
+// 同步任务层可能在同一帧连发多次。手动选择与切换模式都会使旧请求失效。
+function scheduleDollTracking() {
+  if (!dollAuto) return;
+  clearTimeout(dollTimer);
+  dollTimer = setTimeout(refreshDollTracking, 120);
+}
+
+async function refreshDollTracking(reveal = false) {
+  clearTimeout(dollTimer);
+  if (!dollAuto) return;
+  const request = ++dollRequest;
+  const mode = normMode(quest.progressMode || state.gameMode);
+  const current = () => request === dollRequest && mode === normMode(quest.progressMode || state.gameMode);
+  let task;
+  try {
+    const dump = await ensureQuestData();
+    if (!current()) return;
+    if (dollTarget?.mode !== mode) dollTarget = null;
+    task = dollTask(dump.tasks, dollTarget?.id, quest.checked, questLine.done);
+    if (!task) throw new Error('任务未载入');
+    const result = await api.questInventoryQuest({ mode, questId: task.id });
+    if (!current()) return;
+    if (result?.questId !== task.id || result.mode !== mode || !result.items?.length) throw new Error('库存未载入');
+    const needed = missingDolls(task, result.items, quest.completedObjectives, questLine.done);
+    dollStatus = needed.size ? `还缺 ${needed.size} 类玩偶` : '已凑齐，暂不显示刷点';
+    showDollSelection(needed, reveal);
+  } catch {
+    if (!current()) return;
+    dollStatus = '库存读取失败，仅按上交进度筛选';
+    showDollSelection(task ? missingDolls(task, [], quest.completedObjectives, questLine.done) : null, reveal);
+  }
+}
+
+function trackDolls(task) {
+  dollAuto = true;
+  dollTarget = task ? { id: task.id, mode: normMode(quest.progressMode || state.gameMode) } : null;
+  refreshDollTracking(true);
+}
+
+function dollPicker() {
+  const picker = document.createElement('div');
+  picker.className = 'legend-doll-category';
+  const choice = (name, checked, change) => {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = checked;
+    input.addEventListener('change', () => change(input.checked));
+    label.append(input, name);
+    picker.append(label);
+  };
+  choice('只看「新起点」还缺的', dollAuto, on => on ? trackDolls() : selectDolls(null));
+  if (dollStatus) {
+    const status = document.createElement('small');
+    status.textContent = dollStatus;
+    picker.append(status);
+  }
+  for (const category of DOLL_CATEGORIES) {
+    choice(category, view.dollCategories?.has(category) ?? true, on => {
+      const selected = new Set(view.dollCategories || DOLL_CATEGORIES);
+      if (on) selected.add(category); else selected.delete(category);
+      selectDolls(selected.size === DOLL_CATEGORIES.length ? null : selected);
+    });
+  }
+  return picker;
+}
+
+function pinControl(item) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'legend-pin';
+  const labels = ['普通', '强显，不参与避让', '优先，其他标记让位'];
+  function paint() {
+    const mode = markerPin(state.cfg.markerPins, item.id);
+    button.dataset.pin = String(mode);
+    button.innerHTML = '<svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2h10l-2 2v5l3 3v1H4v-1l3-3V4zM10 13v6"/></svg>';
+    button.setAttribute('aria-pressed', String(mode !== 0));
+    button.title = `${item.label} · ${labels[mode]}，点击切换为${labels[(mode + 1) % 3]}`;
+    button.setAttribute('aria-label', button.title);
+  }
+  button.addEventListener('click', e => {
+    e.preventDefault(); e.stopPropagation();
+    const markerPins = { ...state.cfg.markerPins };
+    const next = (markerPin(markerPins, item.id) + 1) % 3;
+    const ids = item.id === 'label' && !isInterchangeMap() ? ['label', 'labelUpper'] : [item.id];
+    for (const id of ids) {
+      if (next) markerPins[id] = next;
+      else delete markerPins[id];
+    }
+    state.cfg.markerPins = markerPins;
+    view.setMapPreferences(state.cfg);
+    api.setConfig({ markerPins }).catch(() => {});
+    paint();
+  });
+  paint();
+  return button;
 }
 
 function renderLegend() {
   const body = $('#legend-body');
+  const keyMenuOpen = body.querySelector('.key-menu')?.open === true;
   // 室内地名那一行只在立交桥露出来（用户只要那张图的开关）；其余图保持原样 —— 一行「地名」。
   // 数据侧照样按高度分了两组（工厂/实验室的楼上房间名也在 labelUpper 里），只是不给单独一行。
   const legend = (view.getLegend ? view.getLegend() : [])
@@ -608,6 +731,7 @@ function renderLegend() {
       // 「地名」这个头管两批：户外地名 + 室内地名。非立交桥的图上室内那行不显示，
       // 但它照样得跟着这个头走 —— 否则会出现"勾了地名却还剩一批关不掉的字"。
       if (group.id === 'g-label') toggles.labelUpper = box.checked;
+      if (group.id === 'g-wiki-key') view.setKeyFilter(null);
       api.setConfig({ markerToggles: toggles });
       view.setMarkerToggles(toggles);
       renderLegend();
@@ -642,6 +766,7 @@ function renderLegend() {
       const noGoto = it.id === 'player' || it.id === 'trail' || it.id === 'anno'
         || String(it.id).startsWith('peer:') || String(it.id).startsWith('quest:peer:');
       if (!noGoto) {
+        row.appendChild(pinControl(it));
         const gotoBtn = document.createElement('button');
         gotoBtn.type = 'button';
         gotoBtn.className = 'legend-goto';
@@ -693,38 +818,28 @@ function renderLegend() {
         toggles[gid] = e.target.checked;
         api.setConfig({ markerToggles: toggles });
         view.setMarkerToggles(toggles);
+        if (gid === 'wikiKey') { view.setKeyFilter(null); renderLegend(); return; }
         syncHead(); // 只更新组头状态，不重建面板（避免滚动位置跳动）
       });
       itemsWrap.appendChild(row);
     }
     if (group.id === 'g-wiki-key') {
-      const menu = buildKeyMenu(view.markersOfGroup('wikiKey', true), view.keyFilter, ids => {
-        if (!view.groupVisible('wikiKey')) {
-          const toggles = { wikiKey: true };
+      const initial = view.groupVisible('wikiKey') ? view.keyFilter : new Set();
+      const menu = buildKeyMenu(view.markersOfGroup('wikiKey', true), initial, ids => {
+        const enabled = ids === null || ids.size > 0;
+        if (view.groupVisible('wikiKey') !== enabled) {
+          const toggles = { wikiKey: enabled };
           view.setMarkerToggles(toggles);
           api.setConfig({ markerToggles: toggles }).catch(() => {});
-          itemsWrap.querySelector('[data-group="wikiKey"]').checked = true;
+          itemsWrap.querySelector('[data-group="wikiKey"]').checked = enabled;
           syncHead();
         }
         view.setKeyFilter(ids);
       });
-      menu.open = Boolean(view.keyFilter?.size);
+      menu.open = Boolean(view.keyFilter?.size) || keyMenuOpen;
       itemsWrap.append(menu);
     }
-    if (group.id === 'g-wiki-doll') {
-      const picker = document.createElement('select');
-      picker.className = 'legend-doll-category';
-      picker.setAttribute('aria-label', '玩偶刷点类别');
-      for (const category of ['', ...DOLL_CATEGORIES]) {
-        const option = document.createElement('option');
-        option.value = category;
-        option.textContent = category ? `${category}玩偶` : '全部玩偶';
-        picker.append(option);
-      }
-      picker.value = dollCategory || '';
-      picker.addEventListener('change', () => setDollCategory(picker.value));
-      itemsWrap.append(picker);
-    }
+    if (group.id === 'g-wiki-doll') itemsWrap.append(dollPicker());
     sec.appendChild(itemsWrap);
 
     legendFrag.appendChild(sec);
@@ -735,7 +850,42 @@ function renderLegend() {
 // ---------------------------------------------------------------------------
 // 关于
 // ---------------------------------------------------------------------------
+function syncMascots() {
+  const cfg = state.cfg;
+  document.body.classList.toggle('no-companions', cfg.mascotCompanions === false);
+  for (const box of document.querySelectorAll('.mascot-options input')) {
+    box.checked = box.id === 'mascotCompanions' ? cfg[box.id] !== false : cfg[box.id] === true;
+  }
+  const boss = $('#mascot-boss');
+  boss.hidden = cfg.mascotBossUnlocked !== true;
+  boss.setAttribute('aria-pressed', String(cfg.mascotBoss === true));
+  boss.textContent = cfg.mascotBoss ? 'Boss 换装 · 开' : 'Boss 换装 · 关';
+}
+
+function bindMascots() {
+  const save = patch => {
+    Object.assign(state.cfg, patch);
+    applyPatchToViews(patch);
+    api.setConfig(patch).catch(() => {});
+  };
+  for (const box of document.querySelectorAll('.mascot-options input')) {
+    box.addEventListener('change', () => save({ [box.id]: box.checked }));
+  }
+  let taps = 0;
+  $('#about-dialog').addEventListener('close', () => { taps = 0; });
+  $('#mascot-avatar').addEventListener('click', () => {
+    if (!state.cfg.mascotBossUnlocked && ++taps === 3) {
+      save({ mascotBossUnlocked: true });
+      $('#mascot-boss').focus();
+    }
+  });
+  $('#mascot-boss').addEventListener('click', () => {
+    if (state.cfg.mascotBossUnlocked) save({ mascotBoss: !state.cfg.mascotBoss });
+  });
+}
+
 function openAbout() {
+  syncMascots();
   const st = state.applyState || {};
   const ver = st.appVersion || '';
   $('#about-ver').textContent = ver ? `v${ver}` : '';
@@ -922,6 +1072,7 @@ function openSettings() {
   paintBackpackSettings(document, c);
   const offFloorStyle = offFloorOf(c);
   $('#set-offfloor').value = offFloorStyle;
+  $('#set-sniper-normal').checked = c.sniperScavNormal === true;
   $('#set-auto-floor').checked = c.autoFloor !== false;
   $('#set-task-colors').checked = quest.ui.taskColors === true;
   $('#set-game-mode').value = ['auto', 'regular', 'pve', 'pvps'].includes(c.gameMode) ? c.gameMode : 'auto';
@@ -1251,6 +1402,11 @@ function mergeSettings(base, patch) {
 /** 配置变了要立刻反映到主界面上（视图、顶栏按钮、任务面板） */
 function applyPatchToViews(patch) {
   if (!patch) return;
+  if (Object.keys(patch).some(key => key.startsWith('mascot'))) syncMascots();
+  if ('sniperScavNormal' in patch || 'markerPins' in patch || 'mascotBoss' in patch || 'mascotBossUnlocked' in patch) {
+    view.setMapPreferences(state.cfg);
+    if ('mascotBoss' in patch || 'mascotBossUnlocked' in patch) renderLegend();
+  }
   if ('communityNames' in patch) {
     $('#set-community-names').checked = patch.communityNames !== false;
     view.setCommunityNames(patch.communityNames !== false);
@@ -1737,6 +1893,9 @@ async function applyMainState(s) {
       state.cfg.playerStatusByMode = s.config.playerStatusByMode;
     }
     const displayPatch = {};
+    for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotCompanions', 'mascotHealth', 'mascotTreasure']) {
+      if (Object.hasOwn(s.config || {}, key) && JSON.stringify(state.cfg[key]) !== JSON.stringify(s.config[key])) displayPatch[key] = s.config[key];
+    }
     for (const key of ['communityNames', 'showHostCallouts', 'profitableConversionHints']) {
       if (Object.hasOwn(s.config || {}, key) && (state.cfg[key] !== false) !== (s.config[key] !== false)) {
         displayPatch[key] = s.config[key];
@@ -7567,6 +7726,7 @@ const QUEST_TASK_COLORS = [
 ];
 
 function syncQuestLayer() {
+  scheduleDollTracking();
   const mapId = currentMapId();
   if (!mapId || !quest.dump) {
     quest.taskColors = new Map();
@@ -8210,6 +8370,15 @@ function questObjectives(task, mapId, focus = null) {
   toggle.type = 'button';
   toggle.className = 'quest-objectives-toggle';
   toolbar.append(heading, toggle);
+  if (task.name === '新起点' && task.objectives?.some(dollCategoryForObjective)) {
+    const track = document.createElement('button');
+    track.type = 'button';
+    track.className = 'quest-obj-go quest-doll-track';
+    track.textContent = '追踪';
+    track.title = '开启玩偶刷点，并按本任务还缺的类别自动筛选';
+    track.addEventListener('click', e => { e.stopPropagation(); trackDolls(task); });
+    toolbar.append(track);
+  }
   const list = document.createElement('div');
   list.className = 'quest-obj-list';
   panel.append(toolbar, list);
@@ -8269,7 +8438,7 @@ function questObjectives(task, mapId, focus = null) {
       filter.type = 'button';
       filter.className = 'quest-obj-go quest-doll-filter';
       filter.textContent = `查看${category}玩偶刷点`;
-      filter.addEventListener('click', event => { event.stopPropagation(); setDollCategory(category); });
+      filter.addEventListener('click', event => { event.stopPropagation(); selectDolls(new Set([category])); });
       actions.append(filter);
     }
     if (o.id && !questLine.done?.has(task.id)) {

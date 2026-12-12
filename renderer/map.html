@@ -208,6 +208,7 @@
         </div>
       </div>
       <div id="quest-list" class="quest-list"></div>
+      <div class="mascot-space" aria-hidden="true"><img src="./mascots/nap.png" alt="" draggable="false"><img src="./mascots/peek.png" alt="" draggable="false"></div>
       <!-- 本图要带：把当前地图上已勾选任务要带的钥匙/物品汇总在面板最底端（常驻，不随列表滚动） -->
       <div id="quest-carry" class="quest-carry hidden">
         <div class="qcarry-head" id="qcarry-head" title="点一下收起/展开">
@@ -226,7 +227,7 @@
 
     <aside id="legend-panel" class="legend-panel">
       <div class="legend-head">
-        <span title="左侧勾选 = 显示该类；Aa = 只留图标不显示文字">标记点图例</span>
+        <span title="左侧勾选切换显示，Aa 切换文字。图钉依次切换强显、优先、普通。">标记点图例</span>
         <div class="legend-actions">
           <button id="legend-all" title="所有大类全部显示">全开</button>
           <button id="legend-none" title="所有大类全部隐藏">全关</button>
@@ -235,6 +236,7 @@
         </div>
       </div>
       <div id="legend-body" class="legend-body"></div>
+      <div class="mascot-space" aria-hidden="true"><img src="./mascots/map.png" alt="" draggable="false"></div>
     </aside>
   </div>
 
@@ -404,6 +406,7 @@
                 <option value="hide">隐藏</option>
               </select>
             </label>
+            <label class="row row-check"><input type="checkbox" id="set-sniper-normal" /> 狙击手 Scav 始终按当前楼层样式显示</label>
             <label class="row"><input type="checkbox" id="set-auto-floor" /> 按玩家高度切换楼层</label>
             <label class="row">地图透明度 <input type="range" id="set-map-opacity" min="0.2" max="1" step="0.05" /></label>
             <label class="row">任务区域透明度 <input type="range" id="set-quest-opacity" min="0.05" max="0.6" step="0.01" /></label>
@@ -573,13 +576,25 @@
 
   <dialog id="about-dialog">
     <form method="dialog" class="about-form">
-      <h2>关于</h2>
+      <div class="mascot-heading">
+        <h2>关于</h2>
+        <button type="button" id="mascot-boss" aria-pressed="false" hidden>Boss 换装</button>
+      </div>
       <div class="about-title">
-        <img class="guide-avatar" src="./guides/gear.png" alt="" draggable="false">
+        <button id="mascot-avatar" type="button" title="戳戳林瞳阳" aria-label="戳戳林瞳阳">
+          <img class="guide-avatar" src="./guides/gear.png" alt="" draggable="false">
+        </button>
         <b>林瞳阳地图</b>
         <span id="about-ver" class="about-ver">v-</span>
       </div>
       <p class="about-desc">林瞳阳地图 (SunMap) 是《逃离塔科夫》的第三方地图工具，支持截图定位、离线识别与小队协作。</p>
+      <fieldset class="mascot-options">
+        <legend>林瞳阳陪伴</legend>
+        <label><input type="checkbox" id="mascotCompanions">地图侧栏空闲时，来探个头</label>
+        <label><input type="checkbox" id="mascotTreasure">背包截图发现宝物时庆祝 <small>单格价值 ≥ 估值门槛的 3 倍</small></label>
+        <label><input type="checkbox" id="mascotHealth">局内截图显示身体状态 <small>根据左上角的人形和状态图标判断</small></label>
+        <small>局内提示只看新截图，短暂显示。宝物提示需开启 OCR 和背包估值，门槛为 0 时不提示。</small>
+      </fieldset>
       <ul class="about-feats">
         <li><b>日志识图</b>：启动游戏后会自动识别你所在的图；局内按 <b>你绑定的键</b> 即可在图上定位</li>
         <li><b>悬浮小地图</b>：可拖动的圆形雷达置顶在游戏上，支持滚轮缩放与点击穿透</li>

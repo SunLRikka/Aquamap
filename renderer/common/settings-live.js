@@ -25,6 +25,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-shots', path: 'screenshotsPath', kind: 'str' },
   // ---- 定位与显示 ----
   { sel: '#set-auto-zoom', path: 'autoZoom', kind: 'bool' },
+  { sel: '#set-sniper-normal', path: 'sniperScavNormal', kind: 'bool' },
   { sel: '#set-offfloor', path: 'offFloorStyle', kind: 'str' },
   { sel: '#set-auto-floor', path: 'autoFloor', kind: 'bool' },
   { sel: '#set-task-colors', path: 'quests.taskColors', kind: 'bool' },

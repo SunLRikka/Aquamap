@@ -1,5 +1,7 @@
 'use strict';
 
+const { treasureMarks } = require('./raid-mascots');
+
 const { centeredCanvas } = require('./ocr-frame');
 
 const BACKPACK_HUD_MIN_WIDTH = 360;
@@ -48,6 +50,8 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   let revision = 0;
   let gridRevision = 0;
   let gridClearedAt = -Infinity;
+  let mascotTimer;
+  let mascotUntil = 0;
 
   function destroy(kind) {
     const window = windows.get(kind);
@@ -58,12 +62,16 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   }
 
   function clearGrid() {
+    clearTimeout(mascotTimer);
+    mascotUntil = 0;
     gridRevision++;
     gridClearedAt = Date.now();
     destroy('grid');
   }
 
   function close({ invalidate = true } = {}) {
+    clearTimeout(mascotTimer);
+    mascotUntil = 0;
     if (invalidate) {
       revision++;
       clearGrid();
@@ -151,6 +159,18 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
       provisional = null;
     }
     if (result.payload.phase === 'provisional') provisional = result;
+    clearTimeout(mascotTimer);
+    mascotUntil = 0;
+    if (result.payload.status === 'health' || (result.payload.display?.mascotTreasure && result.payload.phase !== 'provisional')) {
+      mascotUntil = Date.now() + 5500;
+      mascotTimer = setTimeout(() => {
+        if (current?.context !== result.context) return;
+        mascotUntil = 0;
+        if (current.payload.status === 'health') close({ invalidate: false });
+        else refresh(current.payload.display);
+      }, 5500);
+      mascotTimer.unref?.();
+    }
     current = result;
     refresh(result.payload.display);
   }
@@ -161,8 +181,13 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     // 滚动前已拍摄的图可能在文件监听节流或 OCR 队列里，不能恢复旧格子。
     const { gridRevision: capturedRevision = 0, fileCreatedAt = Infinity } = current.context;
     const gridValid = capturedRevision === gridRevision && fileCreatedAt >= gridClearedAt;
-    update('grid', gridValid && display.backpackGridEnabled === true, createGridWindow, gridUrl);
-    update('hud', display.backpackHudEnabled !== false, createWindow, pageUrl);
+    const health = current.payload.status === 'health';
+    const active = gridValid && Date.now() < mascotUntil;
+    const treasure = active ? treasureMarks(current.payload, display) : [];
+    if (treasure.length || current.payload.treasure) current.payload.treasure = treasure;
+    const showGrid = health ? active && display.mascotHealth : display.backpackGridEnabled === true || treasure.length > 0;
+    update('grid', gridValid && showGrid, createGridWindow, gridUrl);
+    update('hud', !health && display.backpackHudEnabled !== false, createWindow, pageUrl);
   }
 
   function dismissFrom(event) {

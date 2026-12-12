@@ -63,3 +63,27 @@ export function dollCategoriesForPoint(point) {
   const categories = new Set((point?.items || []).map(item => DOLL_CATEGORY_BY_ITEM_ID[item.id]));
   return DOLL_CATEGORIES.filter(category => categories.has(category));
 }
+
+// null 是全部，空集合表示已经凑齐或手动全关。地图和图例的定位箭头共用。
+export function dollMatches(marker, selection) {
+  return selection == null || Boolean(marker.dollCategories?.some(category => selection.has(category)));
+}
+
+// 四个声望阶段同名。正在追踪和已接取的任务优先，不跨模式复用进度。
+export function dollTask(tasks, requested, checked, done) {
+  const candidates = (tasks || []).filter(t => t.name === '新起点' && t.objectives?.some(dollCategoryForObjective));
+  return candidates.find(t => t.id === requested) || candidates.find(t => checked?.has(t.id) && !done?.has(t.id))
+    || candidates.find(t => !done?.has(t.id)) || candidates.at(-1);
+}
+
+export function missingDolls(task, inventory, completed, done) {
+  const needed = new Set();
+  if (!task || done?.has(task.id)) return needed;
+  for (const objective of task.objectives || []) {
+    const category = dollCategoryForObjective(objective);
+    if (!category || completed?.has(objective.id)) continue;
+    // ready 已按本目标汇总所有替代品、战局内获得和已上交数；remaining 是全任务合计，不能用在这里。
+    if (!inventory?.some(row => row.objectiveId === objective.id && (row.submitted || row.ready))) needed.add(category);
+  }
+  return needed;
+}
