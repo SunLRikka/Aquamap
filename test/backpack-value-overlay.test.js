@@ -176,3 +176,19 @@ test('动画帧暂停时两个背包浮层仍应用最终 FIR，迟到帧不覆�
     assert.equal(layer.children.length, 1);
   }
 });
+
+test('购买价格紧邻估值显示，独立标示跳蚤解锁与商人任务购买条件', () => {
+  const { ids, calls } = setup();
+  calls.render({ status: 'inventory', rows: [{ itemId: 'id', totalPrice: 42000, perSlot: 42000, priceSource: 'trader',
+    purchaseQuotes: [
+      { name: '跳蚤购入', price: 62000, state: 'locked', reason: '需要 PMC Lv 25' },
+      { name: '俄商购入', price: 48000, state: 'unknown', reason: '购买条件待确认' },
+    ] }] });
+  const price = ids.rows.children[0].children[3];
+  assert.equal(price.textContent, '₽42,000');
+  assert.deepEqual(price.children.map(node => [node.textContent, node.dataset.state, node.title]), [
+    ['商人', undefined, undefined],
+    ['跳蚤购入 ₽62,000 · 未解锁', 'locked', '需要 PMC Lv 25'],
+    ['俄商购入 ₽48,000 · 待确认', 'unknown', '购买条件待确认'],
+  ]);
+});

@@ -132,7 +132,7 @@ const { FITNESS_MACRO_DELAYS, normalizeFitnessDelays, runFitnessMacro } = requir
 const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filterHideoutNeeds, filterTaskNeeds } = require('./src/ocr-needs');
 const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
-const { normalizePlayerStatus } = require('./renderer/common/player-state');
+const { normalizePlayerStatus, mergePlayerStatusReview } = require('./renderer/common/player-state');
 const { recognizeTraderStatusCrops } = require('./src/trader-status-ocr');
 const { traderName: resolveTraderName } = require('./renderer/common/display-names');
 const { normalizeRitualPresets } = require('./renderer/common/ritual-plan');
@@ -141,6 +141,7 @@ const { recognizeHideoutBar, mergeHideoutCards } = require('./src/hideout-shot')
 const { createQuestInventoryStore, questInventoryFor, taskNeedSummaryFor, allTaskNeedRowsFor } = require('./src/quest-inventory');
 const { recognizeStashImage, mergeStashResults } = require('./src/stash-shot');
 const { loadStashItemIcon } = require('./src/stash-shot-icons');
+const { createBackpackPurchaseLookup } = require('./src/backpack-purchase');
 const { requiresFirOnly } = require('./src/stash-shot-needs');
 const { QUEST_INVENTORY_FILENAME, IPC_QUEST_INVENTORY_QUEST, IPC_QUEST_INVENTORY_ADJUST,
   IPC_QUEST_INVENTORY_CHANGED, MODES: INVENTORY_MODES } = require('./src/quest-inventory-contract');
@@ -1661,7 +1662,7 @@ function needsOfItem(itemId, mode, { backpack = false } = {}) {
   if (reqDump) {
     try {
       taskSummary = taskNeedSummaryFor({ dump: reqDump, tasks: ensureQuestTasks(), mode, itemId,
-        doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), inventory: questInventoryStore.read() });
+        doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: questInventoryStore.read() });
     } catch (e) {
       inventoryUnavailable = true;
       appLog(`[quest-inventory] 查价库存不可用：${e.message}`);
@@ -1707,6 +1708,11 @@ function inventoryCompletedObjectives(mode) {
   return new Set(questSlice(settings, mode).completedObjectives || []);
 }
 
+function inventorySubmittedCounts(mode, quests = settings.quests) {
+  const counts = quests?.byMode?.[mode]?.objectiveSubmittedCounts;
+  return counts && typeof counts === 'object' && !Array.isArray(counts) ? counts : {};
+}
+
 function inventoryRequest(e, request, idKey) {
   const allowed = [mainWin, bigmapWin].some(win => win && !win.isDestroyed() && e.sender === win.webContents);
   if (!allowed || !e.senderFrame || e.senderFrame !== e.sender.mainFrame) throw new Error('Invalid inventory sender');
@@ -1730,7 +1736,7 @@ function readQuestInventory(e, request) {
   ensureEconIndex();
   noteEconUsed();
   const result = questInventoryFor({ dump: reqDump, tasks, mode, questId, doneIds: inventoryDoneIds(mode),
-    completedObjectives: inventoryCompletedObjectives(mode), inventory: questInventoryStore.read(), itemNameById: id => questItemNames?.[id] || lookup(id)?.name });
+    completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: questInventoryStore.read(), itemNameById: id => questItemNames?.[id] || lookup(id)?.name });
   for (const row of result.items) {
     const names = [lookup(row.itemId)?.icon, row.itemId + '-icon.webp', row.itemId + '.webp'];
     row.icon = names.find(name => /^[a-zA-Z0-9_-]+\.webp$/.test(name || '')
@@ -1828,7 +1834,7 @@ async function previewStashShot(e, request) {
     const hideoutLevels = effectiveHideoutLevels(mode);
     const { matched, unresolved } = mergeStashResults(results);
     const rows = matched.map(row => {
-      const taskNeeds = taskNeedSummaryFor({ dump: reqDump, tasks: taskList, mode, itemId: row.itemId, doneIds, completedObjectives: inventoryCompletedObjectives(mode), inventory: inventorySnapshot }).rows;
+      const taskNeeds = taskNeedSummaryFor({ dump: reqDump, tasks: taskList, mode, itemId: row.itemId, doneIds, completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory: inventorySnapshot }).rows;
       const hideoutNeeds = filterHideoutNeeds(hideoutNeedsFor(hideoutNeedIndex, row.itemId), hideoutLevels);
       const item = econById?.get(row.itemId);
       const icon = item?.icon || `${row.itemId}-icon.webp`;
@@ -6344,12 +6350,20 @@ function verifyLibrarySender(event) {
 }
 
 let traderStatusScanRunning = false;
+function verifyTraderStatusSender(event) {
+  const win = [mainWin, bigmapWin].find(candidate => candidate && !candidate.isDestroyed() &&
+    event.sender === candidate.webContents);
+  if (!win || !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
+      event.senderFrame.url !== 'app://renderer/map.html') throw new Error('Invalid trader status sender');
+  return win;
+}
+
 async function scanTraderStatus(event) {
-  verifyLibrarySender(event);
+  const owner = verifyTraderStatusSender(event);
   if (traderStatusScanRunning) throw new Error('商人截图正在识别');
   traderStatusScanRunning = true;
   try {
-    const pick = await dialog.showOpenDialog(libraryWin, {
+    const pick = await dialog.showOpenDialog(owner, {
       title: '选择商人总览截图', properties: ['openFile'],
       filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }],
     });
@@ -6370,6 +6384,17 @@ async function scanTraderStatus(event) {
   } finally { traderStatusScanRunning = false; }
 }
 
+function applyTraderStatusScan(event, mode, rows) {
+  verifyTraderStatusSender(event);
+  if (!isMode(mode)) throw new Error('Invalid player progress mode');
+  const status = mergePlayerStatusReview(settings.playerStatusByMode[mode], rows);
+  settings.playerStatusByMode = { ...settings.playerStatusByMode, [mode]: status };
+  saveSettings();
+  notifyLibraryCollectionChanged(mode);
+  broadcast({});
+  return status;
+}
+
 function libraryCollectionState(event) {
   verifyLibrarySender(event);
   const mode = currentGameMode();
@@ -6377,7 +6402,7 @@ function libraryCollectionState(event) {
   ensureNeedsIndex();
   if (!reqDump) throw new Error('Collection requirements unavailable');
   const taskNeeds = allTaskNeedRowsFor({ dump: reqDump, tasks: ensureQuestTasks(), mode,
-    doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), inventory });
+    doneIds: inventoryDoneIds(mode), completedObjectives: inventoryCompletedObjectives(mode), submittedCounts: inventorySubmittedCounts(mode), inventory });
   return { mode, inventory, taskNeeds,
     hideoutLevels: hideoutLevelStore.read(settings?.hideoutLevelsByMode).byMode,
     quests: settings.quests };
@@ -6398,15 +6423,17 @@ function libraryCollectionAdjust(event, request) {
   return changed;
 }
 
-function notifyLibraryCollectionChanged() {
-  if (libraryWin && !libraryWin.isDestroyed()) libraryWin.webContents.send('library:collection-changed');
+function notifyLibraryCollectionChanged(...args) {
+  if (libraryWin && !libraryWin.isDestroyed()) libraryWin.webContents.send('library:collection-changed', ...args);
 }
 
-function openCollectionShot(event, tab) {
+function openCollectionShot(event, tab, mode) {
   verifyLibrarySender(event);
-  if (!['stash', 'hideout'].includes(tab)) throw new Error('Invalid collection screenshot tab');
+  if (!['stash', 'hideout', 'traders'].includes(tab)) throw new Error('Invalid collection screenshot tab');
+  if (tab === 'traders' && !isMode(mode)) throw new Error('Invalid player progress mode');
   if (!focusMainWindow()) return false;
-  mainWin.webContents.send('library:collection-shot', tab);
+  if (tab === 'traders') mainWin.webContents.send('library:collection-shot', tab, mode);
+  else mainWin.webContents.send('library:collection-shot', tab);
   return true;
 }
 
@@ -6677,8 +6704,17 @@ async function runBackpackAnalysis(bytes, context) {
     readFile: input => runOcrFile(input) });
   try {
     const deadline = Date.now() + 20_000;
-    const decorate = payload => ({ ...withBackpackConversionHints(payload, makeConversionQuote(context.mode)),
-      display: backpackDisplaySettings() });
+    const decorate = payload => {
+      const decorated = withBackpackConversionHints(payload, makeConversionQuote(context.mode));
+      const purchase = createBackpackPurchaseLookup({
+        mode: context.mode, fetchedAt: econFetchedAt, snapshot: require('./data/cash-offer-unlocks.json'),
+        context: { playerStatus: settings.playerStatusByMode[context.mode], doneTaskIds: inventoryDoneIds(context.mode) },
+        traderName,
+        taskName: id => ensureQuestTasks().find(task => task.id === id)?.name,
+      });
+      return { ...decorated, display: backpackDisplaySettings(),
+        rows: decorated.rows.map(row => ({ ...row, purchaseQuotes: purchase(econById.get(row.itemId)) })) };
+    };
     const payload = await analyzeBackpackImage({ width, height, pixels, detection, byText: econByText,
       mode: context.mode, threshold: context.threshold, getNeeds: backpackNeeds, loadItemIcon: loadStashItemIcon,
       protectFirNeeds: context.protectFirNeeds, protectNonFirNeeds: context.protectNonFirNeeds,
@@ -7659,6 +7695,7 @@ function setupIpc() {
   // 主窗口自己的「在资料库中打开」走的是同一条路，浮窗没显示时这里无副作用。
   ipcMain.handle('library:open', (_e, opts) => { hideOcrPriceWin(); openLibrary(opts); return true; });
   ipcMain.handle('player-progress:scan', scanTraderStatus);
+  ipcMain.handle('player-progress:apply-scan', applyTraderStatusScan);
   ipcMain.handle('player-progress:get', (event, mode) => {
     verifyLibrarySender(event);
     return playerProgressContext(mode);
@@ -7831,7 +7868,11 @@ function setupIpc() {
       // 子目标提交也会改变需求，即使库存没有变化也要在当前 F3 中立即生效。
       const oldObjectives = new Set(questSlice({ quests: previousQuests }, inventoryMode).completedObjectives || []);
       const newObjectives = inventoryCompletedObjectives(inventoryMode);
-      const objectiveChanged = oldObjectives.size !== newObjectives.size || [...oldObjectives].some(id => !newObjectives.has(id));
+      const oldCounts = inventorySubmittedCounts(inventoryMode, previousQuests);
+      const counts = inventorySubmittedCounts(inventoryMode);
+      const objectiveChanged = oldObjectives.size !== newObjectives.size || [...oldObjectives].some(id => !newObjectives.has(id))
+        || Object.keys(oldCounts).length !== Object.keys(counts).length
+        || Object.entries(oldCounts).some(([id, count]) => counts[id] !== count);
       const itemId = ocrPricePayload?.itemId;
       if (itemId && (changes || objectiveChanged) && !changes?.some(change => change.itemId === itemId)) {
         refreshOcrInventory({ mode: inventoryMode, itemId });

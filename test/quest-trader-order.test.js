@@ -22,8 +22,8 @@ const filter = () => import('../renderer/common/quest-filter.js');
 
 const SLUGS = ['prapor', 'therapist', 'fence', 'skier', 'peacekeeper',
   'mechanic', 'ragman', 'jaeger', 'btr-driver', 'lightkeeper', 'ref'];
-const NAMES = ['俄商', '大妈', '黑商', '配件商', '美商',
-  '机械师', '服装商', '猎人', 'BTR 司机', '灯塔商人', '裁判'];
+const NAMES = ['俄商', '大妈', '黑商', 'Skier', '美商',
+  '枪匠', '服装商', '耶格', 'BTR 司机', '灯塔商人', '竞技场裁判'];
 
 test('TRADER_ORDER 就是用户给的 11 个商人，顺序不能动', async () => {
   const m = await order();

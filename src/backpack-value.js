@@ -4,7 +4,8 @@ const { DEFAULT_BACKPACK_VALUE_THRESHOLD } = require('./backpack-value-contract'
 const { detectBackpackRegions } = require('./backpack-value-roi');
 const { detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 const { itemsForLabel, slotBackground, beefCan, needsStackQuantity } = require('./stash-shot');
-const { isFlashDrivePair, resolveFlashDrivePair } = require('./stash-shot-icons');
+const { isFlashDrivePair, resolveFlashDrivePair, matchStashItemIcon } = require('./stash-shot-icons');
+const { inflateSync } = require('node:zlib');
 const { buildEconIndex } = require('./econ-index');
 
 const yieldToRenderer = () => new Promise(resolve => setImmediate(resolve));
@@ -14,6 +15,19 @@ const isTaskItem = item => item?.questItem === true || item?.isQuestItem === tru
   || item?.types?.some(type => /^(?:quest|task)(?:[-_ ]?item)?$/i.test(type));
 const croppedLabels = new Map([['pmagd-6', 'PMAG D-60'], ['#fireklea', '#FireKlean']]);
 const isMoney = item => ['Roubles', 'Dollars', 'Euros'].includes(item.nameEn);
+const armorIcons = new Map();
+
+function load6B45Icon(item, shape) {
+  const key = item.id + '/' + shape;
+  if (!armorIcons.has(key)) {
+    const feature = require('./backpack-6b45-icons.json')[item.id]?.[shape];
+    if (!feature) return null;
+    const [width, height, encoded] = feature;
+    const pixels = inflateSync(Buffer.from(encoded, 'base64'), { maxOutputLength: width * height * 4 });
+    armorIcons.set(key, { width, height, pixels });
+  }
+  return armorIcons.get(key);
+}
 
 function bestBackpackPrice(item, mode) {
   const record = item.p?.[mode];
@@ -181,6 +195,12 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
   if (fits.length > 1) {
     const beef = beefCan(image, slot, fits);
     if (beef) fits = [beef];
+  }
+  if (fits.length > 1 && /^6b45$/i.test(text.trim())) {
+    // The equipped rig uses a square icon even though its item occupies 3×4.
+    const shape = equipmentTypes ? 'icon' : 'grid';
+    const visual = await matchStashItemIcon(image, slot, fits, item => load6B45Icon(item, shape));
+    if (visual) fits = [visual];
   }
   // Prestige variants of a dogtag share their faction text. A helmet label also
   // omits the Ronin paint variant. Preserve the identified family for review.

@@ -27,6 +27,35 @@
     }
     return { pmcLevel: integerInRange(value?.pmcLevel, 1, 100), traders };
   }
+  // Blank OCR fields retain the saved value. A blank in the manual editor clears it.
+  function mergePlayerStatusReview(status, rows) {
+    if (!Array.isArray(rows) || !rows.length || rows.length > Object.keys(TRADER_IDS).length + 2) {
+      throw new Error('识别结果数量无效。');
+    }
+    const draft = normalizePlayerStatus(status);
+    const applied = new Map();
+    function apply(key, target, field, value) {
+      if (value == null) return;
+      if (applied.has(key) && applied.get(key) !== value) throw new Error('所选识别结果有冲突，请修改数值或取消勾选重复项。');
+      applied.set(key, value);
+      target[field] = value;
+    }
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') throw new Error('识别结果无效。');
+      if (row.pmcLevel != null) {
+        if (integerInRange(row.pmcLevel, 1, 100) == null) throw new Error('PMC 等级无效。');
+        apply('pmc', draft, 'pmcLevel', row.pmcLevel);
+      } else if (row.level != null || row.standing != null) {
+        if (!Object.values(TRADER_IDS).includes(row.traderId)) throw new Error('请为勾选的结果指定商人。');
+        if (row.level != null && integerInRange(row.level, 1, 4) == null) throw new Error('信任度等级无效。');
+        if (row.standing != null && (!Number.isFinite(row.standing) || Math.abs(row.standing) > 100)) throw new Error('声望无效。');
+        const trader = draft.traders[row.traderId] ??= { level: null, standing: null };
+        apply(row.traderId + ':level', trader, 'level', row.level);
+        apply(row.traderId + ':standing', trader, 'standing', row.standing);
+      }
+    }
+    return draft;
+  }
   function hasKnownTaskUnlock(recipe) {
     const isId = id => typeof id === 'string' && id.trim().length > 0;
     const value = recipe?.taskUnlock;
@@ -48,5 +77,5 @@
     }
     return missing;
   }
-  return { TRADER_IDS, normalizePlayerStatus, missingUnlocks, hasKnownTaskUnlock };
+  return { TRADER_IDS, normalizePlayerStatus, mergePlayerStatusReview, missingUnlocks, hasKnownTaskUnlock };
 });

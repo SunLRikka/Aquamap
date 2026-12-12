@@ -5,7 +5,7 @@
 function getRaidExtractBox(width, height) {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return null;
   const x = Math.floor(width * 0.68);
-  return { x, y: 0, w: width - x, h: Math.max(1, Math.ceil(height * 52 / 100)) };
+  return { x, y: 0, w: width - x, h: Math.max(1, Math.floor(height * 52 / 100)) };
 }
 
 const TITLE = /^(?:(?:找到|寻找|查看|前往|定位)?撤离点(?:列表)?|(?:find\s+the\s+|find\s+|available\s+)?(?:extraction|exfil)\s+(?:points?|zones?))\s*[:：]?$/i;
@@ -136,11 +136,14 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
     // The transit section is separate; its split name can also be a valid extract name.
     if (line.cy >= transitTop || TRANSIT.test(line.text)) continue;
     const prefix = slots.find(prefix => (
-      nearbyRow(prefix, line) && prefix.right <= line.left && line.left - prefix.right <= roi.w * 0.24
+      nearbyRow(prefix, line) && prefix.right - line.left <= (line.bottom - line.top) * .7
+        && line.left - prefix.right <= roi.w * 0.24
     ));
     const slot = SLOT.test(line.text) || !!prefix;
     const text = trimSeparators(line.text.replace(SLOT, ''));
-    const match = matchName(text, names);
+    // A separately detected prefix can overlap the name and leave its last
+    // digit at the start of the name crop.
+    const match = matchName(text, names) || (prefix && matchName(text.replace(/^\d\s*(?=\p{Script=Han})/u, ''), names));
     if (!match) continue;
     const heading = titles.some(title => title.cy < line.cy && line.cy - title.cy <= roi.h * 0.93);
     const statusColumns = lines.flatMap(other => {

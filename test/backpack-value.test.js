@@ -169,7 +169,7 @@ test('背包开关与阈值共享保存和恢复规则，保留零、旧版字�
     protectFirNeeds: false }, restored);
   const sparsePatch = normalizeBackpackSettings({ excludedEquipment: { primary: false, holster: 'false', rig: true },
     protectFirNeeds: 'true', protectNonFirNeeds: false }, equipped);
-  assert.deepEqual(sparsePatch.excludedEquipment, { holster: true });
+  assert.deepEqual(sparsePatch.excludedEquipment, { holster: true, rig: true });
   assert.equal(sparsePatch.protectFirNeeds, false);
   assert.equal(sparsePatch.protectNonFirNeeds, false);
   assert.deepEqual(normalizeBackpackSettings(JSON.parse(JSON.stringify(sparsePatch))), sparsePatch);
@@ -238,12 +238,11 @@ test('弹层画面可选估值装备，医疗耐久尾字与截断短名单独�
   const med = { ...plainItem, id: 'med', name: '止血剂', w: 1, h: 1, types: ['meds'] };
   const mag = { ...plainItem, id: 'mag', name: '弹鼓', short: 'PMAG D-60', w: 1, h: 2 };
   const { BACKPACK_EQUIPMENT_SLOTS } = require('../src/backpack-value-contract');
-  assert.equal(BACKPACK_EQUIPMENT_SLOTS.length, 11);
   assert.deepEqual(detectBackpackRegions(image).regions.filter(r => r.source === 'equipment').map(r => r.container),
-    BACKPACK_EQUIPMENT_SLOTS);
+    BACKPACK_EQUIPMENT_SLOTS.filter(key => key !== 'rig'));
   assert.deepEqual(detectBackpackRegions(image, { excludedEquipment: { primary: true, scabbard: true, earpiece: true } })
     .regions.filter(r => r.source === 'equipment').map(r => r.container),
-    BACKPACK_EQUIPMENT_SLOTS.filter(key => !['primary', 'scabbard', 'earpiece'].includes(key)));
+    BACKPACK_EQUIPMENT_SLOTS.filter(key => !['primary', 'scabbard', 'earpiece', 'rig'].includes(key)));
   const result = await analyzeBackpackImage({ ...image, includeEquipment: true, economyItems: [gun, med, mag],
     getNeeds: emptyNeeds, ocrBox: box => box.x < 875 ? 'M4A1 Custom' : box.y < 700 ? '止血剂 5' : 'PMAG D-6' });
   assert.deepEqual(result.rows.map(r => [r.itemId, r.count]), [['med', 1], ['mag', 1], ['gun', 1]]);
@@ -256,4 +255,37 @@ test('弹层画面可选估值装备，医疗耐久尾字与截断短名单独�
       return box.y < 700 ? '止血剂 5' : 'PMAG D-6';
     } });
   assert.deepEqual(excluded.rows.map(row => row.itemId), ['med', 'mag']);
+});
+
+test('6B45 通用、医疗和突击胸挂使用同名方形图标分别匹配，护甲槽按装备类型匹配', async () => {
+  const { inflateSync } = require('node:zlib');
+  const templates = require('../src/backpack-6b45-icons.json');
+  const items = require('../data/economy-dump.json').items.filter(item => Object.hasOwn(templates, item.id));
+  const { image, pockets, rect, pixel } = gameFrame();
+  pockets(875, 645);
+  rect(1055, 223, 86, 337);
+  const detection = detectBackpackRegions(image);
+  const rig = detection.regions.find(r => r.source === 'equipment' && r.container === 'rig');
+  const armor = detection.regions.find(r => r.source === 'equipment' && r.container === 'armor');
+  assert.deepEqual([rig.x, rig.y, rig.w, rig.h], [875, 220, 170, 167]);
+  assert.equal(detectBackpackRegions(image, { excludedEquipment: { rig: true } }).regions
+    .some(r => r.source === 'equipment' && r.container === 'rig'), false);
+
+  const paintIcon = (box, template) => {
+    const [w, h, base64] = template;
+    const icon = inflateSync(Buffer.from(base64, 'base64'));
+    for (let y = 0; y < box.h; y++) for (let x = 0; x < box.w; x++) {
+      const i = (Math.round(y * (h - 1) / (box.h - 1)) * w + Math.round(x * (w - 1) / (box.w - 1))) * 4;
+      pixel(box.x + x, box.y + y, icon.subarray(i, i + 3));
+    }
+    for (let x = 108; x < 156; x++) pixel(box.x + x, box.y + 8, [222, 222, 222]);
+  };
+  const body = items.find(item => item.types.includes('armor'));
+  paintIcon(armor, templates[body.id].icon);
+  for (const item of items.filter(item => item.types.includes('rig'))) {
+    paintIcon(rig, templates[item.id].icon);
+    const result = await analyzeBackpackImage({ ...image, economyItems: items, detection: { ...detection, regions: [armor, rig] },
+      getNeeds: emptyNeeds, ocrBox: () => '6B45' });
+    assert.deepEqual(result.rows.map(row => [row.container, row.itemId]), [['armor', body.id], ['rig', item.id]]);
+  }
 });

@@ -63,6 +63,7 @@ export const LIVE_FIELDS = [
   { sel: '#set-backpack-exclude-face-cover', path: 'excludedEquipment.faceCover', kind: 'bool' },
   { sel: '#set-backpack-exclude-armband', path: 'excludedEquipment.armband', kind: 'bool' },
   { sel: '#set-backpack-exclude-armor', path: 'excludedEquipment.armor', kind: 'bool' },
+  { sel: '#set-backpack-exclude-rig', path: 'excludedEquipment.rig', kind: 'bool' },
   { sel: '#set-backpack-exclude-eyewear', path: 'excludedEquipment.eyewear', kind: 'bool' },
   { sel: '#set-backpack-exclude-dogtag', path: 'excludedEquipment.dogtag', kind: 'bool' },
   { sel: '#set-backpack-exclude-primary', path: 'excludedEquipment.primary', kind: 'bool' },

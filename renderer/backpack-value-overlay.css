@@ -57,6 +57,8 @@ th:nth-child(n + 2):nth-last-child(n + 2), .numeric { text-align: right; white-s
 .item img { width: 22px; height: 22px; object-fit: contain; float: left; margin-right: 5px; }
 .item div { overflow: hidden; }
 small { display: block; }
+.purchase-quote { font-size: 10px; }
+.purchase-quote[data-state="locked"], .purchase-quote[data-state="unknown"] { color: #8c8d80; }
 .advice { min-width: 72px; }
 .recommendation { padding: 1px 4px; border-radius: 1px; }
 summary.recommendation { cursor: pointer; }

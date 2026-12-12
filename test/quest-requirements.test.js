@@ -85,3 +85,54 @@ test('requirements UI exposes text buttons to task jump and trader filter handle
   panel.refreshRequirements(context);
   assert.equal(panel.children[0], prerequisites);
 });
+
+test('Chinese Wiki unlocks track standing, exact same-trader tier and accepted prerequisite status', async () => {
+  const { questRequirementModel, isQuestAvailable } = await import('../renderer/common/quest-requirements.js');
+  const dump = require('../data/quests-dump.json');
+  const { applyQuestsOverlay } = require('../src/quests-data');
+  applyQuestsOverlay(dump, require('node:path').join(__dirname, '../data'));
+  const tasksById = new Map(dump.tasks.map(task => [task.id, task]));
+  const collector = tasksById.get('5c51aac186f77432ea65c552');
+  const sewing = tasksById.get('5ae4495086f77443c122bc40');
+  const completed = ['638fcd23dc65553116701d33', sewing.id]; // 审计：服装商 LL2
+  const traders = Object.fromEntries(Object.values(TRADER_IDS).map(id => [id, { level: 4 }]));
+  delete traders[TRADER_IDS.ref];
+  traders[TRADER_IDS.fence] = { standing: 2.99 };
+  const ctx = { tasksById, doneTaskIds: completed, playerStatus: { pmcLevel: 52, traders } };
+  const requirements = questRequirementModel(collector, ctx).requirements;
+  const crown = requirements.find(row => row.label.startsWith('全商人'));
+  const standing = requirements.find(row => row.label.includes('好感 ≥ 3.0'));
+  assert.equal(crown?.state, 'met');
+  assert.equal(standing?.state, 'missing');
+  traders[TRADER_IDS.fence].standing = 3;
+  assert.equal(questRequirementModel(collector, ctx).requirements.find(row => row.label === standing.label).state, 'met');
+  const tier = questRequirementModel(sewing, ctx).requirements.find(row => row.tier);
+  assert.match(tier.label, /LL2 .*（1\/1）$/);
+  assert.equal(tier.state, 'met');
+  assert.equal(questRequirementModel(sewing, { ...ctx, doneTaskIds: [sewing.id] }).requirements.find(row => row.tier).state, 'missing');
+
+  const next = { id: 'next', wikiRequirements: { prerequisites: [{ id: sewing.id, accepted: true }] } };
+  assert.equal(isQuestAvailable(next, { ...ctx, doneTaskIds: [], checkedTaskIds: [sewing.id] }), true);
+  assert.equal(isQuestAvailable(next, { ...ctx, doneTaskIds: [], checkedTaskIds: [] }), false);
+});
+
+test('reward categories keep local item links and resolve every bundled bare ID', async () => {
+  const { questRewardsHtml } = await import('../renderer/common/quest-rewards.js');
+  const snapshot = require('../data/quest-wiki-requirements.json');
+  const guides = require('../data/task-guides.json').guides;
+  let bareLinks = 0;
+  for (const guide of Object.values(guides)) {
+    const html = guide.rewardsHtml || '';
+    for (const [, id] of html.matchAll(/<a data-item="([a-f0-9]{24})"[^>]*>\1<\/a>/g)) {
+      const reward = questRewardsHtml(html, snapshot.rewardNames);
+      assert.ok(snapshot.rewardNames[id], id);
+      assert.ok(!reward.includes('>' + id + '</a>'));
+      assert.ok(reward.includes('/item-icons/' + id + '-icon.webp'));
+      bareLinks++;
+    }
+  }
+  assert.ok(bareLinks >= 8);
+  const html = questRewardsHtml(guides['5ae4495086f77443c122bc40'].rewardsHtml, snapshot.rewardNames);
+  assert.match(html, /6B13 突击甲（丛林迷彩）<\/a>/);
+  assert.equal((html.match(/class="qg-reward-row"/g) || []).length, 4);
+});

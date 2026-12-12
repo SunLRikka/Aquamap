@@ -8,9 +8,9 @@ const ALIASES = {
   fence: /\bfence\b|黑商|跳蚤商|栅栏|销赃人|弗恩斯|^商人$/,
   skier: /\bskier\b|滑雪者|滑雪商|滑雪哥|斯基尔/,
   peacekeeper: /\bpeace\s*keeper\b|维和者|维和商|美商/,
-  mechanic: /\bmechanic\b|机械师|机械商|技工|修理工/,
+  mechanic: /\bmechanic\b|枪匠|机械师|机械商|技工|修理工/,
   ragman: /\bragman\b|拉格曼|服装商|服装哥|淘布人|破布商/,
-  jaeger: /\bjaeger\b|\bjager\b|猎人|耶格尔|贾格|杰格/,
+  jaeger: /\bjaeger\b|\bjager\b|猎人|耶格|贾格|杰格/,
   ref: /\bref\b|竞技场裁判|裁判/,
 };
 const PMC_LABEL = /(?:\bPMC\b\s*(?:level|lv\.?)|(?:level|lv\.?)\s*\bPMC\b|PMC\s*(?:等级|等級)|(?:角色|玩家)\s*(?:等级|等級)|\bcharacter\s+level\b)/i;
@@ -18,6 +18,7 @@ const LEVEL_LABEL = /(?:(?:\bloyalty\s*(?:level|lvl?\.?)\b|\btrader\s*(?:level|l
 const STANDING_LABEL = /(?:\b(?:standing|reputation|rep\.?)\b|声[望誉]|聲望|好感度|好感|关系值|關係值|信誉|信譽|评价|忠诚度(?!\s*等级)|忠誠度(?!\s*等級))/i;
 const LEVEL_VALUE = /^\s*[:：=]?\s*(\d{1,3}|IV|III|II|I)(?![\p{L}\d]|[.,]\s*\d)/iu;
 const STANDING_VALUE = /^\s*[:：=]?\s*([+-]?\s*\d{1,2}[.,]\d{1,3}|[+-]?\s*100[.,]0{1,3})(?![\d.,])/;
+const SLOT_IDS = Object.values(TRADER_IDS);
 
 function normalizeText(text) {
   return String(text || '').slice(0, 6000).normalize('NFKC').replace(/[−–]/g, '-').replace(/\r\n?/g, '\n');
@@ -53,6 +54,66 @@ function readStanding(raw) {
 function single(values) {
   const distinct = [...new Set(values)];
   return distinct.length === 1 ? distinct[0] : null;
+}
+
+function median(values) {
+  return [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+}
+
+function slotLevel(text) {
+  const value = normalizeText(text).trim();
+  if (/^(?:皇冠|👑|♛)$/.test(value)) return 4;
+  const match = /^(?:L\s*L\.?\s*[:=]?\s*)?([1-4]|IV|III|II|I)$/i.exec(value);
+  return match ? readLevel(match[1], 4) : null;
+}
+
+function slotStanding(text, traderId) {
+  // The chart icon sometimes becomes a letter. Keep the number, including its sign.
+  const value = normalizeText(text).trim().replace(/^[\p{L}|]+\s*/u, '');
+  const match = STANDING_VALUE.exec(value);
+  if (match && match[0].length === value.length) return readStanding(match[1]);
+  // The real portrait-row OCR can drop the tiny decimal point even in a tight crop.
+  // Ordinary portrait cards use two decimal places, while Fence also shows three.
+  if (/^[+-]?\d{3}$/.test(value)) return Number(value) / 100;
+  if (traderId === TRADER_IDS.fence && /^[+-]?\d{4}$/.test(value)) return Number(value) / 1000;
+  return null;
+}
+
+function fixedPortraitLayout(anchors, points, width, height, makeBox) {
+  if (anchors.length < 5) return null;
+  const slots = anchors.map(anchor => ({ ...anchor, slot: SLOT_IDS.indexOf(anchor.id) }));
+  const pitches = slots.flatMap((anchor, i) => slots.slice(i + 1).map(next =>
+    (next.x - anchor.x) / (next.slot - anchor.slot)));
+  const pitch = median(pitches);
+  if (pitch < 0.045 || pitch > 0.12) return null;
+  const start = median(slots.map(anchor => anchor.x - pitch * anchor.slot));
+  const nameY = median(slots.map(anchor => anchor.y));
+  const portraitPitch = pitch * width / height;
+  // This pass is specific to the carousel at the top edge of the trading screen.
+  // The slot order and spacing let us recover a name that the full pass missed.
+  if (start < pitch * 0.36 || start > pitch * 0.76 || start + pitch * 8.5 > 1 ||
+      nameY < portraitPitch * 1.03 || nameY > portraitPitch * 1.55 ||
+      slots.some(anchor => Math.abs(anchor.x - start - pitch * anchor.slot) > pitch * 0.19)) return null;
+  const pmcBottom = nameY - portraitPitch * 0.48;
+  const pmcPoints = points.filter(point => point.x > 0.82 && point.y < pmcBottom);
+  const columns = SLOT_IDS.map((traderId, i) => {
+    const x = start + pitch * i;
+    const badge = { left: x - pitch * 0.46, right: x - pitch * 0.24,
+      top: nameY - portraitPitch * 0.79, bottom: nameY - portraitPitch * 0.58 };
+    const rep = { left: x - pitch * 0.16, right: x + pitch * 0.28,
+      top: nameY + portraitPitch * 0.144, bottom: nameY + portraitPitch * 0.326 };
+    const badgeCrop = makeBox(badge.left, badge.top, badge.right, badge.bottom);
+    const repCrop = makeBox(rep.left, rep.top, rep.right, rep.bottom);
+    const columnCrop = makeBox(x - pitch * 0.48, badge.top, x + pitch * 0.44, rep.bottom);
+    const matching = ({ left, right, top, bottom }) => points.filter(point =>
+      point.x >= left && point.x <= right && point.y >= top && point.y <= bottom);
+    return { traderId, badgeCrop, repCrop, columnCrop,
+      level: single(matching(badge).map(point => slotLevel(point.text)).filter(value => value != null)),
+      standing: single(matching(rep).map(point => slotStanding(point.text, traderId)).filter(value => value != null)),
+    };
+  });
+  return { pmcLevel: readPmcHeader(pmcPoints.map(point => point.text)),
+    pmcCrop: makeBox(0.82, 0, 1, pmcBottom), columns };
 }
 
 // Whole-image OCR sees the trader carousel too. Only associate a value with a
@@ -116,9 +177,19 @@ function readPortraitLayout({ width, height, lines }) {
   }
   if (anchors.length < 3) return empty;
   anchors.sort((a, b) => a.x - b.x);
-  const medianY = anchors.map(p => p.y).sort((a, b) => a - b)[Math.floor(anchors.length / 2)];
-  const gaps = anchors.slice(1).map((p, i) => p.x - anchors[i].x).sort((a, b) => a - b);
-  const pitch = gaps[Math.floor(gaps.length / 2)];
+  const makeBox = (left, top, right, bottom) => {
+    const x = Math.round(Math.max(0, left) * width), y = Math.round(Math.max(0, top) * height);
+    return { x, y, w: Math.round(Math.min(1, right) * width) - x, h: Math.round(Math.min(1, bottom) * height) - y };
+  };
+  const fixed = fixedPortraitLayout(anchors, points, width, height, makeBox);
+  if (fixed) {
+    const traders = fixed.columns.map(({ traderId, level, standing }) => ({ traderId, level, standing }))
+      .filter(row => row.level != null || row.standing != null);
+    return { ...empty, traders, pmcLevel: fixed.pmcLevel, fixed };
+  }
+  const medianY = median(anchors.map(p => p.y));
+  const gaps = anchors.slice(1).map((p, i) => p.x - anchors[i].x);
+  const pitch = median(gaps);
   const halfWidth = Math.min(0.075, pitch * 0.55);
   // Recover a dropped caption between regularly spaced neighbours. The retry
   // must read a new name itself before anything can be assigned to that column.
@@ -130,10 +201,6 @@ function readPortraitLayout({ width, height, lines }) {
       return [p, { id: null, x: (p.x + next.x) / 2, y: medianY }];
     });
   }
-  const makeBox = (left, top, right, bottom) => {
-    const x = Math.round(Math.max(0, left) * width), y = Math.round(Math.max(0, top) * height);
-    return { x, y, w: Math.round(Math.min(1, right) * width) - x, h: Math.round(Math.min(1, bottom) * height) - y };
-  };
   // The character badge is above the strip and must never serve as a trader badge.
   const pmcBottom = Math.min(0.11, medianY - 0.065);
   const upperRight = points.filter(p => p.x > 0.82 && p.y < pmcBottom).sort(order).map(p => p.text);
@@ -180,9 +247,38 @@ function readPortraitStrip(options) {
   return { pmcLevel, traders };
 }
 
+async function readFixedPortrait(fixed, whole, readBox) {
+  const hits = [];
+  async function read(box) {
+    if (typeof readBox !== 'function') return [];
+    try {
+      const lines = normalizeText(await readBox(box)).split('\n').map(line => line.trim()).filter(Boolean);
+      hits.push(lines.join('\n'));
+      return lines;
+    } catch { return []; }
+  }
+  const traders = [];
+  for (const { traderId, badgeCrop, repCrop, columnCrop, level, standing } of fixed.columns) {
+    // A full-screen badge may gain an extra I from the border. Read its own box
+    // first, then the wider portrait crop if the narrow OCR cannot read the glyph.
+    const badge = single((await read(badgeCrop)).map(slotLevel).filter(value => value != null));
+    const rep = single((await read(repCrop)).map(text => slotStanding(text, traderId)).filter(value => value != null));
+    const column = badge == null || rep == null ? await read(columnCrop) : [];
+    const row = {
+      traderId,
+      level: badge ?? single(column.map(slotLevel).filter(value => value != null)) ?? level,
+      standing: rep ?? single(column.map(text => slotStanding(text, traderId)).filter(value => value != null)) ?? standing,
+    };
+    if (row.level != null || row.standing != null) traders.push(row);
+  }
+  const pmcLevel = fixed.pmcLevel ?? whole.pmcLevel ?? readPmcHeader(await read(fixed.pmcCrop));
+  return { pmcLevel, traders, text: [...new Set([whole.text, ...hits].filter(Boolean))].join('\n\n').slice(0, 9000) };
+}
+
 async function recognizeTraderStatusCrops({ width, height, readBox, fullText, lines }) {
   const whole = parseTraderStatusOcr(fullText);
   const spatial = readPortraitLayout({ width, height, lines });
+  if (spatial.fixed) return readFixedPortrait(spatial.fixed, whole, readBox);
   const results = [whole, spatial];
   if (typeof readBox === 'function') {
     if (spatial.columnCrops.length) {

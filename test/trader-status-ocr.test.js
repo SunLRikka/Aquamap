@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { TRADER_IDS } = require('../renderer/common/player-state');
-const { parseTraderStatusOcr } = require('../src/trader-status-ocr');
+const { parseTraderStatusOcr, recognizeTraderStatusCrops } = require('../src/trader-status-ocr');
 
 test('trader OCR reads Chinese labels, fullwidth symbols, Roman levels and signed standing', () => {
   const result = parseTraderStatusOcr('角色等级：３４\r\n机械师\r\n忠诚度等级：Ⅲ\r\n声望：−０．３２');
@@ -109,5 +109,62 @@ test('recovers a missed internal caption only when the isolated crop confirms a 
     assert.equal(result.pmcLevel, 57);
     assert.deepEqual(result.traders.find(row => row.traderId === TRADER_IDS.fence), text.startsWith('Fence')
       ? { traderId: TRADER_IDS.fence, level: 3, standing: 0.67 } : undefined);
+  }
+});
+
+test('实机商人栏的固定槽位补齐漏字，隔离右侧下一信任度等级', async () => {
+  const line = (text, x, y) => ({ text, box: [[x - 6, y - 5], [x + 6, y - 5], [x + 6, y + 5], [x - 6, y + 5]] });
+  const captions = ['Prapor', '', 'Fence', 'Skier', '', 'Mechanic', 'Ragman', 'Jaeger', '竞技场裁判'];
+  const levels = ['II', 'II', 'I', 'II', 'II', 'II', 'II', 'II', 'I'];
+  const standing = ['1.71', '1.32', '1.967', '1.94', '195', '2.17', '1.86', '163', '0.05'];
+  const pitch = 167;
+  const lines = captions.flatMap((name, i) => name ? [line(name, 90 + i * pitch, 207)] : []);
+  lines.push(line('26', 2343, 91), line('下一信任度等级：', 1820, 251), line('LL III', 1945, 251));
+  const result = await recognizeTraderStatusCrops({
+    width: 2560, height: 1440, lines, fullText: 'Prapor\nFence\nSkier\nJaeger\nLL III',
+    readBox: async ({ x, y, w }) => {
+      const slot = Math.floor(x / pitch);
+      assert.ok(slot >= 0 && slot < 9 && x + w <= pitch * (slot + 1));
+      return y < 120 ? levels[slot] : standing[slot];
+    },
+  });
+  assert.equal(result.pmcLevel, 26);
+  assert.deepEqual(result.traders.map(({ traderId }) => traderId), Object.values(TRADER_IDS));
+  assert.deepEqual(result.traders.map(({ level, standing }) => [level, standing]),
+    [[2, 1.71], [2, 1.32], [1, 1.967], [2, 1.94], [2, 1.95], [2, 2.17], [2, 1.86], [2, 1.63], [1, 0.05]]);
+});
+
+const original = process.env.AQUAMAP_TRADER_ORIGINAL;
+test('本机 ONNX OCR 回放 2026-12-12 商人总览原图', { skip: !original, timeout: 60000 }, async () => {
+  const { spawn } = require('node:child_process');
+  const { readFileSync } = require('node:fs');
+  const { resolve } = require('node:path');
+  const { createInterface } = require('node:readline');
+  const png = readFileSync(original);
+  const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+  const proc = spawn(resolve(__dirname, '../ocr-helper/onnx/out/AquamapOcr.exe'), [], { windowsHide: true });
+  const errors = [];
+  proc.on('error', err => errors.push(err.message));
+  proc.stderr.on('data', chunk => errors.push(chunk.toString()));
+  const replies = createInterface({ input: proc.stdout })[Symbol.asyncIterator]();
+  async function read(box) {
+    const rect = box && [box.x, box.y, box.w, box.h];
+    proc.stdin.write(JSON.stringify({ file: original, box: rect }) + '\n');
+    const reply = (await replies.next()).value;
+    assert.ok(reply, errors.join(''));
+    assert.equal((await replies.next()).value, '__OCR_END__');
+    return JSON.parse(reply);
+  }
+  try {
+    const whole = await read();
+    const result = await recognizeTraderStatusCrops({ width, height, fullText: whole.text, lines: whole.lines,
+      readBox: async box => (await read(box)).text });
+    assert.equal(result.pmcLevel, 26);
+    assert.deepEqual(result.traders.map(row => row.traderId), Object.values(TRADER_IDS));
+    assert.deepEqual(result.traders.map(({ level, standing }) => [level, standing]),
+      [[2, 1.71], [2, 1.32], [1, 1.967], [2, 1.94], [2, 1.95], [2, 2.17], [2, 1.86], [2, 1.63], [1, 0.05]]);
+  } finally {
+    proc.stdin.end('quit\n');
+    await replies.return();
   }
 });

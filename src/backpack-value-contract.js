@@ -3,7 +3,7 @@
 const BACKPACK_RESULT_CHANNEL = 'backpack-value:result';
 const BACKPACK_DISMISS_CHANNEL = 'backpack-value:dismiss';
 const DEFAULT_BACKPACK_VALUE_THRESHOLD = 10000;
-const BACKPACK_EQUIPMENT_SLOTS = Object.freeze(['earpiece', 'headwear', 'faceCover', 'armband', 'armor', 'eyewear', 'dogtag', 'primary', 'secondary', 'holster', 'scabbard']);
+const BACKPACK_EQUIPMENT_SLOTS = Object.freeze(['earpiece', 'headwear', 'faceCover', 'armband', 'armor', 'rig', 'eyewear', 'dogtag', 'primary', 'secondary', 'holster', 'scabbard']);
 const DEFAULT_BACKPACK_SETTINGS = Object.freeze({
   backpackValueEnabled: true,
   backpackValueThreshold: DEFAULT_BACKPACK_VALUE_THRESHOLD,

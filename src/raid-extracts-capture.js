@@ -20,7 +20,9 @@ async function readCompleteRaidPng(file) {
 function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensureReady, request, decodeImage,
   tempRoot, publish, log = () => {}, now = Date.now, read = readCompleteRaidPng,
   schedule = setTimeout, cancel = clearTimeout }) {
-  const shotWindowMs = 1000;
+  // On December 12, 2026, the game PNG reached the watcher about 2.4 s
+  // after OO. Leave enough time for PNG encoding and watcher dispatch.
+  const shotWindowMs = 3000;
   const liveWindowMs = 1500;
   let active;
   const readsInFlight = new Map();
@@ -74,6 +76,7 @@ function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensur
     const canPublish = () => current(job) && (!live || !job.filePublished);
     const canDispatch = () => canPublish() && (!live || now() - job.at <= liveWindowMs);
     let scratch, file, attempted = false;
+    let attempts = 0;
     try {
       if (!canDispatch()) return;
       const extracts = getExtracts(job.mapId);
@@ -91,29 +94,47 @@ function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensur
         if (reply?.error) throw new Error(reply.error);
         return reply;
       };
-      let image, ocrBox;
+      let image, result, entries = [];
       if (live) {
         const { x, y, w, h } = getRaidExtractBox(10000, 10000);
-        // The shared OCR queue may wait behind other work. Never capture a late HUD frame.
-        attempted = true;
-        const reply = await call({ raidScreen: [x, y, w, h], captureFile: file });
-        if (!reply || !canPublish()) return;
-        image = await decodeImage(await fs.readFile(file));
-        ocrBox = () => reply;
+        // Retry against a later frame if the first capture saw an incomplete
+        // HUD. The shared queue must never dispatch either capture late.
+        for (const name of ['region.png', 'region-retry.png']) {
+          if (!canDispatch() || (attempts && await isForeground() !== true)) break;
+          file = path.join(scratch, name);
+          attempted = true;
+          attempts++;
+          result = await call({ raidScreen: [x, y, w, h], captureFile: file });
+          if (!result || !canPublish()) return;
+          try {
+            image = await decodeImage(await fs.readFile(file));
+            if (image) entries = await recognizeRaidExtracts({ ...image, extracts,
+              origin: { x: 0, y: 0 }, ocrBox: () => result });
+          } finally {
+            await fs.unlink(file).catch(() => {});
+          }
+          if (entries.length) break;
+        }
       } else {
         image = await decodeImage(bytes);
         if (!image) return;
         await fs.writeFile(file, bytes, { flag: 'wx' });
         attempted = true;
-        ocrBox = ({ x, y, w, h }) => call({ file, box: [x, y, w, h] });
+        entries = await recognizeRaidExtracts({ ...image, extracts, ocrBox: async ({ x, y, w, h }) => {
+          result = await call({ file, box: [x, y, w, h] });
+          return result;
+        } });
       }
-      if (!image || !current(job)) return;
-      const entries = await recognizeRaidExtracts({ ...image, extracts, origin: live ? { x: 0, y: 0 } : undefined, ocrBox });
-      if (entries.length && canPublish()) {
+      if (!image || !canPublish()) return;
+      if (entries.length) {
         if (!live) job.filePublished = true;
         publish({ mapId: job.mapId, entries });
       }
-      log(`${entries.length} 个点 · ${source} · map=${job.mapId} · ${image.width}×${image.height} · ${now() - job.at}ms`);
+      const lines = Array.isArray(result?.lines) ? result.lines.length : 0;
+      const duration = now() - job.at;
+      const sampleCount = live ? ' · ' + attempts + ' 次采集' : '';
+      log([entries.length + ' 个点', source, 'map=' + job.mapId,
+        image.width + '×' + image.height, duration + 'ms', 'OCR ' + lines + ' 行'].join(' · ') + sampleCount);
     } catch {
       if (attempted && current(job)) log(`识别失败 · ${source} · map=${job.mapId}`);
     } finally {

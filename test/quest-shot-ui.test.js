@@ -117,7 +117,7 @@ test('preload 暴露了截图添加任务要用的接口', () => {
   }
 });
 
-test('界面：统一截图识别入口、三个一级 Tab、任务子模式与取消确定', () => {
+test('界面：统一截图识别入口、四个一级 Tab、任务子模式与取消确定', () => {
   const html = read('renderer/map.html');
   const addAt = html.indexOf('id="quest-shot-add"');
   const resetAt = html.indexOf('id="quest-reset"');
@@ -131,6 +131,8 @@ test('界面：统一截图识别入口、三个一级 Tab、任务子模式与�
   assert.match(html, /data-qs-tab="task">任务</);
   assert.match(html, /data-qs-tab="hideout">藏身处等级</);
   assert.match(html, /data-qs-tab="stash">仓库物品</);
+  assert.match(html, /data-qs-tab="traders">商人总览</);
+  assert.match(html, /id="trader-shot-panel"[^>]*role="tabpanel"[^>]*aria-labelledby="qs-tab-traders"/);
   assert.match(html, /id="stash-shot-panel"/);
   assert.doesNotMatch(html, /id="stash-shot-dialog"|id="stash-shot-open"/);
 

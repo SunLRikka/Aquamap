@@ -288,6 +288,12 @@ body.quest-open .info-card { left: 332px; }
 /* ---------- 任务详情卡里的中文 Wiki 攻略块（来自 eftarkov 离线快照） ---------- */
 .qg-wrap { max-height: 48vh; overflow-y: auto; margin-top: 6px; }
 .qg-wrap::-webkit-scrollbar { width: 8px; }
+.qg-reward-row { display: grid; grid-template-columns: minmax(68px, auto) minmax(0, 1fr); align-items: start; gap: 6px; padding-block: 3px; }
+.qg-reward-label, .qg-reward-offer { color: var(--muted); font-size: 11px; }
+.qg-reward-values { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
+.qg-reward-chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; padding: 2px 5px;
+  border: 1px solid var(--line); border-radius: 5px; overflow-wrap: anywhere; }
+.qg-rich .qg-reward-icon { width: 20px; height: 20px; margin: 0; border: 0; object-fit: contain; cursor: default; }
 .qg-wrap::-webkit-scrollbar-thumb { background: #2a3341; border-radius: 4px; }
 .qg-block { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
 .qg-block:first-child { border-top: none; margin-top: 4px; }
@@ -1668,6 +1674,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .qi-heading { display: flex; min-width: 0; align-items: center; gap: 5px; }
 .qi-icon { width: 24px; height: 24px; flex: none; object-fit: contain; }
 .qi-name { min-width: 0; font-size: 12px; overflow-wrap: anywhere; text-align: left; }
+.qi-count-line { display: flex; align-items: baseline; gap: 6px; }
 .qi-progress { flex: none; margin-inline-start: auto; color: var(--muted); font-size: 10px; }
 .qi-counts, .qi-stock { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .qi-stock { color: var(--text); }
@@ -1675,13 +1682,13 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .qi-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
 .qi-stepper { display: flex; align-items: center; gap: 2px; font-size: 11px; }
 .qi-stepper-label { margin-inline-end: 2px; color: var(--muted); }
-.qi-stepper-value { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+.qi-stepper-value, .qi-partial-value { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
 .qi-adjust, .qi-retry { font: inherit; font-size: 12px; padding: 3px 5px; }
 .qi-adjust { min-width: 20px; min-height: 20px; padding: 0 3px; }
 .qi-adjust:disabled { opacity: .45; }
 .qi-submit { display: inline-flex; gap: 3px; align-items: center; font-size: 11px; white-space: nowrap; }
 .qi-submitted { margin: 0; }
-.qi-filters[hidden], .qi-item[hidden], .qi-submit[hidden], .qi-icon[hidden], .qi-purchases[hidden] { display: none; }
+.qi-filters[hidden], .qi-item[hidden], .qi-submit[hidden], .qi-partial[hidden], .qi-icon[hidden], .qi-purchases[hidden] { display: none; }
 .qi-status:not(:empty), .qi-no-matches { margin-top: 3px; color: var(--muted); font-size: 11px; }
 .qi-purchases { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 11px; }
 .qi-purchase-title { color: var(--text); cursor: pointer; font-variant-numeric: tabular-nums; }
@@ -2062,7 +2069,22 @@ body.bigmap #bigmap-floors button.active {
 .qs-tab { flex: 1; padding: 7px 8px; }
 .qs-tab.active { color: var(--accent); border-color: var(--accent); background: rgba(34,211,238,0.08); }
 .qs-tab:disabled { opacity: 0.65; cursor: default; }
-#qs-capture-panel[hidden], #qs-task-modes[hidden], #stash-shot-panel[hidden], #qs-tab-status[hidden] { display: none; }
+#qs-capture-panel[hidden], #qs-task-modes[hidden], #stash-shot-panel[hidden],
+#trader-shot-panel[hidden], #qs-tab-status[hidden] { display: none; }
+.trader-shot-panel fieldset {
+  min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px;
+}
+.trader-shot-panel legend { padding: 0 6px; font-weight: 600; }
+.trader-shot-panel .muted { color: var(--muted); }
+.trader-shot-panel input[type="checkbox"] { accent-color: var(--accent); }
+.trader-shot-panel input[type="number"] { width: 88px; }
+.trader-shot-panel .player-status-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.trader-shot-panel .player-review-source { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.trader-shot-panel .player-review-source h3 { font-size: 13px; overflow-wrap: anywhere; }
+.trader-shot-panel .player-review-source pre {
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto;
+}
+.trader-shot-panel .player-review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 3px 0; }
 .quest-map-group { margin-bottom: 7px; }
 .quest-map-head { background: #18283a; color: var(--text); font-weight: 600; padding: 7px 6px; cursor: pointer; border-radius: 4px; }
 .quest-map-head > span { vertical-align: middle; }

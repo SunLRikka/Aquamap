@@ -25,7 +25,8 @@
  * questInventoryFor({dump,tasks,mode,questId,doneIds,completedObjectives,inventory,itemNameById}) is the
  * per-quest projection. items[] retains the item-level stock and global shortage
  * fields. key is an opaque stable row ID and itemId may repeat. questCount is the
- * original count on that row. objectiveId is a hand-in target or null for legacy
+ * original count on that row. submittedCounts maps partially submitted objective
+ * IDs to counts for the active game mode. Multi-item rows expose submittedCount. objectiveId is a hand-in target or null for legacy
  * data. submitted covers completed objectives and whole tasks. ready means the
  * row is still open and recorded stock covers questCount using the firOnly basis.
  * For an alternative-item target, readiness may use any accepted item in its pool.

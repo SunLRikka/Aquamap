@@ -14,7 +14,7 @@ function questPurchaseGroups(items, lookup, mode) {
     if (!row.objectiveId || row.submitted || row.firOnly) continue;
     const item = lookup(row.itemId);
     if (item?.types?.includes('quest') || item?.types?.includes('questItem') || item?.questItem === true) continue;
-    const group = groups.get(row.objectiveId) || { count: row.questCount, options: [] };
+    const group = groups.get(row.objectiveId) || { count: row.questCount - (row.submittedCount || 0), options: [] };
     group.options.push({ itemId: row.itemId, name: row.name, unitPrice: purchaseUnitPrice(item, mode) });
     groups.set(row.objectiveId, group);
   }

@@ -601,3 +601,39 @@ test('market value groups pick the lowest quoted substitute and disclose missing
   assert.equal(section.hidden, true);
   assert.equal(panel.hidden, true);
 });
+
+test('多件物品步进器按件上交，状态与需求数量同一行', async () => {
+  let count = 0;
+  const f = await fixture({
+    questInventoryQuest: async ({ mode, questId }) => ({ mode, questId, items: [{
+      ...item(0), objectiveId: 'goal', submitted: count === 2, submittedCount: count, ready: false,
+    }] }),
+  }, {
+    canSubmit: () => true,
+    setSubmitted: async (questId, objectiveId, value) => {
+      assert.equal(objectiveId, 'goal');
+      count = value;
+    },
+  });
+  f.inventory.setMode('pve');
+  const panel = f.mount();
+  await tick();
+  const [line] = panel.querySelectorAll('.qi-count-line');
+  const [stepper] = panel.querySelectorAll('.qi-partial');
+  assert.equal(line.querySelectorAll('.qi-counts').length, 1);
+  assert.equal(line.querySelectorAll('.qi-progress').length, 1);
+  assert.equal(stepper.hidden, false);
+  assert.equal(panel.querySelectorAll('.qi-submit')[0].hidden, true);
+  const [up] = stepper.querySelectorAll('.qi-partial-plus');
+  const [down] = stepper.querySelectorAll('.qi-partial-minus');
+  const [value] = stepper.querySelectorAll('.qi-partial-value');
+  assert.equal(down.disabled, true);
+  up.click();
+  await tick();
+  assert.equal(value.textContent, '已交 1/2');
+  assert.equal(down.disabled, false);
+  up.click();
+  await tick();
+  assert.equal(up.disabled, true);
+  assert.equal(value.textContent, '已交 2/2');
+});

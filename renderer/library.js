@@ -395,11 +395,12 @@ function collectionStateChanged(st) {
   }
   if (changed) invalidateCollection();
 }
-function invalidateCollection() {
+function invalidateCollection(playerStatusMode) {
   state.collectionDirty = true;
   state.playerContexts.clear();
+  if (mountedPlayerEditor && mountedPlayerEditor.mode === playerStatusMode) mountedPlayerEditor = null;
   if (collectionTab()) renderKeepCollectionScroll();
-  else if (OFFER_TABS.includes(state.tab)) render();
+  else if (OFFER_TABS.includes(state.tab) || (state.tab === 'player-status' && state.mode === playerStatusMode)) render();
 }
 function renderKeepCollectionScroll() {
   const tab = state.tab;

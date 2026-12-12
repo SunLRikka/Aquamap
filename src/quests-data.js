@@ -97,7 +97,10 @@ function applyQuestsOverlay(dump, dataDir) {
   let skipped = 0;
   try {
     const file = path.join(dataDir, 'quests-overlay.json');
-    if (!fs.existsSync(file)) return { applied, patched, skipped, total: 0 };
+    if (!fs.existsSync(file)) {
+      applyQuestWikiMetadata(dump, dataDir);
+      return { applied, patched, skipped, total: 0 };
+    }
     const overlay = JSON.parse(fs.readFileSync(file, 'utf-8'));
     const tasks = Array.isArray(overlay.tasks) ? overlay.tasks : [];
     dump.tasks = dump.tasks || [];
@@ -146,7 +149,23 @@ function applyQuestsOverlay(dump, dataDir) {
   } catch {
     // 补录数据坏了就当没有，别影响主任务库
   }
+  applyQuestWikiMetadata(dump, dataDir);
   return { applied, patched, skipped, total: (dump.tasks || []).length };
+}
+
+function applyQuestWikiMetadata(dump, dataDir) {
+  try {
+    const file = path.join(dataDir, 'quest-wiki-requirements.json');
+    if (!fs.existsSync(file)) return;
+    const snapshot = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    for (const task of dump.tasks || []) {
+      const requirement = task && snapshot.requirements?.[task.id];
+      if (requirement) task.wikiRequirements = requirement;
+    }
+    dump.wikiRewardNames = snapshot.rewardNames;
+  } catch {
+    // Wiki supplements are optional in older packages.
+  }
 }
 
 /** 任务名的比较口径：去掉所有空白（上游改过一次「生存者之路 -  雕鸮」多了个空格） */

@@ -446,10 +446,17 @@ function attributeHandIns(task, itemId, entries) {
   return attributed;
 }
 
+function objectiveCredit(objective, completed, submittedCounts) {
+  const id = objective?.id;
+  if (!validId(id)) return 0;
+  if (completed.has(id)) return objective.count;
+  const partial = own(submittedCounts, id) ? submittedCounts[id] : 0;
+  return validCount(partial) ? Math.min(partial, objective.count - 1) : 0;
+}
+
 /** Ambiguous legacy rows receive credit only if every candidate proves it. */
-function subtractCompletedObjectives(resolved, itemId, index, completedObjectives, done = new Set()) {
-  const completed = doneSet(completedObjectives);
-  if (!completed.size) return resolved;
+function subtractCompletedObjectives(resolved, itemId, index, completed, submittedCounts, done) {
+  if (!completed.size && !Object.keys(submittedCounts).length) return resolved;
   const entriesByTask = new Map();
   for (const entry of resolved) for (const id of entry.candidates) {
     if (!entriesByTask.has(id)) entriesByTask.set(id, []);
@@ -458,7 +465,8 @@ function subtractCompletedObjectives(resolved, itemId, index, completedObjective
   const attribution = new Map();
   for (const [id, entries] of entriesByTask) {
     const task = index.byId.get(id);
-    if (!done.has(id) && task?.objectives?.some(objective => completed.has(objective?.id))) {
+    if (!done.has(id) && task?.objectives?.some(objective => validCount(objective?.count) && objective.count > 0
+      && objectiveCredit(objective, completed, submittedCounts))) {
       attribution.set(id, attributeHandIns(task, itemId, entries));
     }
   }
@@ -466,14 +474,14 @@ function subtractCompletedObjectives(resolved, itemId, index, completedObjective
     const { candidates, display } = entry;
     if (!candidates.length) return entry;
     const credit = Math.min(...candidates.map(id => done.has(id) ? display.count :
-      (attribution.get(id)?.get(entry) || []).reduce((count, objective) => validId(objective.id) && completed.has(objective.id) ? count + objective.count : count, 0)));
+      (attribution.get(id)?.get(entry) || []).reduce((count, objective) => count + objectiveCredit(objective, completed, submittedCounts), 0)));
     return credit ? { ...entry, display: { ...display, count: display.count - credit } } : entry;
   });
 }
 
-function summarizeResolved(resolved, itemId, done, slice, index, completedObjectives) {
+function summarizeResolved(resolved, itemId, done, slice, index, completedObjectives, submittedCounts) {
   // Retain unresolved rows. For an ambiguous row, only all candidate IDs completed is sufficient.
-  const rows = subtractCompletedObjectives(resolved, itemId, index, completedObjectives, done)
+  const rows = subtractCompletedObjectives(resolved, itemId, index, doneSet(completedObjectives), submittedCounts, done)
     .filter(({ candidates, display }) => display.count > 0 && (!candidates.length || !candidates.every((id) => done.has(id))))
     .map(({ display }) => display).sort((a, b) => b.count - a.count);
   const { total, fir } = stockAt(slice, itemId);
@@ -484,22 +492,22 @@ function summarizeResolved(resolved, itemId, done, slice, index, completedObject
   return { rows, totalRequired, firRequired, total, fir, held: total, remaining, firRemaining };
 }
 
-function taskNeedSummaryFor({ dump, tasks, mode, itemId, doneIds, completedObjectives, inventory }) {
+function taskNeedSummaryFor({ dump, tasks, mode, itemId, doneIds, completedObjectives, submittedCounts = {}, inventory }) {
   const table = requirementsTable(dump, mode);
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
   const index = taskIndex(tasks);
-  return summarizeResolved(resolvedRows(table, itemId, index), itemId, doneSet(doneIds), slice, index, completedObjectives);
+  return summarizeResolved(resolvedRows(table, itemId, index), itemId, doneSet(doneIds), slice, index, completedObjectives, submittedCounts);
 }
 
 /** 批量读取与单个物品相同的需求行，避免为每个物品重复构建任务索引和校验库存。 */
-function allTaskNeedRowsFor({ dump, tasks, mode, doneIds, completedObjectives, inventory }) {
+function allTaskNeedRowsFor({ dump, tasks, mode, doneIds, completedObjectives, submittedCounts = {}, inventory }) {
   const table = requirementsTable(dump, mode);
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
   const index = taskIndex(tasks);
   const done = doneSet(doneIds);
   const completed = doneSet(completedObjectives);
   return Object.fromEntries(Object.keys(table).map(itemId => [itemId,
-    summarizeResolved(resolvedRows(table, itemId, index), itemId, done, slice, index, completed).rows,
+    summarizeResolved(resolvedRows(table, itemId, index), itemId, done, slice, index, completed, submittedCounts).rows,
   ]));
 }
 
@@ -518,7 +526,7 @@ function remainingTaskNeedsFor(options) {
   return remaining.sort((a, b) => b.count - a.count);
 }
 
-function questInventoryFor({ dump, tasks, mode, questId, doneIds, completedObjectives, inventory, itemNameById }) {
+function questInventoryFor({ dump, tasks, mode, questId, doneIds, completedObjectives, submittedCounts = {}, inventory, itemNameById }) {
   const table = requirementsTable(dump, mode);
   const slice = validateInventory(inventory ?? emptyQuestInventory()).byMode[mode];
   const index = taskIndex(tasks);
@@ -530,11 +538,12 @@ function questInventoryFor({ dump, tasks, mode, questId, doneIds, completedObjec
     const resolved = resolvedRows(table, itemId, index);
     const matching = resolved.filter(({ candidates }) => candidates.includes(questId));
     if (!matching.length) continue;
-    const { rows, ...summary } = summarizeResolved(resolved, itemId, done, slice, index, completed);
+    const { rows, ...summary } = summarizeResolved(resolved, itemId, done, slice, index, completed, submittedCounts);
     const name = (typeof itemNameById === 'function' && itemNameById(itemId)) || itemId;
     const add = (questCount, firOnly, objective = null) => {
       const objectiveId = objective?.id ?? null;
       const submitted = done.has(questId) || (objectiveId !== null && completed.has(objectiveId));
+      const submittedCount = submitted ? questCount : objectiveCredit(objective, completed, submittedCounts);
       const alternatives = Array.isArray(objective?.itemIds) ? objective.itemIds : [];
       const itemIds = new Set([itemId, ...alternatives.filter(validId)]);
       const available = [...itemIds].reduce((count, id) => {
@@ -544,7 +553,8 @@ function questInventoryFor({ dump, tasks, mode, questId, doneIds, completedObjec
       items.push({
         itemId, name, questCount, ...summary,
         key: JSON.stringify([questId, itemId, objectiveId, objectiveId === null ? firOnly : null]),
-        objectiveId, submitted, ready: !submitted && available >= questCount, firOnly,
+        objectiveId, submitted, ready: !submitted && available >= questCount - submittedCount, firOnly,
+        ...(objectiveId && questCount > 1 ? { submittedCount } : {}),
       });
     };
     const assigned = matching.filter(({ display }) => display.questId === questId);

@@ -126,15 +126,28 @@
       item.append(label);
       cell(row, Number.isFinite(entry.width) && Number.isFinite(entry.height) ? `${entry.width}×${entry.height}` : '—', 'numeric');
       if (showUnit) cell(row, roubles(entry.unitPrice), 'numeric');
+      let priceColumn;
       if (showTotal) {
-        const price = cell(row, roubles(entry.totalPrice), 'numeric');
+        priceColumn = cell(row, roubles(entry.totalPrice), 'numeric');
         if (showSource && priceSources[entry.priceSource]) {
           const detail = document.createElement('small');
           detail.textContent = priceSources[entry.priceSource];
-          price.append(detail);
+          priceColumn.append(detail);
         }
       }
-      cell(row, roubles(entry.perSlot), 'numeric');
+      const perSlot = cell(row, roubles(entry.perSlot), 'numeric');
+      if (showSource && Array.isArray(entry.purchaseQuotes)) {
+        priceColumn ??= perSlot;
+        for (const quote of entry.purchaseQuotes) {
+          const buy = document.createElement('small');
+          buy.className = 'purchase-quote';
+          buy.dataset.state = quote.state;
+          const marker = quote.state === 'locked' ? ' · 未解锁' : quote.state === 'unknown' ? ' · 待确认' : '';
+          buy.textContent = quote.name + ' ' + roubles(quote.price) + marker;
+          if (quote.reason) buy.title = quote.reason;
+          priceColumn.append(buy);
+        }
+      }
       const reasons = Array.isArray(entry.reasons) ? entry.reasons : [];
       const task = reasons.includes('任务缺口');
       const hideout = reasons.includes('藏身处缺口');

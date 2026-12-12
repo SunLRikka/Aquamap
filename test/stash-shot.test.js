@@ -101,7 +101,7 @@ function fixture(t) {
   store.applyDelta({ mode: 'pve', itemId: 'a', delta: 1 });
   store.applyDelta({ mode: 'regular', itemId: 'b', delta: 10 });
   const context = vm.createContext({ URL, mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null, INVENTORY_MODES: ['pve', 'pvps', 'regular'], currentGameMode: () => context.mode,
-    mode: 'pve', ocrScanEntries: new Set(), questShot: null, scanProgressReporter: () => () => {},
+    mode: 'pve', settings: { quests: {} }, ocrScanEntries: new Set(), questShot: null, scanProgressReporter: () => () => {},
     detachQuestShot: () => { const shot = context.questShot; context.questShot = null; return { shot }; }, disposeScanCapture: async () => {}, dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['fixture.png'] }) }, ensureNeedsIndex() {}, ensureEconIndex: () => true, recipeMode,
     reqDump: { modes: { pve: table, regular: table } }, econByText: byText, econById: new Map([[a.id, a], [b.id, b], [c.id, c]]), hideoutNeedIndex: new Map(),
     fs: { ...fs, promises: { ...fs.promises, stat: async file => stat(file) } }, path, DATA_DIR: path.join(repo, 'data'), readScanImage: () => ({ isEmpty: () => false, getSize: () => ({ width: image.width, height: image.height }), toBitmap: () => image.pixels }),
@@ -110,7 +110,7 @@ function fixture(t) {
     inventoryDoneIds: () => [], inventoryCompletedObjectives: () => new Set(), ensureQuestTasks: () => [], effectiveHideoutLevels: () => ({}),
     taskNeedSummaryFor, requiresFirOnly, filterHideoutNeeds, hideoutNeedsFor, loadStashItemIcon,
   });
-  vm.runInContext(main.slice(main.indexOf('function inventoryRequest('), main.indexOf('function readQuestInventory(')), context);
+  vm.runInContext(main.slice(main.indexOf('function inventorySubmittedCounts('), main.indexOf('function readQuestInventory(')), context);
   vm.runInContext(main.slice(main.indexOf('let stashPreview = null;'), main.indexOf('function reconcileQuestInventoryProgress(')), context);
   const preview = (request = {}) => context.previewStashShot(event, { mode: 'pve', ...request });
   const confirm = rows => context.confirmStashShot(event, { mode: 'pve', rows });

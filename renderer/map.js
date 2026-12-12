@@ -16,13 +16,15 @@ import { routeFloorKey } from './common/radar-navigation.js';
 import { mergeExtractFactions } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
+import { mountTraderStatusScan } from './common/player-status-editor.js';
 import { bindMapCallouts } from './common/map-callout-ui.js';
 import { buildQuestLines, lineProgress, inferDoneFromActive, lineMatchesQuery, stepsAfter, nextStepOf, activeShiftOnDone } from './common/quest-lines.js';
 import { buildQuestGraph, graphIdsFor, layoutQuestGraph, edgePath, inferDoneFromGraph, successorClosure, prereqClosure, isolatedIds, NODE_W, NODE_H, TITLE_W } from './common/quest-graph.js';
 import { burstFireworks, centerOf } from './common/fireworks.js';
 import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode } from './common/quest-progress.js';
 import { createQuestInventory } from './common/quest-inventory.js';
-import { createQuestRequirementPanel } from './common/quest-requirements.js';
+import { createQuestRequirementPanel, isQuestAvailable } from './common/quest-requirements.js';
+import { questRewardsHtml } from './common/quest-rewards.js';
 import { storyCascadeTargets, storyPointGroups } from './common/story-progress.js';
 import { isEditableKeyEvent, wireLocalHotkeys, beginKeyCapture } from './common/keyboard-input.js';
 import { appendWikiDetails, groupTasksByMap, questObjectiveModel, wireLightboxImage, createReferenceLightbox, groupGuideImages, objectiveMapGroups, resolveQuestPoint, createQuestMapResolver, normalizeQuestMaps, guideNavigationTarget, taskCarryForMap, effectiveMemberColor, memberColorValue, memberCarryForMap, extractMarkerIds, raidExtractStatuses, raidExtractStatus, SELF_MEMBER_COLOR } from './common/phase6-map-ui.js';
@@ -3528,6 +3530,7 @@ const quest = {
   byMode: null,
   progressMode: null,    // 当前这套进度属于哪个模式（'regular' | 'pve' | 'pvps'）
   completedObjectives: new Set(),
+  objectiveSubmittedCounts: new Map(),
   hiddenObjectives: new Set(), // 被用户"取消勾选"的目标 id（这些目标的地点不画到图上）
   ui: { ...QUEST_UI_DEFAULT },
   peerIdx: { ids: new Set(), byTask: new Map(), byPeer: new Map() }, // 队友勾选的任务（房间共享）
@@ -3596,6 +3599,7 @@ function applyQuestProgress(mode) {
   quest.checked = p.checked;
   quest.hiddenObjectives = p.hiddenObjectives;
   quest.completedObjectives = p.completedObjectives;
+  quest.objectiveSubmittedCounts = p.objectiveSubmittedCounts;
   questLine.done = p.done;
   questLine.skip = p.doneSkip;
   questLine.ignored = p.ignored;
@@ -3616,6 +3620,7 @@ function resetQuestProgress(info) {
     quest.checked.clear();
     quest.hiddenObjectives.clear();
     quest.completedObjectives.clear();
+    quest.objectiveSubmittedCounts.clear();
     if (questLine.done) questLine.done.clear();
     if (questLine.skip) questLine.skip.clear();
     if (questLine.ignored) questLine.ignored.clear();
@@ -3782,6 +3787,7 @@ async function handlePrestigeResult(pres) {
     quest.checked.clear();
     quest.hiddenObjectives.clear();
     quest.completedObjectives.clear();
+    quest.objectiveSubmittedCounts.clear();
     if (questLine.done) questLine.done.clear();
     if (questLine.skip) questLine.skip.clear();
     if (questLine.ignored) questLine.ignored.clear();
@@ -4051,6 +4057,7 @@ function initQuests() {
   // 搜索（防抖，输入时列表实时收窄）。**只重画列表**（listOnly）：
   // 搜索词跟地图标记 / 图例 / 地图下拉 / 「本图要带」都没关系，重算那一坨纯属浪费。
   $('#quest-q').addEventListener('input', (e) => {
+    quest.requirementTier = null;
     quest.ui.query = e.target.value;
     clearTimeout(quest.searchTimer);
     quest.searchTimer = setTimeout(() => refreshQuests({ listOnly: true }), 120);
@@ -4061,6 +4068,7 @@ function initQuests() {
     const btn = $(sel);
     btn.classList.toggle('active', Boolean(quest.ui[key]));
     btn.addEventListener('click', () => {
+      quest.requirementTier = null;
       quest.ui[key] = !quest.ui[key];
       btn.classList.toggle('active', quest.ui[key]);
       refreshQuests();
@@ -4077,6 +4085,7 @@ function initQuests() {
   chip('#qc-group', 'groupByTrader');
 
   $('#quest-trader').addEventListener('change', (e) => {
+    quest.requirementTier = null;
     quest.ui.trader = e.target.value;
     refreshQuests();
     saveQuestCfg();
@@ -4102,6 +4111,7 @@ function initQuests() {
     quest.checked.clear();
     quest.hiddenObjectives.clear();
     quest.completedObjectives.clear();
+    quest.objectiveSubmittedCounts.clear();
     if (questLine.done) questLine.done.clear();
     if (questLine.skip) questLine.skip.clear();
     if (questLine.ignored) questLine.ignored.clear();
@@ -4333,9 +4343,10 @@ function qsRenderMode() {
     b.disabled = locked;
   });
   $('#qs-task-modes').hidden = questShot.tab !== 'task';
-  $('#qs-capture-panel').hidden = questShot.tab === 'stash';
+  $('#qs-capture-panel').hidden = !['task', 'hideout'].includes(questShot.tab);
   $('#stash-shot-panel').hidden = questShot.tab !== 'stash';
-  $('#qs-capture-panel').setAttribute('aria-labelledby', `qs-tab-${questShot.tab}`);
+  $('#trader-shot-panel').hidden = questShot.tab !== 'traders';
+  if (!$('#qs-capture-panel').hidden) $('#qs-capture-panel').setAttribute('aria-labelledby', `qs-tab-${questShot.tab}`);
   document.querySelectorAll('.qs-mode').forEach((b) => {
     b.classList.toggle('active', b.dataset.qsMode === questShot.taskMode);
     b.disabled = locked;
@@ -4469,7 +4480,21 @@ function qsUpdateActions() {
   $('#qs-cancel').disabled = false;
 }
 
-async function qsActivateEntry() {
+async function qsActivateEntry(requestedMode) {
+  if (questShot.tab === 'traders') {
+    mountTraderStatusScan($('#trader-shot-panel'), {
+      mode: normMode(requestedMode || state.gameMode),
+      api,
+      traderName: id => globalThis.AquaDisplayNames.traderName(id, '', state.cfg?.communityNames !== false),
+      onBusy: busy => {
+        questShot.busy = busy;
+        $('#trader-shot-close').disabled = busy;
+        qsRenderMode();
+        qsUpdateActions();
+      },
+    });
+    return;
+  }
   if (questShot.tab === 'stash') {
     if (!questShot.stash) throw new Error('仓库识别模块未加载');
     return questShot.stash.activate();
@@ -4484,12 +4509,12 @@ async function qsActivateEntry() {
   await qsStartCapture();
 }
 
-async function qsOpen(requestedTab = 'task') {
-  const tab = ['stash', 'hideout'].includes(requestedTab) ? requestedTab : 'task';
+async function qsOpen(requestedTab = 'task', requestedMode) {
+  const tab = ['stash', 'hideout', 'traders'].includes(requestedTab) ? requestedTab : 'task';
   const dlg = $('#quest-shot-dialog');
   if (!dlg || questShot.busy || questShot.switching) return;
   if (dlg.open) {
-    if (typeof requestedTab === 'string') await qsSwitchTab(tab);
+    if (typeof requestedTab === 'string') await qsSwitchTab(tab, requestedMode);
     return;
   }
   questShot.tab = tab;
@@ -4497,7 +4522,7 @@ async function qsOpen(requestedTab = 'task') {
   qsTabStatus();
   qsRenderMode();
   try {
-    await qsActivateEntry();
+    await qsActivateEntry(requestedMode);
     if (typeof dlg.show === 'function') dlg.show();
     else dlg.setAttribute('open', '');
   } catch (error) {
@@ -4531,8 +4556,9 @@ async function qsSwitchMode(mode) {
 }
 
 /** watcher 由两套捕获共享：先等待旧面板释放，再启动新面板。 */
-async function qsSwitchTab(tab) {
-  if (questShot.switching || questShot.busy || questShot.stage !== 'collect' || tab === questShot.tab) return;
+async function qsSwitchTab(tab, requestedMode) {
+  if (questShot.switching || questShot.busy || questShot.stage !== 'collect' ||
+      (tab === questShot.tab && (tab !== 'traders' || !requestedMode))) return;
   questShot.switching = true;
   qsRenderMode();
   qsTabStatus();
@@ -4543,7 +4569,7 @@ async function qsSwitchTab(tab) {
     } else await qsStopCapture();
     questShot.tab = tab;
     qsRenderMode();
-    await qsActivateEntry();
+    await qsActivateEntry(requestedMode);
   } catch (error) { qsTabStatus(`无法切换识别类型：${error.message || error}`); }
   finally {
     questShot.switching = false;
@@ -4757,7 +4783,7 @@ async function qsOpenReview(entry) {
 }
 
 async function qsConfirm() {
-  if (questShot.busy || questShot.switching || questShot.tab === 'stash') return;
+  if (questShot.busy || questShot.switching || !['task', 'hideout'].includes(questShot.tab)) return;
   if (questShot.stage === 'done') { await qsClose(); return; }
   if (questShot.stage === 'preview') {
     const job = questShot.review;
@@ -4824,7 +4850,8 @@ function wireQuestShot() {
     b.addEventListener('click', () => qsSwitchTab(b.dataset.qsTab));
   });
   $('#stash-shot-close')?.addEventListener('click', qsCancel);
-  api.onCollectionShot?.(tab => { void qsOpen(tab); });
+  $('#trader-shot-close').addEventListener('click', qsCancel);
+  api.onCollectionShot?.((tab, mode) => { void qsOpen(tab, mode); });
   const addBtn = $('#quest-shot-add');
   if (addBtn) addBtn.addEventListener('click', qsOpen);
   // 任务线工具栏也放一个入口：在任务线里看完前置关系，顺手就能截图更新进度（同一个对话框）
@@ -7224,9 +7251,8 @@ function questGuideHtml(guide) {
       parts.push(`<div class="qg-block"><div class="qg-title">${escapeHtml(s.title)}</div><div class="qg-rich"${demandSection ? ' data-quest-demands' : ''}>${s.html}</div></div>`);
     }
   }
-  if (guide.rewardsHtml) {
-    parts.push(`<div class="qg-block"><div class="qg-title">奖励</div><div class="qg-rich qg-rewards">${guide.rewardsHtml}</div></div>`);
-  }
+  const rewards = questRewardsHtml(guide.rewardsHtml, quest.dump?.wikiRewardNames);
+  if (rewards) parts.push(`<div class="qg-block"><div class="qg-title">奖励</div><div class="qg-rich qg-rewards">${rewards}</div></div>`);
   if (!parts.length) return '';
   // 攻略内容整体套一个可滚动容器：卡片本身高度可控，关闭/操作按钮永远在视口里
   return `<div class="qg-wrap">${parts.join('\n')}</div>`;
@@ -7254,7 +7280,8 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
     img.addEventListener('error', () => { img.style.display = 'none'; });
   }
   for (const img of card.querySelectorAll('.qg-rich img')) {
-    wireLightboxImage(img, openReferenceImage, img.alt || '任务攻略配图');
+    if (img.classList.contains('qg-reward-icon')) img.addEventListener('error', () => { img.hidden = true; });
+    else wireLightboxImage(img, openReferenceImage, img.alt || '任务攻略配图');
   }
   const seenGuideHeadings = new WeakMap();
   const headingText = value => String(value || '').replace(/[\s\p{P}\p{S}]/gu, '');
@@ -7361,20 +7388,31 @@ function saveQuestCfg(immediate = false) {
 
 let questItemSubmission = Promise.resolve();
 
-function setQuestItemSubmitted(questId, objectiveId, checked) {
+function setQuestItemSubmitted(questId, objectiveId, value) {
   const progress = quest.completedObjectives;
+  const partial = quest.objectiveSubmittedCounts;
   const operation = questItemSubmission.then(async () => {
     if (quest.completedObjectives !== progress || !quest.checked.has(questId) || questLine.done.has(questId)) {
       throw new Error('任务状态已变化');
     }
+    const objective = quest.tasksById.get(questId)?.objectives?.find(candidate => candidate.id === objectiveId);
+    const total = objective?.count;
+    if (!Number.isSafeInteger(total) || total < 1) throw new Error('任务目标已变化');
+    const count = typeof value === 'boolean' ? (value ? total : 0) : value;
+    if (!Number.isSafeInteger(count) || count < 0 || count > total) throw new Error('无效的上交数量');
     const previous = progress.has(objectiveId);
-    if (checked) progress.add(objectiveId);
+    const previousCount = partial.get(objectiveId);
+    if (count === total) progress.add(objectiveId);
     else progress.delete(objectiveId);
+    if (count > 0 && count < total) partial.set(objectiveId, count);
+    else partial.delete(objectiveId);
     try {
       await saveQuestCfg(true);
     } catch (error) {
       if (previous) progress.add(objectiveId);
       else progress.delete(objectiveId);
+      if (previousCount) partial.set(objectiveId, previousCount);
+      else partial.delete(objectiveId);
       throw error;
     }
     syncQuestLayer();
@@ -7733,7 +7771,11 @@ function refreshQuests({ listOnly = false } = {}) {
     ignoredIds: questLine.ignored,
     showIgnored: Boolean(quest.ui.showIgnored),
   };
-  const filtered = filterTasks(tasks, quest.tradersById, filterOpts);
+  let filtered = filterTasks(tasks, quest.tradersById, filterOpts);
+  if (quest.requirementTier) {
+    const context = questRequirementContext();
+    filtered = filtered.filter(task => task.wikiRequirements?.tier === quest.requirementTier && isQuestAvailable(task, context));
+  }
   // 列表空了但"其实只是被已完成/不想做/失败筛掉了"：得说清楚，否则用户以为任务数据丢了。
   // 注意这两个开关现在是"只看"语义（见 filterTasks 的注释），所以只在**都没开**时才提示，
   // 否则用户已经在看那份清单了，再提示"点上面的已完成就能看回来"是自相矛盾的。
@@ -8540,8 +8582,20 @@ function questRequirementsFor(task) {
       $('#info-card').classList.add('hidden');
       focusQuest(id, { fromLine: true });
     },
-    onTrader: id => {
+    onTrader: (id, tier) => {
       setQuestPanelOpen(true);
+      quest.requirementTier = tier;
+      if (tier) {
+        quest.ui.query = $('#quest-q').value = '';
+        quest.ui.levelMax = 0;
+        $('#quest-level').value = '0';
+        for (const [key, sel] of [['mapOnly', '#qc-map'], ['locationOnly', '#qc-loc'], ['checkedOnly', '#qc-checked'],
+          ['peerCheckedOnly', '#qc-peer'], ['showDone', '#qc-done'], ['showIgnored', '#qc-ignored']]) {
+          quest.ui[key] = false;
+          $(sel).classList.remove('active');
+        }
+        $('#info-card').classList.add('hidden');
+      }
       quest.ui.trader = id;
       quest.collapsedTraders.delete(id);
       $('#quest-trader').value = id;
@@ -8859,6 +8913,7 @@ function focusQuest(taskId, opts = {}) {
   // 任务可能被筛选条件挡着，先放开过滤再找
   if (quest.ui.checkedOnly && !quest.checked.has(id)) { quest.ui.checkedOnly = false; $('#qc-checked').classList.remove('active'); }
   if (quest.ui.peerCheckedOnly) { quest.ui.peerCheckedOnly = false; $('#qc-peer').classList.remove('active'); }
+  quest.requirementTier = null;
   if (quest.ui.trader) { quest.ui.trader = ''; $('#quest-trader').value = ''; }
   if (quest.ui.levelMax) { quest.ui.levelMax = 0; $('#quest-level').value = '0'; }
 

@@ -108,8 +108,10 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     name.title = '在物品资料库打开';
     name.addEventListener('click', e => { e.stopPropagation(); api.openLibrary?.({ tab: 'items', id: item.itemId }); });
     const progress = el('span', 'qi-progress');
-    heading.append(icon, name, progress);
+    heading.append(icon, name);
+    const countLine = el('div', 'qi-count-line');
     const counts = el('span', 'qi-counts');
+    countLine.append(counts, progress);
     const stock = el('span', 'qi-stock');
     const controls = el('div', 'qi-controls');
 
@@ -140,12 +142,29 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     const checkbox = el('input', 'qi-submitted');
     checkbox.type = 'checkbox';
     submitLabel.append(checkbox, el('span', '', '已交'));
-    controls.append(submitLabel);
-    row.append(heading, counts, stock, controls);
-    const r = { row, name, icon, counts, stock, progress, submitLabel, checkbox, item, iconFile: undefined,
+    const partial = el('div', 'qi-stepper qi-partial');
+    partial.hidden = true;
+    partial.setAttribute('role', 'group');
+    partial.setAttribute('aria-label', String(item.name) + ' · 按件上交');
+    const decrement = el('button', 'qi-adjust qi-partial-minus', '−');
+    const increment = el('button', 'qi-adjust qi-partial-plus', '+');
+    decrement.type = increment.type = 'button';
+    decrement.setAttribute('aria-label', String(item.name) + ' · 撤回一件');
+    increment.setAttribute('aria-label', String(item.name) + ' · 上交一件');
+    const partialValue = el('span', 'qi-partial-value');
+    partial.append(decrement, partialValue, increment);
+    controls.append(submitLabel, partial);
+    row.append(heading, countLine, stock, controls);
+    const r = { row, name, icon, counts, stock, progress, submitLabel, checkbox, partial, partialValue, decrement, increment, item, iconFile: undefined,
       minus: nonFir.minus, plus: nonFir.plus, nonFirValue: nonFir.value,
       firMinus: fir.minus, firPlus: fir.plus, firValue: fir.value };
     checkbox.addEventListener('change', e => { e.stopPropagation(); void submit(p, r, checkbox.checked); });
+    for (const [button, delta] of [[decrement, -1], [increment, 1]]) {
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        if (!button.disabled) void submit(p, r, r.item.submittedCount + delta);
+      });
+    }
     return r;
   }
 
@@ -290,19 +309,29 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     for (const r of p.rows.values()) {
       const tracked = typeof r.item.objectiveId === 'string' && r.item.objectiveId.length > 0;
       const pending = submissions.get(submissionKey(p, r.item));
-      r.submitLabel.hidden = !tracked;
-      r.checkbox.checked = pending?.checked ?? (r.item.submitted === true);
-      r.checkbox.disabled = !tracked || !editable || p.readFailed || Boolean(pending);
+      const multi = tracked && r.item.questCount > 1 && isCount(r.item.submittedCount);
+      const disabled = !tracked || !editable || p.readFailed || Boolean(pending);
+      r.submitLabel.hidden = !tracked || multi;
+      r.checkbox.checked = pending?.value ?? (r.item.submitted === true);
+      r.checkbox.disabled = multi || disabled;
       r.checkbox.setAttribute('aria-label', `${r.item.name} · 已交`);
+      r.partial.hidden = !multi;
+      if (!multi) continue;
+      const count = pending?.value ?? r.item.submittedCount;
+      r.partialValue.textContent = '已交 ' + count + '/' + r.item.questCount;
+      r.decrement.disabled = disabled || count <= 0;
+      r.increment.disabled = disabled || count >= r.item.questCount;
     }
   }
 
-  async function submit(p, r, checked) {
-    const { objectiveId, submitted } = r.item;
-    if (disposed || !mode || !r.row.isConnected || r.checkbox.disabled || checked === Boolean(submitted)) return;
+  async function submit(p, r, value) {
+    const { objectiveId, submitted, submittedCount, questCount } = r.item;
+    if (disposed || !mode || !r.row.isConnected) return;
+    if (typeof value === 'boolean' ? (r.checkbox.disabled || value === Boolean(submitted))
+      : (!isCount(value) || value > questCount || value === submittedCount)) return;
     const key = submissionKey(p, r.item);
     const at = generation;
-    submissions.set(key, { checked });
+    submissions.set(key, { value });
     p.writeError = '';
     p.status.textContent = '';
     mountedPanels().forEach(updateSubmissionControls);
@@ -311,7 +340,7 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
       const itemIds = new Set([...p.rows.values()].filter(row => row.item.objectiveId === objectiveId).map(row => row.item.itemId));
       await Promise.all([...itemIds].map(itemId => writes.get(`${mode}:${itemId}`)));
       if (disposed || generation !== at) return;
-      if (await setSubmitted(p.questId, objectiveId, checked) === false) throw new Error('submission rejected');
+      if (await setSubmitted(p.questId, objectiveId, value) === false) throw new Error('submission rejected');
     } catch {
       if (!disposed && generation === at && p.host.isConnected) {
         p.writeError = '已交状态修改未确认，请重新核对。';

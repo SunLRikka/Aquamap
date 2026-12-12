@@ -175,7 +175,7 @@
         <div class="quest-head-actions">
           <button id="questline-open" title="任务线：把任务按系列（惩罚者 1→6、枪匠大师 1→13…）和前置关系串成一条条线。用「截图添任务」批量勾上任务栏里的任务后，会自动把每条线上已经做完的前几环勾成「已完成」，做完的自动收起来；每环都能手动「完成 / 取消」，整条线也能一键全部完成。">任务线</button>
           <button id="story-open" title="剧情流程：10 条主线的全部步骤，勾选进度记在本机">剧情</button>
-          <button id="quest-shot-add" title="识别任务、藏身处等级和仓库物品截图">截图识别</button>
+          <button id="quest-shot-add" title="识别任务、藏身处等级、仓库物品和商人总览截图">截图识别</button>
           <button id="quest-reset" title="清空所有勾选">清空</button>
           <button id="quest-close" title="收起任务栏">×</button>
         </div>
@@ -324,6 +324,7 @@
           <label><input type="checkbox" id="set-backpack-exclude-face-cover" /> 面罩</label>
           <label><input type="checkbox" id="set-backpack-exclude-armband" /> 臂带</label>
           <label><input type="checkbox" id="set-backpack-exclude-armor" /> 身体护甲</label>
+          <label><input type="checkbox" id="set-backpack-exclude-rig" /> 战术胸挂</label>
           <label><input type="checkbox" id="set-backpack-exclude-eyewear" /> 眼部装备</label>
           <label><input type="checkbox" id="set-backpack-exclude-dogtag" /> 狗牌</label>
           <label><input type="checkbox" id="set-backpack-exclude-primary" /> 主武器（吊索）</label>
@@ -669,6 +670,7 @@
         <button type="button" id="qs-tab-task" class="qs-tab active" role="tab" aria-selected="true" aria-controls="qs-capture-panel" data-qs-tab="task">任务</button>
         <button type="button" id="qs-tab-hideout" class="qs-tab" role="tab" aria-selected="false" aria-controls="qs-capture-panel" data-qs-tab="hideout">藏身处等级</button>
         <button type="button" id="qs-tab-stash" class="qs-tab" role="tab" aria-selected="false" aria-controls="stash-shot-panel" data-qs-tab="stash">仓库物品</button>
+        <button type="button" id="qs-tab-traders" class="qs-tab" role="tab" aria-selected="false" aria-controls="trader-shot-panel" data-qs-tab="traders">商人总览</button>
       </div>
       <div id="qs-tab-status" class="qs-status" role="status" hidden></div>
       <div id="qs-capture-panel" role="tabpanel" aria-labelledby="qs-tab-task">
@@ -703,6 +705,15 @@
       <div id="stash-shot-status" class="qs-status" role="status"></div>
       <div class="qs-actions"><button type="button" id="stash-shot-close">关闭</button><button type="button" id="stash-shot-confirm" disabled>确认库存</button></div>
       </div>
+      <div id="trader-shot-panel" class="trader-shot-panel" role="tabpanel" aria-labelledby="qs-tab-traders" hidden>
+        <p>选择能看到顶部商人头像与声望的截图。勾选保存后更新 <b id="trader-shot-mode"></b> 角色状态。</p>
+        <div class="qs-actions">
+          <button type="button" id="trader-shot-close">关闭</button>
+          <button type="button" id="trader-shot-pick">选择截图</button>
+        </div>
+        <div class="qs-status" role="status"></div>
+        <div class="player-status-review"></div>
+      </div>
     </div>
   </dialog>
 
@@ -723,7 +734,7 @@
           <button type="button" id="ql-hidedone" class="ql-chip" title="把已完成的环节从列表里收起来、从连线图里摘掉（整条线做完就整条收起）；关掉就能看到全部">隐藏已完成</button>
           <button type="button" id="ql-single" class="ql-chip" title="列表：把只有一步的孤立任务也列出来；连线图：把没有前置/后继的任务也画出来（默认不画，它们连不出线）">单步任务</button>
           <button type="button" id="ql-reset" class="ql-chip" title="清空所有「已完成」勾选和「不想做/失败」标记">重置</button>
-          <button type="button" id="ql-shot" class="ql-chip" title="识别任务、藏身处等级和仓库物品截图">截图识别</button>
+          <button type="button" id="ql-shot" class="ql-chip" title="识别任务、藏身处等级、仓库物品和商人总览截图">截图识别</button>
         </div>
         <button type="button" id="ql-close" title="关闭">×</button>
       </div>

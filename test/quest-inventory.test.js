@@ -610,3 +610,20 @@ test('旧目标缺 ID 时仍保留数量并计入同物品其余目标的已提�
   ]);
   assert.equal(taskNeedSummaryFor(opts).totalRequired, 3);
 });
+
+test('一件部分上交同时减少所有替代品的缺口，且保留带√库存', () => {
+  const tasks = [{ id: 'q', name: '替代', objectives: [
+    { id: 'pick-two', type: 'giveItem', itemIds: ['a', 'b'], count: 2 },
+  ] }];
+  const table = makeDump({ a: [row('替代', 2, true, 'q')], b: [row('替代', 2, true, 'q')] });
+  const inventory = emptyQuestInventory();
+  inventory.byMode.regular.a = { total: 1, fir: 1 };
+  const opts = projection(table, tasks, inventory, { questId: 'q' });
+  assert.deepEqual(questInventoryFor(opts).items.map(line => [line.submittedCount, line.ready]), [[0, false], [0, false]]);
+  const partial = { ...opts, submittedCounts: { 'pick-two': 1 } };
+  assert.deepEqual(questInventoryFor(partial).items.map(line => [line.submittedCount, line.ready, line.totalRequired]), [[1, true, 1], [1, true, 1]]);
+  assert.equal(taskNeedSummaryFor({ ...partial, itemId: 'a' }).remaining, 0);
+  assert.equal(taskNeedSummaryFor({ ...partial, itemId: 'b' }).remaining, 1);
+  assert.deepEqual(inventory.byMode.regular.a, { total: 1, fir: 1 });
+  assert.ok(questInventoryFor({ ...partial, completedObjectives: ['pick-two'] }).items.every(line => line.submitted && line.submittedCount === 2));
+});

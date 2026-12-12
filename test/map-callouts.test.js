@@ -16,7 +16,7 @@ test('CommonJS and renderer global resolve exact trader IDs and keep unknown tra
   const { traderName } = names;
   assert.equal(traderName('54cb57776803fa99248b456e', '医生'), '大妈');
   assert.equal(traderName('Therapist', '医生', false), 'Therapist');
-  assert.equal(traderName('ref', '竞技场裁判'), '裁判');
+  assert.equal(traderName('ref', 'Ref'), '竞技场裁判');
   assert.equal(traderName('lightkeeper', ''), '灯塔商人');
   assert.equal(traderName('btr-driver', ''), 'BTR 司机');
   assert.equal(traderName('radio-station-ref', '无线电台'), '无线电台');

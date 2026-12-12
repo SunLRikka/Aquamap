@@ -113,6 +113,7 @@ contextBridge.exposeInMainWorld('api', {
   libraryCollectionState: () => ipcRenderer.invoke('library:collection-state'),
   getProgressContext: (mode) => ipcRenderer.invoke('player-progress:get', mode),
   recognizeTraderStatus: () => ipcRenderer.invoke('player-progress:scan'),
+  applyTraderStatusScan: (mode, rows) => ipcRenderer.invoke('player-progress:apply-scan', mode, rows),
   setPlayerStatus: (mode, status) => ipcRenderer.invoke('player-progress:set', mode, status),
   onBackpackValue: (cb) => {
     const h = (_event, result) => cb(result);
@@ -122,13 +123,13 @@ contextBridge.exposeInMainWorld('api', {
   dismissBackpackValue: () => ipcRenderer.send('backpack-value:dismiss'),
   libraryCollectionAdjust: (request) => ipcRenderer.invoke('library:collection-adjust', request),
   onLibraryCollectionChanged: (cb) => {
-    const h = () => cb();
+    const h = (_event, playerStatusMode) => cb(playerStatusMode);
     ipcRenderer.on('library:collection-changed', h);
     return () => ipcRenderer.removeListener('library:collection-changed', h);
   },
-  openCollectionShot: (tab) => ipcRenderer.invoke('library:collection-shot', tab),
+  openCollectionShot: (tab, mode) => ipcRenderer.invoke('library:collection-shot', tab, mode),
   onCollectionShot: (cb) => {
-    const h = (_e, tab) => cb(tab);
+    const h = (_e, tab, mode) => cb(tab, mode);
     ipcRenderer.on('library:collection-shot', h);
     return () => ipcRenderer.removeListener('library:collection-shot', h);
   },

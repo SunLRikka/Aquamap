@@ -43,6 +43,8 @@ export function progressOf(questsCfg, mode) {
     doneSkip: new Set(arr(raw.doneSkip)),
     ignored: new Set(arr(raw.ignored)),
     completedObjectives: new Set(arr(raw.completedObjectives)),
+    objectiveSubmittedCounts: new Map(Object.entries(raw.objectiveSubmittedCounts || {})
+      .filter(([id, count]) => id && Number.isSafeInteger(count) && count > 0)),
     hiddenObjectives: new Set(arr(Array.isArray(raw.hiddenObjectives) ? raw.hiddenObjectives : questsCfg?.hiddenObjectives)),
   };
 }
@@ -61,6 +63,9 @@ export function serializeByMode(byMode) {
     const p = (byMode && byMode[m]) || {};
     const arr = (s) => (s && typeof s.forEach === 'function' ? [...s] : []);
     out[m] = { checked: arr(p.checked), done: arr(p.done), doneSkip: arr(p.doneSkip), ignored: arr(p.ignored), completedObjectives: arr(p.completedObjectives), hiddenObjectives: arr(p.hiddenObjectives) };
+    if (p.objectiveSubmittedCounts?.size) {
+      out[m].objectiveSubmittedCounts = Object.fromEntries(p.objectiveSubmittedCounts);
+    }
   }
   return out;
 }

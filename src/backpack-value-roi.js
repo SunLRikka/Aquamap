@@ -107,6 +107,13 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
   if (includeEquipment) {
     // Equipment stays fixed when the middle inventory column scrolls. The
     // equipment card's screen footprint does not encode the item's grid size.
+    // The equipped rig's icon sits to the left of its first contents grid and
+    // scrolls with it. The three 6B45 rigs share the same short label.
+    const rigTop = rig.length ? Math.min(...rig.map(grid => grid.y)) - at(3) : 0;
+    if (rigTop >= viewTop && excludedEquipment?.rig !== true) {
+      regions.push({ x: own, y: rigTop, w: at(170), h: at(167), source: 'equipment',
+        container: 'rig', cell, equipmentTypes: ['rig'] });
+    }
     const slots = [
       ['earpiece', -788, 220, 170, 167, ['headphones']],
       ['headwear', -543, 220, 170, 167, ['helmet', '6ae86466726040b858086332']],
