@@ -12,7 +12,7 @@
  *   - 藏身处等级同理（PVE 的藏身处是另起炉灶的）。
  *
  * 存储形状（settings.quests.byMode）：
- *   { regular: { checked, done, doneSkip, ignored, hiddenObjectives, completedObjectives }, pve: {...}, pvps: {...} }
+ *   { regular: { checked, done, doneSkip, ignored, failed?, hiddenObjectives, completedObjectives, objectiveSubmittedCounts? }, pve: {...}, pvps: {...} }
  * UI 偏好（面板开合、筛选、透明度、任务线视图…）**不**在这里 —— 那些跟进度无关，共用一份。
  *
  * 这个文件是纯函数：渲染层拿它把配置读成 Set、把 Set 写回配置；主进程那边对应的
@@ -37,11 +37,15 @@ export function progressOf(questsCfg, mode) {
   const byMode = (questsCfg && questsCfg.byMode) || {};
   const raw = (byMode[normMode(mode)] && typeof byMode[normMode(mode)] === 'object') ? byMode[normMode(mode)] : {};
   const arr = (v) => (Array.isArray(v) ? v : []);
+  // 旧版 ignored 混有手动放弃和失败，无法可靠区分。保留原清单及顺序，不猜测失败。
+  const ignored = new Set(arr(raw.ignored));
+  const done = new Set(arr(raw.done));
+  const failed = new Set(arr(raw.failed).filter(id => typeof id === 'string' && id && !ignored.has(id) && !done.has(id)));
   return {
-    checked: new Set(arr(raw.checked)),
-    done: new Set(arr(raw.done)),
+    checked: new Set(arr(raw.checked).filter(id => !failed.has(id))),
+    done,
     doneSkip: new Set(arr(raw.doneSkip)),
-    ignored: new Set(arr(raw.ignored)),
+    ignored, failed,
     completedObjectives: new Set(arr(raw.completedObjectives)),
     objectiveSubmittedCounts: new Map(Object.entries(raw.objectiveSubmittedCounts || {})
       .filter(([id, count]) => id && Number.isSafeInteger(count) && count > 0)),
@@ -63,6 +67,7 @@ export function serializeByMode(byMode) {
     const p = (byMode && byMode[m]) || {};
     const arr = (s) => (s && typeof s.forEach === 'function' ? [...s] : []);
     out[m] = { checked: arr(p.checked), done: arr(p.done), doneSkip: arr(p.doneSkip), ignored: arr(p.ignored), completedObjectives: arr(p.completedObjectives), hiddenObjectives: arr(p.hiddenObjectives) };
+    if (p.failed?.size) out[m].failed = arr(p.failed);
     if (p.objectiveSubmittedCounts?.size) {
       out[m].objectiveSubmittedCounts = Object.fromEntries(p.objectiveSubmittedCounts);
     }
@@ -80,4 +85,37 @@ export function checkedOf(questsCfg, mode) {
 /** 地图与携带聚合共用：完成目标与隐藏点都退出地点显示。 */
 export function suppressedObjectives(progress) {
   return new Set([...(progress?.hiddenObjectives || []), ...(progress?.completedObjectives || [])]);
+}
+
+/** 旧版只存了整项目标的勾选。整项完成优先，部分数量只接受目标范围内的整数。 */
+export function objectiveCount(progress, objective) {
+  const { id, count = 1 } = objective;
+  if (progress.completedObjectives.has(id)) return count;
+  const n = progress.objectiveSubmittedCounts.get(id);
+  return Number.isSafeInteger(n) && n > 0 && n < count ? n : 0;
+}
+
+/** 数量和整项勾选共用一份状态，供地图目标与收集面板串行保存，失败时两者一起回退。 */
+export async function saveObjectiveCount(progress, objective, value, persist) {
+  const { id, count: total = 1 } = objective;
+  const n = typeof value === 'boolean' ? (value ? total : 0) : value;
+  if (!id || !Number.isSafeInteger(total) || total < 1 || !Number.isSafeInteger(n) || n < 0 || n > total) {
+    throw new RangeError('无效的目标数量');
+  }
+  const { completedObjectives: done, objectiveSubmittedCounts: counts } = progress;
+  const previous = done.has(id);
+  const partial = counts.get(id);
+  if (n === total) done.add(id);
+  else done.delete(id);
+  if (n > 0 && n < total) counts.set(id, n);
+  else counts.delete(id);
+  try {
+    await persist();
+  } catch (error) {
+    if (previous) done.add(id);
+    else done.delete(id);
+    if (partial !== undefined) counts.set(id, partial);
+    else counts.delete(id);
+    throw error;
+  }
 }

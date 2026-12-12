@@ -28,7 +28,7 @@ test('定位与显示里有任务颜色开关，默认关，勾选行不换行',
   assert.match(live, /#set-task-colors[\s\S]{0,80}quests\.taskColors/, '任务颜色开关没接配置');
   assert.match(js, /taskColors: false,/, '任务颜色默认不是关');
   assert.match(css, /label\.row-check\s*\{[^}]*grid-template-columns:\s*auto 1fr/, '长勾选行没做防换行布局');
-  assert.match(html, /id="set-auto-zoom"[^>]*\/> 定位自动缩放/, '自动缩放勾选框结构变了');
+  assert.match(html, /id="set-auto-zoom"[^>]*\/> 定位后自动缩放/, '自动缩放勾选框结构变了');
 });
 
 test('多个有地点的勾选任务才分色，并给行加彩条', () => {

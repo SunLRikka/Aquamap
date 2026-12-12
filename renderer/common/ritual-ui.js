@@ -96,15 +96,17 @@ export function createRitualUI(api, host, render) {
     if (plan) {
       const table = make('table', '', 'ritual-table');
       const header = table.createTHead().insertRow();
-      for (const text of ['物品（点击复制名称）', '数量', '基准单价', '跳蚤单价', '小计', '']) header.append(make('th', text));
+      for (const text of ['物品（点击复制跳蚤搜索词）', '数量', '基准单价', '跳蚤单价', '小计', '']) header.append(make('th', text));
       const body = table.createTBody();
       for (const row of plan.items) {
         if (!matches(row.name)) continue;
         const line = body.insertRow();
+        const term = fleaSearchTerm(itemById.get(row.id) || row);
         const copy = button(row.name, async () => {
-          try { await navigator.clipboard.writeText(row.name); status.textContent = `已复制：${row.name}`; }
+          try { await navigator.clipboard.writeText(term); status.textContent = `已复制搜索词：${term}`; }
           catch { status.textContent = '复制失败，请再试一次。'; }
         }, 'ritual-copy');
+        copy.title = `复制搜索词：${term}`;
         const src = iconUrl(row);
         if (src) {
           const img = make('img');
@@ -158,4 +160,15 @@ export function createRitualUI(api, host, render) {
     host.replaceChildren(UI);
   }
   return { draw, observe };
+}
+
+// Preset labels contain a catalogue suffix that the in-game flea search never sees.
+export function fleaSearchTerm(item) {
+  const clean = text => String(text ?? '').replace(/[\u200b-\u200f\u2060\ufeff]/g, '')
+    .replace(/\s+/g, ' ').trim().replace(/\s+(?:默认|Default)$/i, '').trim();
+  const full = clean(item.name || item.nameEn);
+  const short = clean(item.short);
+  // Prefer a literal substring. Many catalogue abbreviations use a different word order.
+  if (full.length > 18 && short.length >= 4 && full.includes(short)) return short;
+  return full || short || item.id;
 }

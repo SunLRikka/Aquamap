@@ -1,3 +1,5 @@
+import { keyMatches } from './wiki-guides.js';
+import { LabelGrid, mapPriority } from './label-grid.js';
 import { dollCategoriesForPoint } from './doll-categories.js';
 import { isEditableKeyEvent } from './keyboard-input.js';
 import { isRoutePoint } from './route-planner-contract.js';
@@ -105,6 +107,10 @@ export const MARKER_GROUPS = {
   weapon: { label: '固定武器', color: '#94a3b8' },
   loose: { label: '散落物资', color: '#facc15' },
   wikiDoll: { label: '玩偶刷点', color: '#f0abfc' },
+  sniperScav: { label: '狙击手 Scav', color: '#fda4af' },
+  cultist: { label: '邪教徒', color: '#c4b5fd' },
+  wikiTask: { label: '任务踩点', color: '#fcd34d' },
+  wikiOther: { label: '探索与剧情', color: '#5eead4' },
   wikiKey: { label: '钥匙刷点', color: '#67e8f9' },
   btrStop: { label: 'BTR站点', color: '#60a5fa' },
   label: { label: '地名', color: 'rgba(255,255,255,0.75)' },
@@ -211,6 +217,8 @@ export function legendGroupIdOf(groupKey) {
   if (k === 'hazard' || k === 'weapon') return 'g-hazard';
   if (k.startsWith('season:')) return 'g-season';
   if (k.startsWith('loot:') || k === 'loose') return 'g-loot';
+  if (k === 'sniperScav' || k === 'cultist') return 'g-threat';
+  if (k === 'wikiTask' || k === 'wikiOther') return 'g-wiki-guides';
   if (k === 'wikiDoll') return 'g-wiki-doll';
   if (k === 'wikiKey') return 'g-wiki-key';
   if (k === 'roomLabel') return 'g-room-label';
@@ -256,7 +264,7 @@ export const LEGEND_TEXT_GROUPS = new Set([
   'g-access',     // 钥匙锁 / 开关（放大到参考缩放的 0.6 倍后写名字）
   'g-hazard',     // 危险 / 固定武器（同上）
   'g-season',     // 赛季文件刷点（始终写名字：找东西靠它）
-  'g-wiki-doll', 'g-wiki-key',
+  'g-wiki-doll', 'g-wiki-key', 'g-wiki-guides',
   'g-loot',       // 物资箱（放大后写名字；散落物资不写）
   'g-quest',      // 任务标记：图标正下方的任务名（用户 2026-11-26，跟着这个 Aa 开关走）
 ]);
@@ -1266,6 +1274,7 @@ export class MapView {
    *                      （由主进程 listMaps 提供，无 SVG 的图才会用到）
    */
   async setMap(detail, svgText, opts = {}) {
+    if (this.detail?.id !== detail?.id) this.keyFilter = null;
     // 换图才抹标点：右键标点是世界坐标，留在另一张图上会指到莫名其妙的地方。
     // **首次加载（prevId 为空）绝不能抹** —— 窗口刚打开时主进程的状态推送往往比地图先到，
     // 抹掉之后没有谁会再推一次，表现就是「小地图关了再开，标点不见了，刷新一次才出现」；
@@ -2397,11 +2406,16 @@ export class MapView {
         // item.label 是「任务名 · 商人名」，这里只写任务名（商人名留在 tooltip 里）
         const label = String(p.label).split(' · ')[0];
         t.textContent = label.length > 14 ? label.slice(0, 13) + '…' : label;
-        markFrag.appendChild(t);
+        if (!this.labelGrid || this.labelGrid.reserve(p.x, p.y + 12, textWidth(t.textContent, 12) + 10, 18)) markFrag.appendChild(t);
       }
     }
     this.questLayer.appendChild(frag);
     this.questMarkLayer.appendChild(markFrag);
+  }
+
+  setKeyFilter(ids) {
+    this.keyFilter = ids;
+    this.#renderOverlay();
   }
 
   setDollCategory(category) {
@@ -2415,7 +2429,7 @@ export class MapView {
       for (const key of Object.keys(MARKER_GROUPS)) {
         // labelUpper 不进默认值：老存档没有这个键时要跟着「地名」走（见 #off 的兜底），
         // 先填个 true 就再也分不出"没设置过"和"用户打开的"了。
-        if (key !== 'labelUpper') defaults[key] = true;
+        if (key !== 'labelUpper') defaults[key] = !['wikiOther', 'wikiTask'].includes(key);
       }
       // 老配置里出生点还是一个整体开关（spawn）：拆成 PMC/Scav/共用之后，
       // 三个新键跟着它走 —— 否则"关着出生点"的用户升级后突然满屏都是点。
@@ -2527,6 +2541,8 @@ export class MapView {
       if (has('spawn_bot_pmc')) return 'spawn_bot_pmc.png';
       return null;
     }
+    if (m.group === 'sniperScav') return 'spawn_sniper_scav.png';
+    if (m.group === 'cultist') return 'spawn_cultist-priest.png';
     if (m.group === 'wikiKey') return this.keyMarkerIcon(m.group);
     if (m.group === 'wikiDoll') return has('wiki_doll') ? 'wiki_doll.webp' : null;
     if (m.group === 'loose') {
@@ -2781,6 +2797,7 @@ export class MapView {
   }
 
   #paintOverlayInner() {
+    this.labelGrid = this.mini ? null : new LabelGrid();
     this.#renderQuests();
     this.#renderAnnos();
     this.#renderPeers();
@@ -2827,6 +2844,8 @@ export class MapView {
     }
     // 标记（图标 + 中文名标签，复刻原站样式）
     const markers = this.#visibleMarkers();
+    const grid = this.labelGrid;
+    if (grid) markers.sort((a, b) => mapPriority(a) - mapPriority(b));
     // 分两个层收：普通标记进 markerLayer，任务点进 questMarkLayer（层序见 #overlayLayerSpecs）。
     // 任务点必须压在物资点之上，否则箱子图标一密就把任务地点盖掉了。
     if (!this.markerLayer || !this.markerLayer.isConnected) {
@@ -2876,6 +2895,19 @@ export class MapView {
         const rh = this._rect ? this._rect.height : 0;
         if (rw && rh && (s.x < -100 || s.y < -100 || s.x > rw + 100 || s.y > rh + 100)) continue;
       }
+      const icon = this.#iconFor(m);
+      const baseSize = isBossGroup(m.group) ? 30 : (m.group.startsWith('loot:') ? 22 : 26);
+      const rawSize = baseSize * (this.mini ? 1.12 : 1) * sf;
+      const gScale = this.markerGroupScale(m.group);
+      const iconSize = Math.max(this.markerMinSize, Math.min(this.markerMaxSize, rawSize)) * gScale;
+      if (grid && !isLabelGroup(m.group)) {
+        // Keep every exit and any specifically selected key. Thin secondary icons only
+        // in overview, so adjacent points can be inspected individually at close zoom.
+        const required = mapPriority(m) <= 1 || this.view.scale >= ref * 2.5 ||
+          (m.group === 'wikiKey' && this.keyFilter?.size) || (m.group === 'wikiDoll' && this.dollCategory);
+        const side = icon ? iconSize + 2 : 12;
+        if (!grid.reserve(s.x, s.y, side, side, required)) continue;
+      }
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       el.setAttribute('transform', `translate(${s.x} ${s.y})`);
       const highlight = !this.mini && m.extractIds ? extractHighlight(
@@ -2899,20 +2931,18 @@ export class MapView {
         poly.setAttribute('transform', `translate(${-s.x} ${-s.y})`);
         el.appendChild(poly);
       }
-      // 图标 + 标签（复刻原站：图标 24px 级 / 文字 12px 级，随"标记大小"设置与缩放微调）
-      const icon = this.#iconFor(m);
-      const baseSize = isBossGroup(m.group) ? 30 : (m.group.startsWith('loot:') ? 22 : 26);
-      // 图标像素级钳制：跟随缩放，但限制在 [markerMinSize, markerMaxSize] 区间，
-      // 避免缩小看不见、放大挡完地图。
-      const rawSize = baseSize * (this.mini ? 1.12 : 1) * sf;
-      // 这一类自己的倍率（图例里那颗「Nx」按钮），和全局"标记大小"是乘法关系
-      const gScale = this.markerGroupScale(m.group);
-      const iconSize = Math.max(this.markerMinSize, Math.min(this.markerMaxSize, rawSize)) * gScale;
       // 所有标记一律只画图标本体——不加任何底盘/圆形背景（主窗口与雷达一致）
-      const label = this.mini
+      let label = this.mini
         ? (miniLabeled && miniLabeled.has(m) ? shortText(m.shortLabel || m.label, 8) : null)
         : (this.#labelVisible(m) ? (m.shortLabel || m.label) : null);
-      const fs = markerFontSize(this, m.group, sf, iconSize, baseSize);
+      const font = markerFontSize(this, m.group, sf, iconSize, baseSize);
+      const overview = grid && this.view.scale < ref * 1.25;
+      const fs = overview ? Math.min(13, font) : font;
+      if (overview && m.extractName) label = label && m.extractName;
+      if (grid && label && icon) {
+        const width = textWidth(label, fs) + 14;
+        if (fs < 9 || !grid.reserve(s.x, s.y + iconSize / 2 + 1 + (fs + 6) / 2, width, fs + 6)) label = null;
+      }
       if (icon) {
         const img = document.createElementNS(ns(), 'image');
         img.setAttribute('href', 'app://data/icons/' + icon);
@@ -2949,6 +2979,9 @@ export class MapView {
           text.setAttribute('dominant-baseline', 'central');
           el.setAttribute('pointer-events', 'none');
         }
+        if (overview && !m.roomLabel) fsLabel = Math.min(fsLabel, 15);
+        if (grid && !grid.rotated(s.x, s.y - (m.roomLabel ? 0 : fsLabel * .5),
+          textWidth(m.label, fsLabel) + 12, fsLabel + 9, roomLayout?.angle)) continue;
         const style = mapLabelStyle(fsLabel);
         text.setAttribute('x', '0');
         text.setAttribute('y', m.roomLabel ? '0' : '-2');
@@ -2966,7 +2999,7 @@ export class MapView {
         text.textContent = m.label;
         el.appendChild(text);
       } else {
-        const rad = this.mini ? 5 : Math.max(2.5, 6 / this.view.scale);
+        const rad = this.mini ? 5 : Math.min(6, Math.max(2.5, 6 / this.view.scale));
         const dot = document.createElementNS(ns(), 'circle');
         dot.setAttribute('r', String(rad));
         dot.setAttribute('fill', m.color);
@@ -3630,10 +3663,11 @@ export class MapView {
    * 某一类标记里**当前画得出来**的那些（图例的「→」轮流定位用）。
    * 按距玩家由近到远排：第一次点就是最近的那个，局内最实用；没有玩家位置时保持数据顺序。
    */
-  markersOfGroup(groupKey) {
+  markersOfGroup(groupKey, unfiltered = false) {
     if (!this.markerCache) this.markerCache = this.#buildMarkers();
     let list = (this.markerCache || []).filter((m) => m && m.group === groupKey
       && Number.isFinite(m.x) && Number.isFinite(m.z));
+    if (groupKey === 'wikiKey' && !unfiltered) list = list.filter(m => keyMatches(m, this.keyFilter));
     // 任务区域 / 刷新点**不在 markerCache 里**（它们单独在 questLayer 里画），
     // 从 questItems 里取；顺带带上 item/zone，点「→」时能弹任务详情卡。
     if (groupKey === 'quest:zone' || groupKey === 'quest:spot') {
@@ -3725,6 +3759,7 @@ export class MapView {
     for (const m of this.markerCache) {
       // 用 #off 而不是直接读 markerToggles：室内地名在"老存档没这个键"时要跟着「地名」走
       if (this.#off(m.group)) continue;
+      if (m.group === 'wikiKey' && !keyMatches(m, this.keyFilter)) continue;
       if (m.group === 'wikiDoll' && this.dollCategory && !m.dollCategories?.includes(this.dollCategory)) continue;
       // 楼层：先判定"在不在当前层"，再决定藏起来还是虚线淡显（cache 里的对象是复用的，先清标记）
       // 只有撤离点/转移点/BTR 豁免（见 FLOOR_ALWAYS_GROUPS 的注释）；
@@ -3844,7 +3879,7 @@ export class MapView {
       }
       push(group, e.position.x, e.position.z, e.position.y, `撤离点[${e.faction}]: ${e.name}`,
         {
-          outline: e.outline,
+          outline: e.outline, wikiDetails: e.wikiDetails,
           shortLabel,
           condition: e.condition || null,              // 完整句子（信息卡里展示）
           conditionShort: e.conditionShort || null,    // 短标签（地图文字后面拼）
@@ -3859,16 +3894,23 @@ export class MapView {
       const q = p(e.position) || p(e);
       // 文字写清目的地：description 有地名就用它，只写"前往"的用地名表补（"前往塔科夫街区"）
       const label = transitLabel(e, this.mapNames);
-      if (q) push('transit', q.x, q.z, q.y, label, { dashed: true, shortLabel: label });
+      if (q) push('transit', q.x, q.z, q.y, label, { dashed: true, shortLabel: label, wikiDetails: e.wikiDetails });
+    }
+    for (const g of detail.wikiGuides || []) {
+      const group = g.kind === 'task' ? 'wikiTask' : ['cultist', 'sniperScav'].includes(g.kind) ? g.kind : 'wikiOther';
+      const q = g.position;
+      push(group, q.x, q.z, q.y, g.name, { wikiFloorLayer: g.wikiFloorLayer, wikiDetails: g, shortLabel: g.name });
     }
     if (detail.bosses?.length) {
       // 取点规则见 resolveBossSpawns：一个 zone 取「最大簇的质心」，不是数组最后一个点。
       // 概率可能是未知的（boss-fixes.json 里补回来的条目，上游没给数值）：
       // 这时候别显示 0%，干脆不写百分比 —— 标个假的 0% 比不标更误导
+      const hasCultistGuides = detail.wikiGuides?.some(g => g.kind === 'cultist');
       for (const it of resolveBossSpawns(detail)) {
         const pct = it.chance == null ? null : Math.round(it.chance * 100);
         const name = it.boss && it.boss.name;
-        const isCultist = /sectantPriest|cultist-priest/i.test((it.boss && (it.boss.id || it.boss.normalizedName)) || '');
+        const isCultist = /sectantPriest|cultist-priest|邪教徒/i.test([it.boss?.id, it.boss?.normalizedName, name].join(' '));
+        if (isCultist && hasCultistGuides) continue; // 同一据点只在独立图例中显示一次。
         const bossLabel = isCultist
           ? `邪教徒据点（祭司${it.cultistWarriors ? ` + ${it.cultistWarriors} 战士` : ''}）${it.nightOnly ? ' · 限定夜间' : ''}${pct == null ? '' : ` · ${pct}%`}`
           : pct == null ? `Boss: ${name}` : `Boss[${pct}%]: ${name}`;
@@ -3945,8 +3987,11 @@ export class MapView {
     for (const lc of detail.lootLoose || []) {
       const q = p(lc.position);
       if (!q) continue;
-      const group = lc.source === 'eftarkov.com' && String(lc.id).startsWith('wiki:') ? (lc.name === '玩偶刷新点' ? 'wikiDoll' : 'wikiKey') : 'loose';
+      const wiki = lc.source === 'eftarkov.com' && String(lc.id).startsWith('wiki:');
+      const group = !wiki ? 'loose' : lc.wikiKind === 'doll' || lc.name === '玩偶刷新点' || /玩偶/.test(lc.wikiSourceCategory) ? 'wikiDoll'
+        : lc.wikiKind === 'key' || /钥匙刷新点/.test(lc.wikiSourceCategory) ? 'wikiKey' : 'wikiOther';
       push(group, q.x, q.z, q.y, lc.name || `散落物资${lc.highValue ? ' ★高价值' : ''}`, { color: group === 'loose' ? (lc.highValue ? '#fde047' : '#facc15') : MARKER_GROUPS[group].color, highValue: !!lc.highValue, wikiFloorLayer: lc.wikiFloorLayer, wikiDetails: lc.wikiDetails, shortLabel: lc.name,
+        keyItems: group === 'wikiKey' ? lc.items : undefined,
         dollCategories: group === 'wikiDoll' ? dollCategoriesForPoint(lc) : undefined });
     }
     for (const w of detail.stationaryWeapons || []) push('weapon', w.position.x, w.position.z, w.position.y, `固定武器: ${w.stationaryWeapon?.name}`, { shortLabel: w.stationaryWeapon?.name });
@@ -4162,7 +4207,7 @@ export class MapView {
     for (const it of bossItems) it.color = bossColors.get(it.id) || it.color;
     groups.push({
       id: 'g-threat', label: 'Boss · 出生点',
-      items: [...bossItems, ...['boss', 'spawn_pmc', 'spawn_scav', 'spawn_all'].map(entry).filter(Boolean)],
+      items: [...bossItems, ...['sniperScav', 'cultist', 'boss', 'spawn_pmc', 'spawn_scav', 'spawn_all'].map(entry).filter(Boolean)],
     });
     // 3) 钥匙锁 · 开关（开门/机关）
     groups.push({
@@ -4215,6 +4260,7 @@ export class MapView {
     if (loot.length) groups.push({ id: 'g-loot', label: '物资箱 · 散落物资', items: loot });
 
     groups.push({ id: 'g-wiki-doll', label: MARKER_GROUPS.wikiDoll.label, items: [entry('wikiDoll')].filter(Boolean) });
+    groups.push({ id: 'g-wiki-guides', label: 'Wiki 指引', items: ['wikiTask', 'wikiOther'].map(entry).filter(Boolean) });
     groups.push({ id: 'g-wiki-key', label: MARKER_GROUPS.wikiKey.label, items: [entry('wikiKey')].filter(Boolean) });
 
     // 7) 地名（户外 + 室内；室内那行只在真有室内地名时才出现 —— entry 计数为 0 会返回 null）

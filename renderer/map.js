@@ -1,14 +1,16 @@
 'use strict';
 
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature } from './common/map-view.js';
-import { questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
+import { compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
-import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings } from './common/settings-live.js';
+import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, showSettingsPage } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
 import { floorLabel } from './common/floor-names.js';
-import { planRoute } from './common/route-planner.js';
+import { planRoute, extractForFaction } from './common/route-planner.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
 import { DOLL_CATEGORIES, taskSpawnKey } from './common/fieldfix-contract.js';
+import { buildKeyMenu, nearestTaskGuide } from './common/wiki-guides.js';
+import { tasksForMode } from './common/quest-filter.js';
 import { dollCategoryForObjective } from './common/doll-categories.js';
 import { applyTaskWikiData, loadTaskWikiData, taskWikiItemIcon } from './common/task-wiki-data.js';
 import { createNearbySpawnCard, nearbyTaskSpawns } from './common/nearby-spawn.js';
@@ -21,11 +23,11 @@ import { bindMapCallouts } from './common/map-callout-ui.js';
 import { buildQuestLines, lineProgress, inferDoneFromActive, lineMatchesQuery, stepsAfter, nextStepOf, activeShiftOnDone } from './common/quest-lines.js';
 import { buildQuestGraph, graphIdsFor, layoutQuestGraph, edgePath, inferDoneFromGraph, successorClosure, prereqClosure, isolatedIds, NODE_W, NODE_H, TITLE_W } from './common/quest-graph.js';
 import { burstFireworks, centerOf } from './common/fireworks.js';
-import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode } from './common/quest-progress.js';
+import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, objectiveCount, saveObjectiveCount } from './common/quest-progress.js';
 import { createQuestInventory } from './common/quest-inventory.js';
 import { createQuestRequirementPanel, isQuestAvailable } from './common/quest-requirements.js';
 import { questRewardsHtml } from './common/quest-rewards.js';
-import { storyCascadeTargets, storyPointGroups } from './common/story-progress.js';
+import { storyCascadeTargets, storyPointGroups, buildStoryShotPlan, applyStoryShot, undoStoryShot } from './common/story-progress.js';
 import { isEditableKeyEvent, wireLocalHotkeys, beginKeyCapture } from './common/keyboard-input.js';
 import { appendWikiDetails, groupTasksByMap, questObjectiveModel, wireLightboxImage, createReferenceLightbox, groupGuideImages, objectiveMapGroups, resolveQuestPoint, createQuestMapResolver, normalizeQuestMaps, guideNavigationTarget, taskCarryForMap, effectiveMemberColor, memberColorValue, memberCarryForMap, extractMarkerIds, raidExtractStatuses, raidExtractStatus, SELF_MEMBER_COLOR } from './common/phase6-map-ui.js';
 
@@ -42,13 +44,6 @@ const questInventory = createQuestInventory(document, api, {
   setSubmitted: setQuestItemSubmitted,
 });
 window.addEventListener('unload', questInventory.dispose, { once: true });
-
-// 设置页「更改延迟」的兜底值；正常以主进程 settings.fitnessMacroDelays 为准
-const FITNESS_DELAYS_DEFAULT = [
-  2450, 1550, 1650, 1750, 1780,
-  1710, 1750, 1670, 1685, 1605,
-  1530, 1480, 1493, 1442, 1438,
-];
 
 /**
  * 模式短标签（PVP / PVE / PVPS）。
@@ -81,11 +76,8 @@ const state = {
   miniEnabled: null,   // 小地图雷达的**真实**开关（主进程 miniStatus.enabled）；cfg 那份可能是旧的
   season: null,        // 赛季文件刷点数据（data/season-documents.json）
   room: null,          // 房间联机状态（主进程广播过来的快照）
-  autoShotStatus: null, // 定时自动截图的运行状态（主进程广播）
   ocrHotkey: null,      // OCR 查价快捷键的注册状态 {accel, ok, error, active}（主进程广播）
-  autoShotHotkey: null, // 自动截图开关快捷键的注册状态（同上）
   miniHotkey: null,     // 小地图开关快捷键的注册状态（同上）
-  fitnessMacroHotkey: null, // 自动健身宏双击快捷键的注册状态（同上）
   roomStatusPrev: null, // 上一次的房间状态（用来抓"刚变成 online"这个时刻）
   roomHintManual: null, // 手动写进提示行的那句（探测结果/表单校验），会被状态刷新让位
   roomHintTimer: null,  // 上面那句的到期定时器（到点自动回到"当前状态"该说的话）
@@ -257,60 +249,17 @@ async function init() {
     syncModeButtons();
   });
   $('#btn-settings').addEventListener('click', openSettings);
+  const settingsDialog = $('#settings-dialog');
+  for (const button of settingsDialog.querySelectorAll('[data-settings-page]')) {
+    button.addEventListener('click', () => showSettingsPage(settingsDialog, button.dataset.settingsPage));
+  }
 $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   $('#settings-player-status').addEventListener('click', () => {
     $('#settings-dialog').close();
     api.openLibrary({ tab: 'player-status' });
   });
-  // 自动截图的键名捕获：点按钮 -> 在输入框里按下你要用的键（拿 e.code，和主进程那套键名一致）。
-  // 支持**组合键**（Ctrl+Shift+P 这类，游戏里 PrintScreen 常被系统抢走，只能改绑组合键）：
-  // 记 Ctrl/Alt/Shift/Win + 主键，存成 `Control+Shift+KeyP`（和主进程 normalizeKeyCombo 同一套写法）。
-  // 鼠标侧键（后退/前进）走 mousedown 的 e.button 3/4，对应 Mouse4/Mouse5（侧键不做组合）。
-  $('#set-autoshot-capture').addEventListener('click', (e) => {
-    e.preventDefault();
-    const input = $('#set-autoshot-key');
-    const btn = $('#set-autoshot-capture');
-    // 只按了修饰键：继续等主键（顺手把"还差一个键"写在按钮上）
-    const isModOnly = (ev) => /^(Control|Shift|Alt|Meta|OS|AltGraph)/.test(ev.code || '');
-    const onKey = (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (ev.key === 'Escape') { finish(); return; }
-      const code = ev.code || '';
-      if (!code || code === 'Unidentified') return; // 修饰键之类：继续等
-      if (isModOnly(ev)) { btn.textContent = '再按一个普通键…（Esc 取消）'; return; }
-      input.value = shotComboFromEvent(ev, code);
-      finish();
-      applyControlNow('#set-autoshot-key'); // 捕获到的键立刻生效（设置页没有保存按钮）
-    };
-    // 鼠标侧键：e.button 3 = 后退、4 = 前进。左/中/右是普通点击，不参与
-    const onMouse = (ev) => {
-      const name = ev.button === 3 ? 'Mouse4' : ev.button === 4 ? 'Mouse5' : '';
-      if (!name) return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      input.value = name;
-      finish();
-      applyControlNow('#set-autoshot-key');
-    };
-    const finish = () => {
-      input.removeEventListener('keydown', onKey, true);
-      document.removeEventListener('mousedown', onMouse, true);
-      btn.textContent = '按下按键/侧键捕获';
-      input.blur();
-    };
-    input.focus();
-    input.select();
-    btn.textContent = '按下按键/组合键…（Esc 取消）';
-    input.addEventListener('keydown', onKey, true);
-    // 挂在 document 捕获阶段：侧键按在窗口任何地方都能抓到（不用精确点进输入框）
-    document.addEventListener('mousedown', onMouse, true);
-  });
   // OCR 查价快捷键的捕获：点按钮 -> 按下想用的组合键（记 Ctrl/Alt/Shift/Super + 主键）。
-  // 和上面自动截图的"单个键"不同，这里要的是一个**组合键**，所以修饰键要等一等、不能当主键吃掉。
   wireAccelCapture('#set-ocr-capture', '#set-ocr-hotkey');
-  // 自动截图开关的快捷键（默认 F4）：交互同上，捕获到立刻重新注册
-  wireAccelCapture('#set-autoshot-hotkey-capture', '#set-autoshot-hotkey');
   // 小地图开关快捷键（默认 F6）
   wireAccelCapture('#set-mini-hotkey-capture', '#set-mini-hotkey');
   // 大地图快捷键（用户 2026-11-23）：同一套捕获，但下发走 bigmap:set-hotkey（要顺带重注册）
@@ -324,9 +273,6 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   };
   wireAccelCapture('#set-mini-size-up-capture', '#set-mini-size-up', pushSizeKeys);
   wireAccelCapture('#set-mini-size-down-capture', '#set-mini-size-down', pushSizeKeys);
-  // 自动健身宏双击快捷键（默认 F9）：同一套捕获
-  wireAccelCapture('#set-fitness-hotkey-capture', '#set-fitness-hotkey');
-  initFitnessDelays();
   // 点地图上的队友标记：同图就跳到他那儿，别的图先切过去（他在地图上的位置由截图决定，可能有点旧）
   view.onPeerClick = (peer) => {
     const m = (peer.pos && peer.pos.map) || peer.map;
@@ -411,8 +357,13 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
     if (view.onCalloutPoint) return;
     if (m.callout) return calloutUI.edit(m.callout);
     if (routeStart && ['extract_pmc', 'extract_scav', 'extract_shared'].includes(m.group) && isRoutePoint(m)) {
-      routeEnd = routePoint(m, m.label);
-      $('#route-end').value = 'manual';
+      const exit = routeOptions.find(p => p.x === m.x && p.z === m.z);
+      if (!exit) {
+        showInfoCard(m);
+        flashQuestStat('此撤离点不在当前阵营或本局可选列表中');
+        return;
+      }
+      routeEnd = exit;
       renderTaskRoute();
       return;
     }
@@ -442,7 +393,8 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
     renderTaskRoute();
   });
   $('#route-end').addEventListener('change', event => {
-    if (event.target.value !== 'manual') routeEnd = event.target.value === 'none' ? null : undefined;
+    const id = event.target.value;
+    routeEnd = id === 'none' ? null : routeOptions.find(p => p.exitKey === id);
     renderTaskRoute();
   });
   // 点地图上的任务区域中心点/刷新点 -> 任务详情卡
@@ -478,7 +430,6 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
   view.setMarkerSizeLimits(state.cfg.markerMinSize, state.cfg.markerMaxSize);
   view.setLabelScale(state.cfg.labelScale || 1);
   view.setMarkerLabelScale(state.cfg.markerLabelScale || 1);
-  renderShotKeyHints(); // 说明里的截图键（弹窗/顶部提示/房间说明）跟着配置走
   applyAutoZoom(state.cfg.autoZoom !== false);
 
   // 视口变化 -> 同步小地图
@@ -746,6 +697,20 @@ function renderLegend() {
       });
       itemsWrap.appendChild(row);
     }
+    if (group.id === 'g-wiki-key') {
+      const menu = buildKeyMenu(view.markersOfGroup('wikiKey', true), view.keyFilter, ids => {
+        if (!view.groupVisible('wikiKey')) {
+          const toggles = { wikiKey: true };
+          view.setMarkerToggles(toggles);
+          api.setConfig({ markerToggles: toggles }).catch(() => {});
+          itemsWrap.querySelector('[data-group="wikiKey"]').checked = true;
+          syncHead();
+        }
+        view.setKeyFilter(ids);
+      });
+      menu.open = Boolean(view.keyFilter?.size);
+      itemsWrap.append(menu);
+    }
     if (group.id === 'g-wiki-doll') {
       const picker = document.createElement('select');
       picker.className = 'legend-doll-category';
@@ -758,7 +723,7 @@ function renderLegend() {
       }
       picker.value = dollCategory || '';
       picker.addEventListener('change', () => setDollCategory(picker.value));
-      sec.append(picker);
+      itemsWrap.append(picker);
     }
     sec.appendChild(itemsWrap);
 
@@ -867,6 +832,73 @@ function applyMiniSettingsDisabled() {
   if (hint) hint.hidden = !off;
 }
 
+// 危险操作只在设置里出现。原面板的 toast 位于模态层下方，结果要在设置内反馈。
+async function clearSettingsQuests() {
+  const button = $('#quest-reset');
+  const status = $('#settings-reset-status');
+  const mode = quest.progressMode;
+  const label = modeLabel(mode);
+  const checked = quest.checked.size;
+  const done = questLine.done.size;
+  const skipped = questLine.skip.size + questLine.ignored.size;
+  const failed = questLine.failed.size;
+  const objectives = quest.completedObjectives.size + quest.objectiveSubmittedCounts.size;
+  status.textContent = '';
+  if (!checked && !done && !skipped && !failed && !objectives && !quest.hiddenObjectives.size) {
+    status.textContent = `${label} 任务栏已为空。`;
+    return;
+  }
+  if (!confirm(`清空 ${label} 任务栏？\n已接 ${checked} · 已完成 ${done} · 跳过 ${skipped} · 失败 ${failed}\n同时清除目标进度和日志识别记录。此操作无法撤销。`)) return;
+  button.disabled = true;
+  try {
+    // 等待 IPC 时可能收到模式切换，不能误清刚切换到的新角色。
+    const result = await api.clearAllQuests(mode);
+    if (!result?.ok || quest.progressMode !== mode) {
+      status.textContent = '模式已切换，请重新核对任务进度。';
+      return;
+    }
+    quest.checked.clear();
+    quest.hiddenObjectives.clear();
+    quest.completedObjectives.clear();
+    quest.objectiveSubmittedCounts.clear();
+    questLine.done.clear();
+    questLine.skip.clear();
+    questLine.ignored.clear();
+    questLine.failed.clear();
+    quest.carried.clear();
+    refreshQuests();
+    qlRepaintSoon();
+    await saveQuestCfg(true);
+    status.textContent = `已清空 ${label} 任务栏。`;
+  } catch {
+    status.textContent = '任务进度保存失败，请重新核对。';
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function clearSettingsStory() {
+  const status = $('#settings-reset-status');
+  const label = modeLabel(story.progressMode);
+  const steps = story.checked.size;
+  const routes = Object.keys(story.choices);
+  status.textContent = '';
+  if (!steps && !routes.length) {
+    status.textContent = `${label} 剧情进度已为空。`;
+    return;
+  }
+  if (!confirm(`清空 ${label} 模式下的剧情进度？\n已勾选 ${steps} 步 · 路线选择 ${routes.length} 处\n此操作无法撤销，其他模式不受影响。`)) return;
+  story.checked.clear();
+  for (const key of routes) delete story.choices[key];
+  if (story.data) storyShowList();
+  try {
+    await saveStoryCfg(true);
+    status.textContent = `已清空 ${label} 剧情进度。`;
+  } catch {
+    status.textContent = '剧情进度保存失败，请重新核对。';
+  }
+}
+
 function openSettings() {
   const c = state.cfg;
   $('#set-update-proxy').value = c.updateProxyMode || 'system';
@@ -917,27 +949,13 @@ function openSettings() {
   $('#set-mini-indoor-zoom').value = c.miniMapIndoorZoom ?? 1.65;
   $('#set-mini-size').value = c.miniSize ?? 300;
   $('#set-mini-shape').value = c.miniShape === 'square' ? 'square' : 'circle';
-  // 「雷达随车头旋转」已下线（minimap.js 恒为固定地图方向，老存档的 miniRotate 也忽略），
-  // 设置里那个复选框一起删了。这里以前还硬写 set-mini-rotate 的 checked，
-  // 元素不存在 → TypeError → openSettings 中断，整个「设置」点不开（用户 2026-11-13 报的）。
-  // 自动截图（定时刷新定位）
-  const as = c.autoShot || {};
-  $('#set-autoshot').checked = !!as.enabled;
-  $('#set-autoshot-interval').value = as.intervalSec || 30;
-  $('#set-autoshot-key').value = as.key || 'PrintScreen';
-  renderShotKeyHints(as.key);
-  renderAutoShot(false);
   // OCR 查价快捷键：回填当前值 + 按主进程的注册状态写提示行（注册失败在这里才看得见）
   $('#set-ocr-hotkey').value = c.ocrHotkey || 'F3';
   renderOcrHotkey();
-  // 自动截图开关快捷键（默认 F4）：同一套回填 + 提示行
-  $('#set-autoshot-hotkey').value = c.autoShotHotkey || 'F4';
-  renderAutoShotHotkey();
   // 小地图开关快捷键（默认 F6）
   $('#set-mini-hotkey').value = c.miniHotkey || 'F6';
   // 大地图快捷键（默认 F7）：不回填的话设置页就是一个空的黑框（用户 2026-11-23）
   if ($('#set-bigmap-hotkey')) $('#set-bigmap-hotkey').value = c.bigMapHotkey || 'F7';
-  // 大地图「仅操作人物时」开关（用户 2026-11-25，默认关）
   // 大地图常驻（用户 2026-12-01，默认关）
   if ($('#set-bigmap-resident')) $('#set-bigmap-resident').checked = !!c.bigmapResident;
   // 雷达大小快捷键（用户 2026-11-23）：默认小键盘 + / -
@@ -946,10 +964,6 @@ function openSettings() {
   // 雷达大小快捷键开关（用户 2026-11-24，2026-11-25 改默认关）：只有明确 true 才勾上
   if ($('#set-mini-size-keys')) $('#set-mini-size-keys').checked = c.miniSizeHotkeys === true;
   renderMiniHotkey();
-  // 自动健身宏（默认关、默认 F9 双击）
-  $('#set-fitness-enabled').checked = !!c.fitnessMacroEnabled;
-  $('#set-fitness-hotkey').value = c.fitnessMacroHotkey || 'F9';
-  renderFitnessHotkey();
   $('#set-marker-scale').value = c.markerScale ?? 1;
   $('#set-marker-min').value = c.markerMinSize ?? 9;
   $('#set-marker-max').value = c.markerMaxSize ?? 22;
@@ -979,87 +993,13 @@ function openSettings() {
   refreshServerStatus();
   // 滑块右边的数值徽标跟着当前配置刷新一次
   syncRangeVals();
-  $('#settings-dialog').showModal();
+  const dialog = $('#settings-dialog');
+  showSettingsPage(dialog, 'general');
+  dialog.showModal();
 }
 
 /**
- * 定时自动截图的说明：为什么现在按/不按、为什么暂停 —— 一律按主进程广播的真实状态说，
- * 不写死任何字符串（和房间提示行同一个思路）。
- */
-const AUTOSHOT_PAUSE = {
-  'no-effect': '连续 3 次没拿到新坐标（多半是键位和游戏里不一致，或已经不在局内）',
-  disabled: '未启用',
-};
-
-/**
- * 截图键的显示名。渲染层拿不到主进程的 src/auto-shot.js（CJS），这里保持同一套写法。
- * 说明文案里不能再写死 "Print Screen" —— 玩家在游戏里改成侧键/组合键时，那句话就是错的。
- *
- * 组合键（`Control+Shift+KeyP`）按 `+` 拆开逐段翻译，最后用 `+` 拼回去：
- * 主进程那边也是这个顺序（Control -> Alt -> Shift -> Super -> 主键），两边必须一致。
- */
-function shotKeyLabel(raw) {
-  const k = String(raw == null || raw === '' ? 'PrintScreen' : raw);
-  const parts = k.split('+').map((p) => p.trim()).filter(Boolean);
-  return (parts.length ? parts : ['PrintScreen']).map(shotKeyPartLabel).join('+');
-}
-
-/** 单个键名的显示名（和 src/auto-shot.js#singleKeyDisplayName 同一套写法） */
-function shotKeyPartLabel(p) {
-  if (p === 'PrintScreen') return 'Print Screen';
-  if (p === 'Mouse4') return '鼠标侧键（后退）';
-  if (p === 'Mouse5') return '鼠标侧键（前进）';
-  if (p === 'Control') return 'Ctrl';
-  if (p === 'Super') return 'Win';
-  let m = p.match(/^Key([A-Z])$/);
-  if (m) return m[1];
-  m = p.match(/^Digit([0-9])$/);
-  if (m) return m[1];
-  m = p.match(/^Numpad([0-9])$/);
-  if (m) return `小键盘${m[1]}`;
-  return p;
-}
-
-/** 把界面里所有"按 X 截图"的说明换成用户实际设置的截图键 */
-function renderShotKeyHints(rawKey) {
-  const key = rawKey != null ? rawKey : ((state.cfg && state.cfg.autoShot && state.cfg.autoShot.key) || 'PrintScreen');
-  const label = shotKeyLabel(key);
-  for (const id of ['hint-shot-key', 'qs-shot-key', 'qs-hideout-shot-key', 'room-shot-key']) {
-    const el = document.getElementById(id);
-    if (el) el.textContent = label;
-  }
-}
-
-function renderAutoShot(updateStatusBar = true) {
-  const st = state.autoShotStatus || null;
-  const el = $('#set-autoshot-hint');
-  if (el) {
-    if (!st) el.textContent = '';
-    else if (!st.enabled) el.textContent = '未启用：勾上上面的开关，并确认截图键和游戏里一致。';
-    else if (st.paused) el.textContent = `已暂停：${AUTOSHOT_PAUSE[st.pauseReason] || st.pauseReason || '原因未知'}（改键名或重开一次开关即恢复）`;
-    else {
-      const bits = [`每 ${st.intervalSec} 秒按一次 ${shotKeyLabel(st.key)}`];
-      if (!st.dirOk) bits.push('截图目录不存在：先改上面的“截图目录”');
-      else if (!st.inRaid) bits.push('还没识别到你在局内：进图后才会开始按');
-      else if (st.lastAt) bits.push(`${Math.round((Date.now() - st.lastAt) / 1000)} 秒前按过（共 ${st.presses} 次）`);
-      else bits.push('等待第一次按键…');
-      if (st.dryRun) bits.push('干跑模式：只记状态、不发按键');
-      el.textContent = bits.join(' · ');
-    }
-  }
-  if (!updateStatusBar) return;
-  const row = $('#st-autoshot');
-  if (!row) return;
-  const on = !!(st && st.enabled);
-  row.className = !on ? 'hidden' : st.paused ? 'err' : st.lastResult === 'err' ? 'bad' : 'ok';
-  if (!on) { row.textContent = '自动截图: -'; return; }
-  row.textContent = st.paused
-    ? `自动截图: 已暂停（${AUTOSHOT_PAUSE[st.pauseReason] || st.pauseReason || '原因未知'}）`
-    : `自动截图: 每 ${st.intervalSec}s · ${st.inRaid ? `${Math.ceil((st.nextInMs || 0) / 1000)} 秒后` : '等进图'}`;
-}
-
-/**
- * 快捷键提示行（OCR 查价 / 自动截图开关共用）：一律按主进程回报的**真实注册结果**说，
+ * 快捷键提示行：一律按主进程回报的**真实注册结果**说，
  * 不写死字符串。主进程那边注册失败会把旧键接回去，所以这里还要能说出"现在实际用的是哪个键"。
  * @param {string} hintSel 提示行选择器
  * @param {string} inputSel 输入框选择器（对齐到归一化后的写法）
@@ -1081,8 +1021,8 @@ function renderHotkeyHint(hintSel, inputSel, st, okTail) {
       : `已生效：${st.accel}${okTail ? `（${okTail}）` : ''}`;
     el.className = st.warn ? 'hint warn' : 'hint ok';
   } else {
-    const tail = st.active ? `；仍在用上一个键 ${st.active}` : '；这个键现在按了没反应';
-    el.textContent = `注册失败：${st.error || '原因未知'}${tail}`;
+    const detail = st.error && !/原因未知|unknown/i.test(st.error) ? `（${st.error}）` : '';
+    el.textContent = st.active ? `仍使用 ${st.active}，请换一个组合键${detail}` : `快捷键不可用，请尝试其他组合${detail}`;
     el.className = 'hint bad';
   }
 }
@@ -1091,128 +1031,8 @@ function renderOcrHotkey() {
   renderHotkeyHint('#set-ocr-hint', '#set-ocr-hotkey', state.ocrHotkey, '把鼠标停在物品名上按一下就能查价');
 }
 
-function renderAutoShotHotkey() {
-  renderHotkeyHint('#set-autoshot-hotkey-hint', '#set-autoshot-hotkey', state.autoShotHotkey, '局内按一下开/关定时自动截图');
-}
-
 function renderMiniHotkey() {
   renderHotkeyHint('#set-mini-hotkey-hint', '#set-mini-hotkey', state.miniHotkey, '按一下开/关小地图雷达');
-}
-
-function renderFitnessHotkey() {
-  const el = $('#set-fitness-hotkey-hint');
-  if (!el) return;
-  // 下面那句描述里写着按键名（用户 2026-12-01：「面对健身器材，按住 F9」），
-  // 用户改过快捷键之后要跟着变，否则描述和实际用的键对不上。
-  const kw = $('#fit-desc-key');
-  if (kw) kw.textContent = (state.fitnessMacroHotkey && state.fitnessMacroHotkey.accel) || 'F9';
-  if (!state.cfg || !state.cfg.fitnessMacroEnabled) {
-    el.textContent = '健身宏已关闭：启用后才会注册这个双击快捷键。';
-    el.className = 'hint';
-    return;
-  }
-  renderHotkeyHint('#set-fitness-hotkey-hint', '#set-fitness-hotkey', state.fitnessMacroHotkey, '按住 0.5 秒触发：按 F + 15 次左键');
-}
-
-// ---------------------------------------------------------------------------
-// 健身宏延迟编辑弹窗
-// ---------------------------------------------------------------------------
-function fitnessDelayValues() {
-  const raw = state.cfg && state.cfg.fitnessMacroDelays;
-  if (Array.isArray(raw) && raw.length === FITNESS_DELAYS_DEFAULT.length) {
-    return raw.map((v) => Number(v));
-  }
-  return [...FITNESS_DELAYS_DEFAULT];
-}
-
-function renderFitnessDelayInputs(values) {
-  const grid = $('#fitness-delay-grid');
-  if (!grid) return;
-  grid.innerHTML = values.map((v, i) => `
-    <label class="fitness-delay-cell">
-      <span>第 ${i + 1} 次</span>
-      <input type="number" min="0" max="60000" step="1" value="${Math.round(Number(v) || 0)}" data-fitness-delay="${i}" />
-    </label>`).join('');
-}
-
-function openFitnessDelays() {
-  const dlg = $('#fitness-delays-dialog');
-  if (!dlg) return;
-  renderFitnessDelayInputs(fitnessDelayValues());
-  const hint = $('#fitness-delays-hint');
-  if (hint) hint.hidden = true;
-  if (!dlg.open) dlg.showModal();
-}
-
-function readFitnessDelayInputs() {
-  const inputs = [...document.querySelectorAll('[data-fitness-delay]')];
-  if (inputs.length !== FITNESS_DELAYS_DEFAULT.length) return null;
-  const values = inputs.map((el) => Number(el.value));
-  if (values.some((v) => !Number.isFinite(v) || v < 0 || v > 60000)) return null;
-  return values.map((v) => Math.round(v));
-}
-
-let fitnessDelaySaveTimer = null;
-
-function commitFitnessDelays(close) {
-  const hint = $('#fitness-delays-hint');
-  const values = readFitnessDelayInputs();
-  if (!values) {
-    if (hint) {
-      hint.textContent = '每个延迟都要是 0~60000 的整数（毫秒）。';
-      hint.hidden = false;
-    }
-    return false;
-  }
-  // 渲染层先记下，下一次宏触发即使 IPC 还没回来也能看到新值
-  state.cfg = mergeSettings(state.cfg, { fitnessMacroDelays: values });
-  if (hint) hint.hidden = true;
-  if (fitnessDelaySaveTimer) {
-    clearTimeout(fitnessDelaySaveTimer);
-    fitnessDelaySaveTimer = null;
-  }
-  const save = () => {
-    fitnessDelaySaveTimer = null;
-    api.setConfig({ fitnessMacroDelays: values }).catch((err) => {
-      if (hint) {
-        hint.textContent = `保存失败：${(err && err.message) || err}`;
-        hint.hidden = false;
-      }
-    });
-  };
-  if (close) {
-    save();
-    const dlg = $('#fitness-delays-dialog');
-    if (dlg && dlg.open) dlg.close();
-  } else {
-    // 输入过程中 250ms 防抖落盘：不每敲一个数字都走一次 config:set
-    fitnessDelaySaveTimer = setTimeout(save, 250);
-  }
-  return true;
-}
-
-function saveFitnessDelays(e) {
-  if (e) e.preventDefault();
-  commitFitnessDelays(true);
-}
-
-function initFitnessDelays() {
-  const openBtn = $('#set-fitness-delays');
-  if (openBtn) openBtn.addEventListener('click', openFitnessDelays);
-  const cancel = $('#fitness-delays-cancel');
-  if (cancel) cancel.addEventListener('click', () => {
-    // 没有「保存」按钮：关闭前把当前输入立即落盘；输入非法就不关，提示改对
-    commitFitnessDelays(true);
-  });
-  const reset = $('#fitness-delays-reset');
-  if (reset) reset.addEventListener('click', () => {
-    renderFitnessDelayInputs(FITNESS_DELAYS_DEFAULT);
-    commitFitnessDelays(false);
-  });
-  const grid = $('#fitness-delay-grid');
-  if (grid) grid.addEventListener('input', () => commitFitnessDelays(false));
-  const form = $('#fitness-delays-form');
-  if (form) form.addEventListener('submit', saveFitnessDelays);
 }
 
 /** 键盘事件 -> Electron accelerator 的键名（和主进程 normalizeAccelerator 认的是同一套写法） */
@@ -1247,26 +1067,8 @@ function accelFromEvent(ev) {
 }
 
 /**
- * 一次按键事件 -> 截图键的写法（`Control+Shift+KeyP`）。
- * 和 accelFromEvent 的区别：这里主键用的是 DOM 的 `e.code` 原文（KeyP / PrintScreen / F12），
- * 因为主进程的按键助手是按虚拟键码发的，认的就是这一套（见 src/auto-shot.js）。
- * 修饰键顺序固定 Control -> Alt -> Shift -> Super，和主进程 normalizeKeyCombo 保持一致。
- */
-function shotComboFromEvent(ev, code) {
-  const parts = [];
-  if (ev.ctrlKey) parts.push('Control');
-  if (ev.altKey) parts.push('Alt');
-  if (ev.shiftKey) parts.push('Shift');
-  if (ev.metaKey) parts.push('Super');
-  parts.push(code);
-  return parts.join('+');
-}
-
-/**
  * 全局快捷键的「按下按键捕获」：点按钮 -> 按下想用的组合键（记 Ctrl/Alt/Shift/Super + 主键），
  * 捕获到立刻写进输入框并生效（设置页没有保存按钮，主进程会重新注册并把结果广播回来）。
- *
- * OCR 查价和自动截图开关共用这一份 —— 两个键的交互完全一样，复制一份迟早会改漏一处。
  * @param {string} btnSel 捕获按钮选择器
  * @param {string} inputSel 存放加速键的输入框选择器
  */
@@ -1435,7 +1237,7 @@ $('#set-member-color-reset').addEventListener('click', () => saveRoomColor(null)
 // 会把"进图自动切图"搞坏（见 main.js#syncWatchers 的注释）。
 // ---------------------------------------------------------------------------
 
-/** 深合并一份配置补丁（room/autoShot 这类子对象不能整体替换掉） */
+/** 深合并一份配置补丁（room 这类子对象不能整体替换掉） */
 function mergeSettings(base, patch) {
   const out = { ...(base || {}) };
   for (const [k, v] of Object.entries(patch || {})) {
@@ -2032,10 +1834,6 @@ async function applyMainState(s) {
     renderTaskRoute();
   }
 
-  // 0b) 定时自动截图的真实状态（设置页提示行 + 状态栏）
-  if (s.autoShotStatus !== undefined) state.autoShotStatus = s.autoShotStatus;
-  renderAutoShot();
-
   // 0c) 本机服务端（设置页「启动服务端」的状态行）：主进程推过来就直接画，
   // 不用等下一次 2 秒轮询 —— 点完按钮立刻能看到结果。
   // 设置页没开就不碰 DOM（状态每 200ms 推一次，没必要白写节点）
@@ -2047,32 +1845,9 @@ async function applyMainState(s) {
   // 0c) OCR 查价快捷键的注册结果（改了键、或者键被别人占用都靠它反映到设置页）
   if (s.ocrHotkey !== undefined) state.ocrHotkey = s.ocrHotkey;
   renderOcrHotkey();
-  // 0c) 自动截图开关的快捷键（同一套：注册结果 + 提示行）
-  if (s.autoShotHotkey !== undefined) state.autoShotHotkey = s.autoShotHotkey;
-  renderAutoShotHotkey();
   // 小地图开关快捷键
   if (s.miniHotkey !== undefined) state.miniHotkey = s.miniHotkey;
   renderMiniHotkey();
-  // 自动健身宏快捷键（关闭时主进程会注销，提示行要说明"已关闭"）
-  if (s.fitnessMacroHotkey !== undefined) state.fitnessMacroHotkey = s.fitnessMacroHotkey;
-  if (s.config && s.config.fitnessMacroEnabled !== undefined) {
-    state.cfg = mergeSettings(state.cfg, { fitnessMacroEnabled: !!s.config.fitnessMacroEnabled });
-    const dlg = $('#settings-dialog');
-    const box = $('#set-fitness-enabled');
-    if (dlg && dlg.open && box) box.checked = !!s.config.fitnessMacroEnabled;
-  }
-  renderFitnessHotkey();
-  // 开关被快捷键改了：设置页开着就把勾对齐 —— 否则界面上"勾着"其实没开、
-  // "没勾"其实在跑，用户只会觉得快捷键时灵时不灵。
-  if (s.config && s.config.autoShot) {
-    const on = !!s.config.autoShot.enabled;
-    state.cfg = mergeSettings(state.cfg, { autoShot: { enabled: on } });
-    const dlg = $('#settings-dialog');
-    const box = $('#set-autoshot');
-    if (dlg && dlg.open && box) box.checked = on;
-  }
-  // 截图键改了（设置页捕获 / 手动输入）：说明文案立刻跟着换，别等下次开设置页
-  renderShotKeyHints(s.config && s.config.autoShot ? s.config.autoShot.key : undefined);
   // 刚连上（含重连、渲染层重载后重新挂上）：把当前这张图上我画过的标注补发一遍。
   // 补发必须由渲染层做 —— 它手里才是实时的标注列表：主进程那份要等 600ms 防抖才收到，
   // 正好在这窗口里进房的话，那一笔就永远传不出去（此前就是这么漏的）。
@@ -2503,7 +2278,7 @@ function showInfoCard(m, preInfo) {
     ${extra}
     ${m.keyId ? '<div id="key-acq" class="key-acq"><div class="row muted">正在查这把钥匙的获取方式…</div></div>' : ''}
     ${m.keyId ? '' : `<div class="row">${escapeHtml(m.label)}</div>`}`;
-  appendWikiDetails(card, m.wikiDetails, (url) => api.openExternal(url), openReferenceImage);
+  appendWikiDetails(card, m.wikiDetails, (url) => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
   card.classList.remove('hidden');
   card.querySelector('#info-close').addEventListener('click', () => {
     card.classList.add('hidden');
@@ -2884,7 +2659,7 @@ function showQuestCard(item, zone) {
   // 谁勾选了：自己 + 队友（房间共享了勾选才有队友；同一个任务两人都勾了就都列出来）
   const owners = questOwnersOf(task.id);
   if (owners.size) {
-    rows.push(`<div class="row">谁勾选了: <b>${escapeHtml(questOwnersText(owners))}</b></div>`);
+    rows.push(`<div class="row">已接：<b>${escapeHtml(questOwnersText(owners))}</b></div>`);
   }
   if (obj && obj.itemIds && obj.itemIds.length) {
     const names = obj.itemIds.slice(0, 6).map((i) => questItemLink(i));
@@ -2905,11 +2680,17 @@ function showQuestCard(item, zone) {
     <div class="info-actions">
       <button id="qc-wiki">中文 Wiki</button>
       ${task.wiki ? '<button id="qc-wiki-en">英文 Wiki</button>' : ''}
-      <button id="qc-check">${quest.checked.has(task.id) ? '取消勾选' : '勾选此任务'}</button>
+      <button id="qc-check">${quest.checked.has(task.id) ? '取消接取' : '标为已接'}</button>
     </div>
     <div class="row muted qg-src">任务来自 tarkov.dev · 攻略与截图来自 <a href="${zhUrl}" id="qc-src">逃离塔科夫中文Wiki</a>${guide && guide.updatedAt ? `（更新于 ${escapeHtml(guide.updatedAt)}）` : ''}${guide ? '' : '（本任务暂无 Wiki 页）'}</div>`;
   card.classList.remove('hidden');
 
+  const pointGuide = nearestTaskGuide(state.detail?.wikiGuides, task.id, zone);
+  if (pointGuide) {
+    appendWikiDetails(card, pointGuide, url => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
+    const details = card.querySelector('.wiki-details');
+    if (details) card.querySelector('.info-title, .title')?.after(details);
+  }
   const inventoryPanel = questInventory.create(task.id, { onRows(items) {
     objectives.coverCollection?.(items);
     const coveredItems = new Set(items.map(row => row.itemId));
@@ -2999,9 +2780,6 @@ const BEEP_TONES = {
   'match-queue': { notes: [523], gap: 0.12, dur: 0.16, gain: 0.05 },           // 一声低音
   'match-found': { notes: [659, 880, 1175], gap: 0.11, dur: 0.12, gain: 0.06 }, // 三声上行
   countdown: { notes: [988], gap: 0.08, dur: 0.07, gain: 0.05 },               // 短促一声（连响 3 次 = 3/2/1）
-  // 自动截图开关（快捷键按下去时的确认音）：游戏在前台看不到界面，只能靠声音确认
-  'autoshot-on': { notes: [784, 1047], gap: 0.09, dur: 0.09, gain: 0.05 },      // 两声上行 = 开
-  'autoshot-off': { notes: [392], gap: 0.1, dur: 0.14, gain: 0.05 },            // 一声低音 = 关
   // 三狗提醒（用户 2026-11-22）：要"温和"，别像战局倒计时那样催命 —— 两声慢的低音
   goon: { notes: [523, 659], gap: 0.18, dur: 0.24, gain: 0.035 },
   // 操作被拒（用户 2026-11-26）：两声**下行**低音 = 不行，和上行的确认音区分开
@@ -3274,7 +3052,10 @@ $('#room-disconnect').addEventListener('click', async () => {
 });
 
 // 顶栏胶囊：点一下打开设置（就在房间卡片里改）
-$('#room-chip').addEventListener('click', () => openSettings());
+$('#room-chip').addEventListener('click', () => {
+  openSettings();
+  showSettingsPage($('#settings-dialog'), 'room');
+});
 
 // ---------------------------------------------------------------------------
 // 在本机开房：服务端内嵌跑在应用里（打包后没有 node/npm，见 src/local-server.js）
@@ -3530,7 +3311,8 @@ const QUEST_UI_DEFAULT = {
   pendingCutoff: null,   // 转生弹窗里用户点「删除」时要写的切点 {mode, at}
   peerCheckedOnly: false, // 只看队友勾选的任务（房间共享的勾选）
   showDone: false,        // 只看已完成的任务（默认关 = 这类不占列表；开了就**只剩**这一类）
-  showIgnored: false,     // 只看「不想做/失败」的任务（同上；这也是撤销放弃的唯一入口）
+  showIgnored: false,     // 用户主动放弃，含旧版未区分原因的标记
+  showFailed: false,
   groupByTrader: true,    // 按商人分组显示（关掉 = 一张平铺的列表）
   trader: '', levelMax: 0, query: '', opacity: 0.25,
   carryOpen: true,        // 底栏「本图要带」是否展开
@@ -3543,7 +3325,7 @@ const prestigeDismissed = new Set();
 /**
  * 用户**主动取消勾选**过的任务 id（用户 2026-11-30）。
  * 用途：日志识别把这些任务又勾回来时，弹一条横栏提醒——
- * 光靠"取消勾选"是拦不住日志的，必须让他把它们放进「不想做/失败」。
+ * 光靠"取消勾选"是拦不住日志的，必须让他把它们放进「不想做」。
  */
 const userUnchecked = new Set();
 
@@ -3579,10 +3361,10 @@ window.__quest = quest; // 可视化自检用（tools/verify-quests.js）
 /**
  * 勾选 / 取消勾选一个任务的**唯一写入口**（`quest.checked` 只管"任务栏里还有它"）。
  *
- * 这里维护一条不变式：**勾选 与「不想做/失败」互斥**。
- *  - 勾上 = 我还在做它 -> 顺手把「不想做/失败」摘掉（截图识别出它在任务栏里，就是最硬的证据）；
- *  - 取消勾选 = 不画到图上了，「不想做/失败」标记不受影响（那是用户自己的决定）。
- * 反方向（标「不想做/失败」-> 自动取消勾选）在 qlSetTaskIgnored 里做，因为那儿才是语义源头。
+ * 这里维护一条不变式：**勾选 与「不想做」互斥**。
+ *  - 勾上 = 我还在做它 -> 顺手把「不想做」摘掉（截图识别出它在任务栏里，就是最硬的证据）；
+ *  - 取消勾选 = 不画到图上了，「不想做」标记不受影响（那是用户自己的决定）。
+ * 反方向（标「不想做」-> 自动取消勾选）在 qlSetTaskIgnored 里做，因为那儿才是语义源头。
  * @returns {boolean} 值有没有真的变
  */
 function setQuestChecked(taskId, on) {
@@ -3593,9 +3375,10 @@ function setQuestChecked(taskId, on) {
   if (want) {
     quest.checked.add(id);
     questLine.ignored.delete(id);
+    questLine.failed.delete(id);
   } else {
     quest.checked.delete(id);
-    // 记住是**用户自己**取消的：日志识别再勾回来时要提示他换「不想做/失败」
+    // 记住是**用户自己**取消的：日志识别再勾回来时要提示他换「不想做」
     userUnchecked.add(id);
   }
   qlRepaintSoon();   // 勾选/取消勾选也会改任务线的「进行中」和红色删除线
@@ -3634,6 +3417,7 @@ function applyQuestProgress(mode) {
   questLine.done = p.done;
   questLine.skip = p.doneSkip;
   questLine.ignored = p.ignored;
+  questLine.failed = p.failed;
   return m;
 }
 
@@ -3655,6 +3439,8 @@ function resetQuestProgress(info) {
     if (questLine.done) questLine.done.clear();
     if (questLine.skip) questLine.skip.clear();
     if (questLine.ignored) questLine.ignored.clear();
+    questLine.failed?.clear();
+    quest.carried?.clear();
     refreshQuests();
     saveQuestCfg();
     qlRepaintSoon();
@@ -3705,7 +3491,7 @@ function applyQuestLogProgress(data) {
     if (set === quest.checked && userUnchecked.has(id)) {
       const task = (quest.dump.tasks || []).find((t) => t.id === id);
       const name = (task && task.name) || id;
-      showQuestNotice(`由于日志识别，${name} 又被勾上了。想取消请把它放进「不想做/失败」`);
+      showQuestNotice(`日志已恢复接取「${name}」。如需隐藏，请选择「不想做」。`);
       userUnchecked.delete(id);   // 提示过一次就够，别每次重建都弹
     }
   };
@@ -3713,19 +3499,23 @@ function applyQuestLogProgress(data) {
     if (set.delete(id)) changed = true;
   };
   for (const id of m.done || []) {
-    // **用户标了「不想做/失败」的，日志一个字都不许改**（用户 2026-11-30 明确要求）。
+    // **用户标了「不想做」的，日志一个字都不许改**（用户 2026-11-30 明确要求）。
     // 原来这里会 del(ignored)/del(skip)，等于日志把用户的决定推翻了。
     if (questLine.ignored.has(id) || questLine.skip.has(id)) continue;
     add(questLine.done, id);
+    del(questLine.failed, id);
     del(quest.checked, id);
   }
   for (const id of m.failed || []) {
-    add(questLine.ignored, id);
+    if (questLine.done.has(id) || questLine.ignored.has(id)) continue;
+    add(questLine.failed, id);
     del(quest.checked, id);
   }
   for (const id of m.checked || []) {
     // skip（不想做）也要跳过 —— 原来只挡了 done/ignored，日志会把"不想做"删掉
     if (questLine.done.has(id) || questLine.ignored.has(id) || questLine.skip.has(id)) continue;
+    // 旧接取快照不能覆盖手动标记的失败。重新接取由勾选或截图确认。
+    if (questLine.failed.has(id)) continue;
     add(quest.checked, id);
   }
   // 剧情步骤也吃日志（用户 2026-11-21）：objId 本身就是任务 id，done 里出现就把那一步勾上。
@@ -3766,6 +3556,10 @@ function applyQuestMode(mode) {
   const m = applyQuestProgress(mode);
   // 剧情进度也按模式分开：换集合 + 弹窗开着就重画
   applyStoryProgress(mode);
+  if (quest.allTasks) {
+    selectQuestCatalog(m);
+    refreshQuestCardForMap(true);
+  }
   // 剧情弹窗开着就按新模式的进度重画（列表页算的是每条线完成了几步，也要重算）
   const sdlg = $('#story-dialog');
   if (story.data && sdlg && sdlg.open) {
@@ -3779,7 +3573,7 @@ function applyQuestMode(mode) {
   // 任务面板列表 + 地图上的任务点 + 图例计数 + 地图下拉 + 底栏「本图要带」一起重来
   if (quest.dump) refreshQuests();
   // 任务线弹窗：进度换了，列表/连线图的勾选态全要重画
-  if (questLine.lines) qlRender();
+  if (questLine.lines || $('#questline-dialog')?.open) qlRender();
   // 藏身处等级每个模式一套：设置页开着就把那些下拉重画（值不一样）
   const dlg = $('#settings-dialog');
   if (dlg && dlg.open) renderHideoutLevels();
@@ -3822,6 +3616,8 @@ async function handlePrestigeResult(pres) {
     if (questLine.done) questLine.done.clear();
     if (questLine.skip) questLine.skip.clear();
     if (questLine.ignored) questLine.ignored.clear();
+    questLine.failed?.clear();
+    quest.carried?.clear();
     refreshQuests();
     saveQuestCfg();
     qlRepaintSoon();
@@ -4109,6 +3905,7 @@ function initQuests() {
   $('#qcarry-reset').addEventListener('click', e => {
     e.stopPropagation(); quest.carried.clear(); publishQuestPlan(); renderQuestCarry();
   });
+  $('#qcarry-member').addEventListener('click', e => e.stopPropagation());
   $('#qcarry-member').addEventListener('change', renderQuestCarry);
   const carryHead = $('#qcarry-head');
   if (carryHead) {
@@ -4146,6 +3943,7 @@ function initQuests() {
   chip('#qc-peer', 'peerCheckedOnly');
   chip('#qc-done', 'showDone');
   chip('#qc-ignored', 'showIgnored');
+  chip('#qc-failed', 'showFailed');
   chip('#qc-kill', 'showKill');
   chip('#qc-group', 'groupByTrader');
 
@@ -4160,34 +3958,7 @@ function initQuests() {
     refreshQuests();
     saveQuestCfg();
   });
-  $('#quest-reset').addEventListener('click', () => {
-    // 清**一切**（用户 2026-11-28）：勾选的、完成的、不想做/失败的，连日志识别出来的
-    // 那部分也一起清 —— 否则下次日志重建又把 done/failed 灌回来，看起来像"没清掉"。
-    const counts = {
-      checked: quest.checked.size,
-      done: (questLine.done && questLine.done.size) || 0,
-      skip: (questLine.skip && questLine.skip.size) || 0,
-      ignored: (questLine.ignored && questLine.ignored.size) || 0,
-    };
-    const total = counts.checked + counts.done + counts.skip + counts.ignored;
-    if (!total) return;
-    const detail = `勾选 ${counts.checked} · 已完成 ${counts.done} · 不想做/失败 ${counts.skip + counts.ignored}`;
-    if (!confirm(`清空全部任务（${detail}）？\n日志识别出来的完成/失败也会一起清掉，地图上的标记同时消失。`)) return;
-    quest.checked.clear();
-    quest.hiddenObjectives.clear();
-    quest.completedObjectives.clear();
-    quest.objectiveSubmittedCounts.clear();
-    if (questLine.done) questLine.done.clear();
-    if (questLine.skip) questLine.skip.clear();
-    if (questLine.ignored) questLine.ignored.clear();
-    // 连事件源一起清，否则主进程重建时会把 done/failed 再算出来
-    try { api.clearAllQuests && api.clearAllQuests(); } catch {}
-    refreshQuests();
-    saveQuestCfg();
-    // 任务线弹窗开着就一起重画 —— 它按 quest.checked 算「进行中/已完成」，不重画的话
-    // 里面还留着刚才那套绿线，得关掉重开才刷新（用户 2026-11-15 报的就是这个）。
-    qlRepaintSoon();
-  });
+  $('#quest-reset').addEventListener('click', clearSettingsQuests);
   wireQuestShot();
 
   // 快捷键：Ctrl+F 聚焦搜索框（别和游戏冲突，只在窗口已聚焦时生效）
@@ -4231,7 +4002,7 @@ function renderMapSelect() {
     .map((m) => {
       const n = counts.get(m.id) || 0;
       const tail = n ? `（${n}）` : '';
-      const title = n ? ` title="这张图上有 ${n} 个已勾选的任务"` : '';
+      const title = n ? ` title="本图已接 ${n} 个任务"` : '';
       return `<option value="${m.id}"${title}>${escapeHtml(m.name)}${tail}</option>`;
     })
     .join('');
@@ -4255,6 +4026,13 @@ function renderQuestTraderOptions() {
 }
 
 /** 载入任务库（只需一次；走 app:// 静态协议，和图标/地图同一套） */
+function selectQuestCatalog(mode) {
+  quest.dump.tasks = tasksForMode(quest.allTasks, mode);
+  quest.tasksById = new Map(quest.dump.tasks.map(task => [task.id, task]));
+  questLine.lines = questLine.graph = null;
+  renderQuestTraderOptions();
+}
+
 function ensureQuestData() {
   if (quest.dump) return Promise.resolve(quest.dump);
   if (quest.loading) return quest.loading;
@@ -4263,11 +4041,11 @@ function ensureQuestData() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const [dump, wiki] = await Promise.all([res.json(), loadTaskWikiData()]);
     quest.dump = normalizeQuestMaps(applyTaskWikiData(dump, wiki), state.maps);
-    quest.tasksById = new Map((quest.dump.tasks || []).map(task => [task.id, task]));
+    quest.allTasks = quest.dump.tasks || [];
     quest.tradersById = new Map((dump.traders || []).map(t => [t.id, t]));
-    renderQuestTraderOptions();
+    selectQuestCatalog(normMode(quest.progressMode || state.gameMode));
     $('#quest-level').value = String(quest.ui.levelMax || 0);
-    return dump;
+    return quest.dump;
   })();
   quest.loading.catch((e) => {
     console.warn('任务数据缺失', e);
@@ -4289,7 +4067,9 @@ const questShot = {
   files: [],        // [{name, thumb, w, h}]（顺序即截图顺序）
   busy: false,      // 正在识别：按钮全禁用，避免连点
   stage: 'collect', // collect = 收集/等确定；done = 已识别，等完成/撤销
-  mode: 'character',// 'character' | 'trader' | 'hideout'
+  mode: 'character',// 'character' | 'trader' | 'hideout' | 'story'
+  storyMode: null,
+  storyPreview: null,
   taskMode: 'character',
   tab: 'task',
   switching: false,
@@ -4303,14 +4083,15 @@ const questShot = {
   changes: null,    // 本次落到进度上的改动清单（撤销照单回滚）
 };
 
-const QS_TAG = { active: '进行中', done: '已完成', failed: '不想做/失败' };
+const QS_TAG = { active: '进行中', done: '已完成', failed: '失败' };
 
 function qsEmptyChanges() {
   return {
     added: [],        // 新勾进任务栏的
-    unchecked: [],    // 因已完成/不想做/失败而从任务栏摘掉的
+    unchecked: [],    // 因已完成/不想做而从任务栏摘掉的
     doneMarked: [],   // 蓝色行直接标成已完成的
-    ignoredMarked: [],// 黑/暗红行标成不想做/失败的
+    failedMarked: [], // 仅标记本任务，不触发放弃后置
+    ignoredRemoved: [], failedRemoved: [], // 重接或完成时移除的旧标记，取消识别时恢复
     doneAdded: [],    // 任务线同步推断出来的前置已完成
     skipped: [],      // 状态认不出、没有动进度的任务名
   };
@@ -4362,15 +4143,20 @@ function qsRenderGrid() {
   const grid = $('#qs-grid');
   if (!grid) return;
   grid.innerHTML = '';
+  if (questShot.mode === 'story' && !questShot.files.length) {
+    const hint = document.createElement('div');
+    hint.className = 'qs-empty';
+    hint.textContent = '请截全章节名和目标列表，可连续收集多个章节。';
+    grid.appendChild(hint);
+    return;
+  }
   if (!questShot.files.length) {
     const empty = document.createElement('div');
     empty.className = 'qs-empty';
-    // 键名跟着设置走：玩家把截图键改成鼠标侧键时，这里也得说侧键
-    const keyLabel = shotKeyLabel(state.cfg && state.cfg.autoShot && state.cfg.autoShot.key);
     const where = questShot.mode === 'hideout' ? '打开藏身处并滚动底部设施栏' : questShot.mode === 'trader'
       ? '先切到 商人 → 任务 那一栏，把左侧任务列表整列截下来'
       : '先切到 角色 → 任务 那一栏，边滚边截';
-    empty.innerHTML = `在游戏里按 <b>${keyLabel}</b>，截图会一张张出现在这里<br>（${where}，不限张数）`;
+    empty.innerHTML = `按<b>游戏截图键</b>手动截图，图片会显示在这里。<br>${where}。`;
     grid.appendChild(empty);
     return;
   }
@@ -4408,7 +4194,7 @@ function qsRenderMode() {
     b.disabled = locked;
   });
   $('#qs-task-modes').hidden = questShot.tab !== 'task';
-  $('#qs-capture-panel').hidden = !['task', 'hideout'].includes(questShot.tab);
+  $('#qs-capture-panel').hidden = !['task', 'story', 'hideout'].includes(questShot.tab);
   $('#stash-shot-panel').hidden = questShot.tab !== 'stash';
   $('#trader-shot-panel').hidden = questShot.tab !== 'traders';
   if (!$('#qs-capture-panel').hidden) $('#qs-capture-panel').setAttribute('aria-labelledby', `qs-tab-${questShot.tab}`);
@@ -4420,7 +4206,8 @@ function qsRenderMode() {
   if (c) c.hidden = questShot.mode !== 'character';
   if (t) t.hidden = questShot.mode !== 'trader';
   $('#qs-lead-hideout').hidden = questShot.mode !== 'hideout';
-  $('#qs-lead-task-summary').hidden = questShot.mode === 'hideout';
+  $('#qs-lead-story').hidden = questShot.mode !== 'story' || questShot.stage !== 'collect';
+  $('#qs-lead-task-summary').hidden = questShot.tab !== 'task';
 }
 
 /** 识别结果列表：改了什么 + 存疑的（存疑的一律不动，交给用户自己看） */
@@ -4436,7 +4223,7 @@ function qsRenderResult(res, changes) {
   head.className = n ? 'ok' : 'warn';
   head.textContent = `识别 ${res.images} 张 · 命中 ${n} 个任务`
     + (trader
-      ? `（进行中 ${bs.active || 0} · 已完成 ${bs.done || 0} · 不想做/失败 ${bs.failed || 0} · 状态未定 ${bs.unknown || 0}）`
+      ? `（进行中 ${bs.active || 0} · 已完成 ${bs.done || 0} · 失败 ${bs.failed || 0} · 状态未定 ${bs.unknown || 0}）`
       : '（加进任务栏）')
     + (res.failed ? ` · ${res.failed} 张没识别出字` : '');
   el.appendChild(head);
@@ -4459,7 +4246,7 @@ function qsRenderResult(res, changes) {
   if (trader && changes) {
     const sync = document.createElement('div');
     sync.className = 'ok';
-    sync.textContent = `已同步任务线：标记已完成 ${changes.doneMarked.length} 个、不想做/失败 ${changes.ignoredMarked.length} 个，`
+    sync.textContent = `已同步任务线：标记已完成 ${changes.doneMarked.length} 个、失败 ${changes.failedMarked.length} 个，`
       + `并按任务栏里的在做的任务推断出 ${changes.doneAdded.length} 个前置环节已完成。`;
     el.appendChild(sync);
   }
@@ -4505,9 +4292,10 @@ function qsTabStatus(message = '') {
 }
 
 async function qsStartCapture() {
-  questShot.mode = questShot.tab === 'hideout' ? 'hideout' : questShot.taskMode;
+  questShot.mode = questShot.tab === 'task' ? questShot.taskMode : questShot.tab;
   const st = await api.questShotStart(questShot.mode);
   if (!st?.active || st.mode !== questShot.mode) throw new Error('未能开始截图收集');
+  questShot.storyMode = st.gameMode;
   questShot.capturing = true;
   questShot.captureGeneration++;
   questShot.files = (st && st.files) || [];
@@ -4515,7 +4303,6 @@ async function qsStartCapture() {
   questShot.hideoutMode = hideoutMode();
   questShot.hideoutPreview = null;
   questShot.changes = qsEmptyChanges();
-  renderShotKeyHints();
   $('#qs-ok').textContent = '确定';
   $('#qs-cancel').textContent = '取消';
   qsRenderGrid();
@@ -4533,8 +4320,13 @@ function qsEntryMode(entry) {
   return entry === 'stash' ? normMode(state.gameMode) : hideoutMode();
 }
 
+// 剧情和普通任务共用 task 作业槽，核对按 result.mode 路由。两者不能互相覆盖待核对的结果。
+function qsJobEntry(tab) {
+  return tab === 'story' ? 'task' : tab;
+}
+
 function qsEntryPending(entry) {
-  return ['running', 'ready'].includes(questShot.jobs?.get(entry)?.phase);
+  return ['running', 'ready'].includes(questShot.jobs?.get(qsJobEntry(entry))?.phase);
 }
 
 function qsUpdateActions() {
@@ -4564,18 +4356,19 @@ async function qsActivateEntry(requestedMode) {
     if (!questShot.stash) throw new Error('仓库识别模块未加载');
     return questShot.stash.activate();
   }
-  questShot.mode = questShot.tab === 'hideout' ? 'hideout' : questShot.taskMode;
+  questShot.mode = questShot.tab === 'task' ? questShot.taskMode : questShot.tab;
   if (qsEntryPending(questShot.tab)) {
     questShot.files = [];
     qsRenderGrid();
-    qsSetStatus('识别进度和核对入口在地图底部。');
+    qsSetStatus(qsJobEntry(questShot.tab) === 'task'
+      ? '任务和剧情共用识别队列，请先在地图底部核对或丢弃上一批结果。' : '识别进度和核对入口在地图底部。');
     return;
   }
   await qsStartCapture();
 }
 
 async function qsOpen(requestedTab = 'task', requestedMode) {
-  const tab = ['stash', 'hideout', 'traders'].includes(requestedTab) ? requestedTab : 'task';
+  const tab = ['stash', 'hideout', 'traders', 'story'].includes(requestedTab) ? requestedTab : 'task';
   const dlg = $('#quest-shot-dialog');
   if (!dlg || questShot.busy || questShot.switching) return;
   if (dlg.open) {
@@ -4658,6 +4451,8 @@ async function qsClose() {
     questShot.review = null;
     questShot.changes = null;
     questShot.hideoutPreview = null;
+    questShot.storyPreview = null;
+    if (questShot.mode === 'story') qsSetStatus('');
     if (dlg && dlg.open) dlg.close();
   } catch (error) { qsTabStatus(`无法关闭截图识别：${error.message || error}`); }
   finally {
@@ -4676,7 +4471,9 @@ function qsUndo(changes) {
     questLine.done.delete(id);
     questLine.skip.delete(id);
   }
-  for (const id of changes.ignoredMarked) questLine.ignored.delete(id);
+  for (const id of changes.failedMarked) questLine.failed.delete(id);
+  for (const id of changes.ignoredRemoved) questLine.ignored.add(id);
+  for (const id of changes.failedRemoved) questLine.failed.add(id);
   refreshQuests();
   if ($('#questline-dialog') && $('#questline-dialog').open) qlRender();
   saveQuestCfg();
@@ -4687,11 +4484,19 @@ async function qsCancel() {
   if (questShot.busy || questShot.switching) return;
   if (questShot.tab === 'stash') return qsClose();
   if (questShot.stage === 'done' && questShot.changes) {
-    if (questShot.mode === 'hideout') {
+    if (questShot.mode === 'story' || questShot.mode === 'hideout') {
       questShot.busy = true;
-      const undone = await qsUndoHideout();
-      questShot.busy = false;
-      if (!undone) return;
+      $('#qs-ok').disabled = $('#qs-cancel').disabled = true;
+      try {
+        if (questShot.mode === 'story') {
+          if (normMode(state.gameMode) !== questShot.changes.mode) throw new Error('请切回同步时的游戏模式');
+          await undoStoryShot(questShot.changes, story, () => saveStoryCfg(true));
+          refreshStoryReview();
+        } else if (!await qsUndoHideout()) return;
+      } catch (error) {
+        qsTabStatus(`撤销失败：${error.message || error}`);
+        return;
+      } finally { questShot.busy = false; qsUpdateActions(); }
     } else qsUndo(questShot.changes);
   }
   await qsClose();
@@ -4699,13 +4504,15 @@ async function qsCancel() {
 
 /**
  * 识别结果落到进度上。角色页 = 全当「进行中」加进任务栏（老行为，用户说别改）；
- * 商人页 = 棕→任务栏、蓝→已完成、黑/暗红→不想做/失败、状态认不出→不动。
+ * 商人页 = 棕→任务栏、蓝→已完成、黑/暗红→失败、状态认不出→不动。
  * 两种模式最后都过一次 qlSyncFromActive()，让任务线跟着任务栏一起对齐。
  */
 function qsApplyMatched(res) {
   const changes = qsEmptyChanges();
   const trader = res.mode === 'trader';
   const doneBefore = new Set(questLine.done);
+  const ignoredBefore = new Set(questLine.ignored);
+  const failedBefore = new Set(questLine.failed);
   for (const m of res.matched) {
     const status = trader ? (m.status || '') : 'active';
     if (trader && !status) { changes.skipped.push(m.name); continue; }
@@ -4718,7 +4525,8 @@ function qsApplyMatched(res) {
       }
       if (quest.checked.delete(m.id)) changes.unchecked.push(m.id);
     } else if (status === 'failed') {
-      if (!questLine.ignored.has(m.id)) { questLine.ignored.add(m.id); changes.ignoredMarked.push(m.id); }
+      if (questLine.done.has(m.id) || questLine.ignored.has(m.id)) continue;
+      questLine.failed.add(m.id);
       if (quest.checked.delete(m.id)) changes.unchecked.push(m.id);
     } else if (!quest.checked.has(m.id) && setQuestChecked(m.id, true)) {
       changes.added.push(m.id);
@@ -4726,13 +4534,90 @@ function qsApplyMatched(res) {
   }
   refreshQuests();
   qlSyncFromActive(); // 任务线同步：在做的第一环之前，按定义都做完了
+  changes.failedMarked = [...questLine.failed].filter(id => !failedBefore.has(id));
+  changes.failedRemoved = [...failedBefore].filter(id => !questLine.failed.has(id));
+  changes.ignoredRemoved = [...ignoredBefore].filter(id => !questLine.ignored.has(id));
   changes.doneAdded = [...questLine.done].filter((id) => !doneBefore.has(id) && !changes.doneMarked.includes(id));
   if ($('#questline-dialog') && $('#questline-dialog').open) qlRender();
   saveQuestCfg();
   return changes;
 }
 
-/** 藏身处先预览，再按本轮固定的游戏模式保存。 */
+/** 剧情只预选匹配到的已过步骤，允许逐项取消。 */
+async function qsRenderStoryPreview(job) {
+  const { storylines } = await loadStorylines() || {};
+  if (!storylines?.length) throw new Error('剧情数据未加载');
+  if (job.result.gameMode !== job.mode || job.mode !== story.progressMode) throw new Error('游戏模式已切换，请切回后再核对');
+  const plan = buildStoryShotPlan(job.result.shots, {
+    storylines, visibleSteps: storyVisibleSteps, mode: job.mode, checked: story.checked, choices: story.choices,
+  });
+  const selected = new Set();
+  questShot.storyPreview = { plan, selected };
+  $('#qs-grid').replaceChildren();
+  qsSetStatus(`${modeLabel(job.mode)} · ${job.result.images} 张截图。仅补记勾选的前置步骤，保留当前目标、可选目标和已有进度。`);
+  const add = (parent, tag, text, cls) => {
+    const el = document.createElement(tag);
+    if (text) el.textContent = text;
+    if (cls) el.className = cls;
+    parent.appendChild(el);
+    return el;
+  };
+  $('#qs-ok').textContent = '关闭';
+  const panel = add($('#qs-status'), 'div', '', 'qs-story-review');
+  if (plan.skipped.length) add(panel, 'div', `已跳过：${plan.skipped.join('、')}`, 'warn');
+  for (const g of plan.groups) {
+    const section = add(panel, 'section');
+    add(section, 'strong', g.name);
+    g.main.forEach((text, i) => add(section, 'div',
+      `主要目标 · ${text}（${g.targets[i] ? `第 ${g.targets[i]} 步` : '未唯一匹配'}）`, g.targets[i] ? '' : 'warn'));
+    for (const text of g.optional) add(section, 'div', `可选目标 · ${text}`);
+    if (g.reason) { add(section, 'div', g.reason, 'warn'); continue; }
+    const details = add(section, 'details');
+    details.open = true;
+    const summary = add(details, 'summary');
+    const update = () => {
+      const count = g.candidates.filter(c => selected.has(c.key)).length;
+      summary.textContent = `已选 ${count} / ${g.candidates.length} 个推断前置，可逐项调整`;
+      $('#qs-ok').textContent = selected.size ? `确认补记 ${selected.size} 步` : '关闭';
+    };
+    for (const c of g.candidates) {
+      const row = add(details, 'label');
+      const box = add(row, 'input');
+      box.type = 'checkbox';
+      box.checked = true;
+      selected.add(c.key);
+      box.addEventListener('change', () => {
+        if (box.checked) selected.add(c.key);
+        else selected.delete(c.key);
+        update();
+      });
+      add(row, 'span', `${c.number}. ${c.title}`);
+    }
+    update();
+  }
+}
+
+async function qsApplyStory(job) {
+  const { plan, selected } = questShot.storyPreview;
+  if (job.mode !== plan.mode || normMode(state.gameMode) !== plan.mode) throw new Error('游戏模式已切换');
+  const changes = await applyStoryShot(plan, selected, story, () => saveStoryCfg(true));
+  if (!changes) return qsClose();
+  questShot.changes = changes;
+  questShot.stage = 'done';
+  qsTabStatus();
+  qsSetStatus(`${modeLabel(job.mode)} 剧情已补记 ${changes.keys.length} 个前置步骤。`, 'ok');
+  $('#qs-ok').textContent = '完成';
+  $('#qs-cancel').textContent = '撤销';
+  refreshStoryReview();
+}
+
+function refreshStoryReview() {
+  if ($('#story-dialog')?.open) {
+    if (story.current) openStory(story.current);
+    else renderStoryList();
+  }
+}
+
 async function qsRenderHideoutPreview(res) {
   const facilities = await ensureHideoutFacilities();
   const current = (await api.getHideoutLevels())[questShot.hideoutMode] || {};
@@ -4812,8 +4697,9 @@ async function qsUndoHideout() {
 async function qsOpenReview(entry) {
   const job = questShot.jobs.get(entry);
   if (questShot.busy || questShot.switching || questShot.stage !== 'collect' || job?.phase !== 'ready') return;
-  await qsOpen(entry);
-  if (questShot.tab !== entry || questShot.jobs.get(entry) !== job) return;
+  const tab = job.result.mode === 'story' ? 'story' : entry;
+  await qsOpen(tab);
+  if (questShot.tab !== tab || questShot.jobs.get(entry) !== job) return;
   if (job.mode !== qsEntryMode(entry)) {
     qsTabStatus('识别结果属于其他游戏模式，切回原模式后再核对。');
     return;
@@ -4830,10 +4716,11 @@ async function qsOpenReview(entry) {
   qsRenderMode();
   $('#qs-ok').disabled = $('#qs-cancel').disabled = true;
   try {
-    if (entry === 'hideout') await qsRenderHideoutPreview(job.result);
+    if (tab === 'story') await qsRenderStoryPreview(job);
+    else if (entry === 'hideout') await qsRenderHideoutPreview(job.result);
     else qsRenderResult(job.result, null);
     questShot.jobs.clear(entry);
-    $('#qs-ok').textContent = '确认同步';
+    if (tab !== 'story') $('#qs-ok').textContent = '确认同步';
     $('#qs-cancel').textContent = '取消';
   } catch (error) {
     questShot.stage = 'collect';
@@ -4848,18 +4735,21 @@ async function qsOpenReview(entry) {
 }
 
 async function qsConfirm() {
-  if (questShot.busy || questShot.switching || !['task', 'hideout'].includes(questShot.tab)) return;
+  if (questShot.busy || questShot.switching || !['task', 'story', 'hideout'].includes(questShot.tab)) return;
   if (questShot.stage === 'done') { await qsClose(); return; }
   if (questShot.stage === 'preview') {
     const job = questShot.review;
     if (!job || job.mode !== qsEntryMode(job.entry)) {
-      qsSetStatus('游戏模式已切换，请切回识别时的模式。', 'bad');
+      if (questShot.tab === 'story') qsTabStatus('游戏模式已切换，请切回识别时的模式。');
+      else qsSetStatus('游戏模式已切换，请切回识别时的模式。', 'bad');
       return;
     }
     questShot.busy = true;
     $('#qs-ok').disabled = $('#qs-cancel').disabled = true;
     try {
-      if (job.entry === 'hideout') await qsApplyHideout();
+      if (job.result.mode === 'story') {
+        await qsApplyStory(job);
+      } else if (job.entry === 'hideout') await qsApplyHideout();
       else {
         questShot.changes = qsApplyMatched(job.result);
         questShot.stage = 'done';
@@ -4867,11 +4757,14 @@ async function qsConfirm() {
         $('#qs-cancel').textContent = '撤销';
         qsRenderResult(job.result, questShot.changes);
       }
-    } catch (error) { qsSetStatus(`同步失败：${error.message || error}`, 'bad'); }
+    } catch (error) {
+      if (questShot.tab === 'story') qsTabStatus(`同步失败：${error.message || error}`);
+      else qsSetStatus(`同步失败：${error.message || error}`, 'bad');
+    }
     finally { questShot.busy = false; qsUpdateActions(); qsRenderMode(); }
     return;
   }
-  const entry = questShot.tab;
+  const entry = qsJobEntry(questShot.tab);
   if (qsEntryPending(entry)) return;
   if (!questShot.capturing) {
     questShot.switching = true;
@@ -4882,8 +4775,11 @@ async function qsConfirm() {
     return;
   }
   if (!questShot.files.length) {
-    const shotKey = (state.cfg && state.cfg.autoShot && state.cfg.autoShot.key) || 'PrintScreen';
-    qsSetStatus(`还没有截图：先在游戏里按【${shotKeyLabel(shotKey)}】`, 'bad');
+    qsSetStatus('还没有截图，请先在游戏里按游戏截图键。', 'bad');
+    return;
+  }
+  if (questShot.tab === 'story' && questShot.storyMode !== qsEntryMode(entry)) {
+    qsSetStatus('采集期间已切换游戏模式，请切回原模式或取消后重新采集。', 'bad');
     return;
   }
   if (!questShot.jobs.start(entry, qsEntryMode(entry), request => api.questShotOcr(request))) return;
@@ -4898,7 +4794,7 @@ function wireQuestShot() {
   questShot.jobs = window.AquaScanJobs.createScanJobs({ subscribe: api.onOcrScanProgress });
   window.AquaScanJobs.wireScanStatus(questShot.jobs, qsOpenReview);
   questShot.jobs.onChange(entry => {
-    if (entry === questShot.tab && $('#quest-shot-dialog')?.open) qsUpdateActions();
+    if (entry === qsJobEntry(questShot.tab) && $('#quest-shot-dialog')?.open) qsUpdateActions();
   });
   try { qsRememberTaskMode(localStorage.getItem('aquamap.questShot.taskMode')); } catch {}
   questShot.stash = window.AquaStashShotUI?.wire({
@@ -4919,6 +4815,10 @@ function wireQuestShot() {
   api.onCollectionShot?.((tab, mode) => { void qsOpen(tab, mode); });
   const addBtn = $('#quest-shot-add');
   if (addBtn) addBtn.addEventListener('click', qsOpen);
+  $('#story-scan')?.addEventListener('click', () => {
+    storyClose();
+    void qsOpen('story');
+  });
   // 任务线工具栏也放一个入口：在任务线里看完前置关系，顺手就能截图更新进度（同一个对话框）
   const qlShot = $('#ql-shot');
   if (qlShot) qlShot.addEventListener('click', () => {
@@ -4991,7 +4891,7 @@ function zhWikiUrl(taskId) {
  * true  = 任务线不参与：按钮禁用、不建 337 条线、勾选后不做推断（连 250ms 后的二次重画也没有）、
  *         任务行上没有「完成」按钮和「已完成」角标、完成/撤销不再连带前置与后续环节。
  *         **只摘行为和渲染，不删代码**；done/skip/ignored 照旧读进来（filterTasks 照旧用它们
- *         过滤，这样列表行数和剥离前完全一致，对比才干净），「已完成 / 不想做/失败」两个筛选照旧能用。
+ *         过滤，这样列表行数和剥离前完全一致，对比才干净），「已完成 / 不想做」两个筛选照旧能用。
  * false = 原样恢复。
  */
 const QUEST_LINE_DETACHED = false;
@@ -5001,7 +4901,8 @@ const questLine = {
   graph: null,          // buildQuestGraph() 的结果（连线图用）
   done: new Set(),      // 已完成的任务 id（手动勾的 + 自动推断的）
   skip: new Set(),      // 手动取消过勾选的（挡住自动推断，别再勾回来）
-  ignored: new Set(),   // 「不想做/失败」的任务 id（点下去会顺手取消勾选；和 done 完全独立）
+  ignored: new Set(),   // 主动放弃可连带后置；失败只影响本任务，重接后恢复。
+  failed: new Set(),
   expanded: new Set(),  // 展开的线 id
   autoHide: true,       // 自动隐藏已完成（默认开：做完的环节/整条线都收起来）
   showSingle: false,    // 是否显示"只有一步"的孤立任务线
@@ -5042,7 +4943,7 @@ function qlSyncFromActive() {
   if (graph) for (const id of inferDoneFromGraph(graph, quest.checked)) auto.add(id);
   let changed = false;
   for (const id of auto) {
-    if (questLine.skip.has(id) || questLine.done.has(id)) continue;
+    if (questLine.skip.has(id) || questLine.done.has(id) || questLine.ignored.has(id) || questLine.failed.has(id)) continue;
     questLine.done.add(id);
     changed = true;
   }
@@ -5089,9 +4990,13 @@ function qlIsDone(taskId) {
   return questLine.done.has(String(taskId || ''));
 }
 
-/** 这个任务（含别名）是不是已经被标成「不想做/失败」。
+/** 这个任务（含别名）是不是已经被标成「不想做」。
  *  和 qlIsDone 同一个套路：别名 id 里任意一个在集合里就算 —— 同一任务在 dump 里可能有多份记录，
  *  只认主 id 的话，从任务栏点进去和从任务线点进去会得到两个答案。 */
+function qlInactiveIds() {
+  return questLine.failed.size ? new Set([...questLine.ignored, ...questLine.failed]) : questLine.ignored;
+}
+
 function qlIsIgnored(taskId) {
   const hit = qlStepOf(taskId);
   if (hit) return hit.ids.some((id) => questLine.ignored.has(id));
@@ -5144,15 +5049,15 @@ function qlDownstreamIds(taskId) {
 }
 
 /**
- * 「不想做/失败」的**唯一写入口**。
+ * 「不想做」的**唯一写入口**。
  *
  * 和「已完成」是两回事：不动 done —— 它表示"这任务我不做了"。
  * 但**会顺手取消勾选**（用户要求）：放弃了就别再往地图上画，
  * 勾选一摘，地图标记和底栏「本图要带」里的钥匙/物品也跟着消失，
  * 否则会出现"已经说不做了，地图上还画着它的地点、清单里还让你带它的钥匙"。
- * 撤销「不想做/失败」**不会**把勾选加回来（当初是用户自己勾的，得他自己再勾一次）。
+ * 撤销「不想做」**不会**把勾选加回来（当初是用户自己勾的，得他自己再勾一次）。
  *
- * 标上「不想做/失败」= 这条线我不做了，所以**后置任务一起标上**：
+ * 标上「不想做」= 这条线我不做了，所以**后置任务一起标上**：
  * 前面那一环都放弃了，后面按定义根本接不到，留着它们占列表只是噪音。
  * 已经做完的后置不覆盖 —— 那是既成事实，别拿"放弃"盖掉。
  * 别名 id 一起写进去（同一任务在 dump 里可能有多份记录）。
@@ -5167,6 +5072,7 @@ function qlSetTaskIgnored(taskId, ignored) {
 
   for (const id of ids) {
     if (want) {
+      questLine.failed.delete(id);
       questLine.ignored.add(id);
       quest.checked.delete(id); // 放弃 = 不再画到图上（refreshQuests 里会重画图层和「要带」清单）
     } else {
@@ -5178,7 +5084,7 @@ function qlSetTaskIgnored(taskId, ignored) {
   let cascaded = 0;
   if (want) {
     for (const id of qlDownstreamIds(taskId)) {
-      if (questLine.done.has(id) || questLine.ignored.has(id)) continue;
+      if (questLine.done.has(id) || questLine.ignored.has(id) || questLine.failed.has(id)) continue;
       questLine.ignored.add(id);
       quest.checked.delete(id);
       cascaded++;
@@ -5186,12 +5092,12 @@ function qlSetTaskIgnored(taskId, ignored) {
   }
 
   saveQuestCfg();
-  refreshQuests(); // 默认不显示「不想做/失败」的任务，这一行马上从列表里消失
+  refreshQuests(); // 默认不显示「不想做」的任务，这一行马上从列表里消失
   // 任务线弹窗开着就一起重画 —— 它按 questLine.ignored 画红色删除线，
-  // 不重画的话点了「不想做/失败」任务线里毫无变化（用户 2026-11-15 报的）。
+  // 不重画的话点了「不想做」任务线里毫无变化（用户 2026-11-15 报的）。
   qlRepaintSoon();
   // 一下连带几十个任务，不说一句用户会以为任务数据丢了
-  if (cascaded) storyToast(`已连带把这条线后面的 ${cascaded} 个任务一起标成「不想做/失败」`);
+  if (cascaded) storyToast(`已连带把这条线后面的 ${cascaded} 个任务一起标成「不想做」`);
   return true;
 }
 
@@ -5234,7 +5140,12 @@ function qlSetTaskDone(taskId, done, { silent = false, at = null, cascade = true
   if (ids.some((id) => questLine.done.has(id)) === want) return false;
   const doneBefore = new Set(questLine.done);   // 用来找"这次刚标上的"，好让它们先露个脸
   for (const id of ids) {
-    if (want) { questLine.done.add(id); questLine.skip.delete(id); }
+    if (want) {
+      questLine.done.add(id);
+      questLine.skip.delete(id);
+      questLine.failed.delete(id);
+      questLine.ignored.delete(id);
+    }
     else { questLine.done.delete(id); questLine.skip.add(id); }
   }
   // 完成 = 前置按定义也做完了。放在这里而不是各个按钮里，是为了"所有任务"都成立：
@@ -5276,7 +5187,7 @@ function qlSetTaskDone(taskId, done, { silent = false, at = null, cascade = true
  *
  * 判定全在 quest-lines.js 的 activeShiftOnDone（纯函数，可单测）：
  * 取消这一环的**所有别名 id**（同一任务在 dump 里可能有多份记录），
- * 勾上"这环之后第一个没做完、也没标不想做/失败"的环节（跳着做任务时不会把你勾回前面去）。
+ * 勾上"这环之后第一个没做完、也没标不想做"的环节（跳着做任务时不会把你勾回前面去）。
  * 归堆组（猎人之路那种按名字归堆、彼此没先后关系）没有"下一环"，只取消勾选。
  *
  * **最后一环是特例**（用户原话 2026-11-11）："如果任务线中，一整条线最后的任务点击了完成，
@@ -5290,7 +5201,7 @@ function qlAdvanceActive(taskId) {
   if (QUEST_LINE_DETACHED) return false; // 剥离态：不把任务栏勾选挪到下一环
   const hit = qlStepOf(taskId);
   if (!hit) return false;
-  const shift = activeShiftOnDone(hit.line, taskId, questLine.done, questLine.ignored);
+  const shift = activeShiftOnDone(hit.line, taskId, questLine.done, qlInactiveIds());
   let changed = false;
   for (const id of shift.uncheck) if (setQuestChecked(id, false)) changed = true;
   if (shift.check && setQuestChecked(shift.check, true)) changed = true;
@@ -5298,7 +5209,10 @@ function qlAdvanceActive(taskId) {
     for (const t of hit.line.tasks) {
       const ids = t.ids && t.ids.length ? t.ids : [t.id];
       if (ids.some((id) => questLine.done.has(id))) continue;
-      for (const id of ids) { questLine.done.add(id); questLine.skip.delete(id); }
+      for (const id of ids) {
+        if (questLine.failed.has(id) || questLine.ignored.has(id)) continue;
+        questLine.done.add(id); questLine.skip.delete(id);
+      }
       changed = true;
     }
   }
@@ -5317,8 +5231,8 @@ function qlRevealNext(prevTaskId) {
   if (QUEST_LINE_DETACHED) return; // 剥离态：没有任务线可亮
   const hit = qlStepOf(prevTaskId);
   if (!hit || !hit.line) return;
-  const next = nextStepOf(hit.line, questLine.done, questLine.ignored);
-  if (!next) return; // 整条线做完了 / 后面全是「不想做/失败」：没什么可标的
+  const next = nextStepOf(hit.line, questLine.done, qlInactiveIds());
+  if (!next) return; // 整条线做完了 / 后面全是「不想做」：没什么可标的
   const row = qlStepEl(next);
   if (!row) return;  // 被自动隐藏或这条线没显示出来
   const box = $('#ql-list');
@@ -5400,6 +5314,7 @@ function qlMarkPrereqs(taskId) {
     // "出于好奇点完成，前置化学品-4 不起效果……完成一个后置就应该算成功"。
     // 道理上也是：点了后续的「完成」，前置按定义必然已经做完；skip 只该拦"自动推断"，
     // 不该拦用户明确点下的完成动作（qlSetTaskDone 会顺手把 skip 清掉）。
+    if (questLine.failed.has(id) || questLine.ignored.has(id)) continue;
     if (qlSetTaskDone(id, true, { silent: true, cascade: false })) n++;
   }
   return n;
@@ -5414,8 +5329,8 @@ function qlMarkPrereqs(taskId) {
  *
  * 后面那些环怎么找：`qlDownstreamIds()` —— 同一条顺序线上排在后面的环节
  * **+ requires 图的后继闭包**（跨线的硬前置，比如某条线的前置挂在另一条线的任务上）。
- * 和「不想做/失败」的连带用的是同一个函数，两个动作的波及范围必须一致，否则用户会看到
- * "标不想做/失败会连带 6 个、取消已完成只连带 4 个"这种莫名其妙的差别。
+ * 和「不想做」的连带用的是同一个函数，两个动作的波及范围必须一致，否则用户会看到
+ * "标不想做会连带 6 个、取消已完成只连带 4 个"这种莫名其妙的差别。
  *
  * 连带取消的环**一律写进 skip 黑名单**：不写的话，qlSyncFromActive 下一次推断
  * （"任务栏里第一个还在做的环节之前都算做完"）会立刻把它们又勾回来 ——
@@ -5459,7 +5374,7 @@ function renderQuestLines() {
   const sig = [
     questLine.query, questLine.showSingle ? 1 : 0, questLine.autoHide ? 1 : 0,
     [...questLine.done].sort().join(','), [...activeIds].sort().join(','),
-    [...questLine.expanded].sort().join(','), [...questLine.ignored].sort().join(','),
+    [...questLine.expanded].sort().join(','), [...questLine.ignored].sort().join(','), [...questLine.failed].sort().join(','),
   ].join('#');
   if (questLine.listSig === sig && box.childElementCount) return;
   questLine.listSig = sig;
@@ -5485,23 +5400,25 @@ function renderQuestLines() {
     const rows = [];
     // 这条线"下一个该做"的环节：点完一环之后要自动标出来的就是它（用户要求）。
     // 归堆组返回 null（彼此没有先后关系，标"下一个"是凭空造顺序）。
-    const nextStep = nextStepOf(line, questLine.done, questLine.ignored);
+    const nextStep = nextStepOf(line, questLine.done, qlInactiveIds());
     line.tasks.forEach((t, i) => {
       const ids = t.ids && t.ids.length ? t.ids : [String(t.id)];
       const done = ids.some((id) => questLine.done.has(id));
       const active = ids.some((id) => activeIds.has(id));
       const checked = ids.some((id) => quest.checked.has(id));
-      // 「不想做/失败」：这一环已经放弃了（`qlSetTaskIgnored` 写的那个集合）。
+      // 「不想做」：这一环已经放弃了（`qlSetTaskIgnored` 写的那个集合）。
       // 和 done 完全独立 —— 放弃不等于做完，做完也不等于放弃，两个标记可以同时不存在，
       // 但不会同时存在（标放弃时会顺手取消勾选，标完成时不动 ignored）。
       const ignored = ids.some((id) => questLine.ignored.has(id));
+      const failed = ids.some(id => questLine.failed.has(id));
       const isNext = nextStep === t;
       if (done && questLine.autoHide && !(questLine.justDone && ids.some((id) => questLine.justDone.has(id)))) return;
       const tags = [
         isNext ? '<span class="ql-tag next">下一个</span>' : '',
         active ? '<span class="ql-tag now">进行中</span>' : '',
         done ? '<span class="ql-tag done">已完成</span>' : '',
-        ignored ? '<span class="ql-tag ignored">不想做/失败</span>' : '',
+        ignored ? '<span class="ql-tag ignored">不想做</span>' : '',
+        failed ? '<span class="ql-tag ignored">失败</span>' : '',
         t.level ? `<span class="ql-tag lv">Lv${t.level}</span>` : '',
       ].filter(Boolean).join('');
       rows.push(`<div class="ql-step${done ? ' done' : ''}${active ? ' active' : ''}${isNext ? ' next' : ''}${ignored ? ' ignored' : ''}" data-task="${escapeHtml(t.id)}"${isNext ? ' data-next="1"' : ''} title="点这一行 = 在左边任务栏里定位它">
@@ -5514,7 +5431,7 @@ function renderQuestLines() {
           <span class="ql-step-tags">${tags}</span>
         </span>
         <span class="ql-step-actions">
-          <button type="button" class="quest-ignore-btn${ignored ? ' on' : ''}" data-toggle-ignore="${escapeHtml(t.id)}" title="${ignored ? '撤销「不想做/失败」：这一环回到列表里（勾选不会自动加回来）' : '不想做/失败：放弃这一环，连带取消勾选并从任务列表里去掉（筛选里打开「不想做/失败」能看回来）'}">${ignored ? '撤销' : '不想做/失败'}</button>
+          <button type="button" class="quest-ignore-btn${ignored ? ' on' : ''}" data-toggle-ignore="${escapeHtml(t.id)}" title="${ignored ? '撤销「不想做」：这一环回到列表里（勾选不会自动加回来）' : '不想做：放弃这一环，连带取消勾选并从任务列表里去掉（筛选里打开「不想做」能看回来）'}">${ignored ? '撤销' : '不想做'}</button>
           <button type="button" class="ql-done-btn${done ? ' on' : ''}" data-toggle-done="${escapeHtml(t.id)}" title="${done ? '取消「已完成」（这一环回到未完成）' : '手动把这一环记成已完成'}">${done ? '取消' : '完成'}</button>
         </span>
       </div>`);
@@ -5571,7 +5488,7 @@ function renderQuestLines() {
       qlRender();
     });
   }
-  // 每环右下角那颗小的「不想做/失败 / 撤销」（用户要求："任务线'完成'左侧加一个小的'不想做/失败'"）。
+  // 每环右下角那颗小的「不想做 / 撤销」（用户要求："任务线'完成'左侧加一个小的'不想做'"）。
   // 走的是和任务行明细左下角那颗**同一个入口** `qlSetTaskIgnored`：
   // 顺手取消勾选（地图上不再画它的地点）+ 把这条线后面的环节一起标成放弃（那才是"放弃"的意思）。
   // 撤销只是把 ignored 摘掉，**不会**把勾选加回来 —— 当初是用户自己勾的，得他自己再勾一次。
@@ -5581,9 +5498,9 @@ function renderQuestLines() {
       const id = btn.getAttribute('data-toggle-ignore');
       const want = !qlIsIgnored(id);
       if (!qlSetTaskIgnored(id, want)) return;
-      // qlSetTaskIgnored 内部只刷了左边任务栏；这边这一环的「不想做/失败」标签/按钮文案也得跟着变
+      // qlSetTaskIgnored 内部只刷了左边任务栏；这边这一环的「不想做」标签/按钮文案也得跟着变
       qlRender();
-      if (want) flashQuestStat('已标「不想做/失败」 · 已取消勾选，地图上不再画它（筛选里打开「不想做/失败」能看回来）');
+      if (want) flashQuestStat('已移至「不想做」');
     });
   }
   // 每环右侧的「完成 / 撤销」按钮（比勾选框好点，手不用瞄准那个小方块）
@@ -5677,7 +5594,7 @@ function qlEnsureGraph() {
  *
  * 任务线里的「进行中 / 已完成 / 不想做失败」全是按 quest.checked / questLine.done /
  * questLine.ignored 现算的 —— 任何一处改了这几套集合，弹窗开着就必须重画一次，
- * 否则界面上毫无变化（用户 2026-11-15 连着报了两处：点「清空」、点「不想做/失败」）。
+ * 否则界面上毫无变化（用户 2026-11-15 连着报了两处：点「清空」、点「不想做」）。
  * 用定时器合并：批量勾选 500 个任务也只会重画一次。
  */
 let qlRepaintTimer = null;
@@ -5949,7 +5866,7 @@ function qgPaint() {
   for (const n of L.nodes) {
     const done = questLine.done.has(n.id);
     const active = quest.checked.has(n.id);
-    // 用户 2026-11-15："如果是不想做/失败，任务线内的任务上画类似于「已完成」的线，但是是红色的"
+    // 用户 2026-11-15："如果是不想做，任务线内的任务上画类似于「已完成」的线，但是是红色的"
     const ignored = questLine.ignored.has(n.id);
     const cls = ['qg-node'];
     if (done) cls.push('done');
@@ -5960,7 +5877,7 @@ function qgPaint() {
     // 单步那块是下一帧才插的，插完不会再扫一遍高亮 —— 选中态直接烘进 class
     if (n.single && focusId === n.id) cls.push('focus');
     const title = [n.name, n.traderName, n.level ? `Lv${n.level}` : '', n.single ? '单步任务（没有前置/后继）' : '',
-      done ? '已完成' : '', active ? '任务栏里还在' : '', ignored ? '不想做/失败' : '']
+      done ? '已完成' : '', active ? '任务栏里还在' : '', ignored ? '不想做' : questLine.failed.has(n.id) ? '失败' : '']
       .filter(Boolean).join(' · ');
     // 名字拆两栏：「湿活-3」「疗养之旅 - 6」「塔科夫神射手 - 5」这类"标题 - 后缀"的。
     // 2026-11-12："如果是 aaa-bbb，把 aaa 放在整个线前面吧" + "大字放在任务线前面，
@@ -6281,7 +6198,7 @@ function qgRenderBar() {
         <span class="qg-sel-actions">
           <button type="button" id="qg-locate" title="在左边任务栏里定位这个任务">定位</button>
           <button type="button" id="qg-clear" title="取消选中">取消选中</button>
-          <button type="button" id="qg-ignore" class="quest-ignore-btn${selIgnored ? ' on' : ''}" title="${selIgnored ? '撤销「不想做/失败」：这个任务回到列表里（勾选不会自动加回来）' : '不想做/失败：放弃这一环，连带取消勾选并从任务列表里去掉（筛选里打开「不想做/失败」能看回来）'}">${selIgnored ? '撤销' : '不想做/失败'}</button>
+          <button type="button" id="qg-ignore" class="quest-ignore-btn${selIgnored ? ' on' : ''}" title="${selIgnored ? '撤销「不想做」：这个任务回到列表里（勾选不会自动加回来）' : '不想做：放弃这一环，连带取消勾选并从任务列表里去掉（筛选里打开「不想做」能看回来）'}">${selIgnored ? '撤销' : '不想做'}</button>
           <button type="button" id="qg-done" class="ql-done-btn${selDone ? ' on' : ''}" title="${selDone ? '取消「已完成」（这一环回到未完成）' : '手动把这一环记成已完成（只记进度，不影响地图上的任务标记）'}">${selDone ? '取消' : '完成'}</button>
         </span>
       </div>`
@@ -6356,7 +6273,7 @@ function qgRenderBar() {
     qgApplyFocus();
     qgRenderBar();
   });
-  // 「不想做/失败」（在「完成」左边那颗小的）：和列表视图里那颗走同一个入口
+  // 「不想做」（在「完成」左边那颗小的）：和列表视图里那颗走同一个入口
   const ignoreBox = $('#qg-ignore');
   if (ignoreBox) ignoreBox.addEventListener('click', () => {
     const id = questLine.focus;
@@ -6364,9 +6281,9 @@ function qgRenderBar() {
     const want = !qlIsIgnored(id);
     if (!qlSetTaskIgnored(id, want)) return;
     // 放弃 = 它不再算"进行中"，图里画哪些节点可能要变（scopeAll 关着时按任务栏里的算），
-    // 所以整张重画一次；工具条也跟着换文案（不想做/失败 ↔ 撤销）
+    // 所以整张重画一次；工具条也跟着换文案（不想做 ↔ 撤销）
     renderQuestGraph();
-    if (want) flashQuestStat('已标「不想做/失败」 · 已取消勾选，地图上不再画它（筛选里打开「不想做/失败」能看回来）');
+    if (want) flashQuestStat('已移至「不想做」');
   });
   // 选中节点 -> 在左边任务栏里定位它（同样走 focusQuest 的 fromLine 分支，筛选会自动让路）
   const locateBtn = $('#qg-locate');
@@ -6628,23 +6545,7 @@ function qlInit() {
       qlRender();
     });
   }
-  const reset = $('#ql-reset');
-  if (reset) {
-    reset.addEventListener('click', () => {
-      // 用户 2026-11-15：重置也要把「不想做/失败」一起清掉 —— 否则清完任务线里还是红的
-      if (!questLine.done.size && !questLine.ignored.size) return;
-      const bits = [];
-      if (questLine.done.size) bits.push(`${questLine.done.size} 个「已完成」`);
-      if (questLine.ignored.size) bits.push(`${questLine.ignored.size} 个「不想做/失败」`);
-      if (!confirm(`清空全部 ${bits.join(' + ')}？（不影响任务面板里勾选的任务）`)) return;
-      questLine.done.clear();
-      questLine.skip.clear();
-      questLine.ignored.clear();   // 红色删除线也一起清掉
-      saveQuestCfg();
-      refreshQuests(); // 全部放回任务列表
-      qlRender();
-    });
-  }
+
 }
 
 // ---------------------------------------------------------------------------
@@ -6837,18 +6738,18 @@ function buildStoryIndex() {
   return index;
 }
 
-function saveStoryCfg() {
+function saveStoryCfg(immediate = false) {
   clearTimeout(story.saveTimer);
-  story.saveTimer = setTimeout(() => {
-    api.setConfig({
-      story: {
-        byMode: serializeStoryByMode(story.byMode),
-        // 老版本只读这两个字段（当前模式的镜像），留着不费事，也方便回退
-        checked: [...story.checked],
-        choices: { ...story.choices },
-      },
-    }).catch(() => {});
-  }, 400);
+  const persist = () => api.setConfig({
+    story: {
+      byMode: serializeStoryByMode(story.byMode),
+      // 老版本只读这两个字段（当前模式的镜像），留着不费事，也方便回退
+      checked: [...story.checked],
+      choices: { ...story.choices },
+    },
+  });
+  if (immediate) return persist();
+  story.saveTimer = setTimeout(() => persist().catch(() => {}), 400);
 }
 
 /**
@@ -7217,24 +7118,7 @@ function initStories() {
 
   const open = $('#story-open');
   if (open) open.addEventListener('click', storyOpen);
-  // 清空**本模式**的剧情进度（用户 2026-11-22）：老存档那份全局进度迁移时进了当前模式，
-  // 想换个模式重来就得有地方清。勾错了也用它。
-  const reset = $('#story-reset');
-  if (reset) {
-    reset.addEventListener('click', () => {
-      const mode = story.progressMode || normMode(state.gameMode);
-      const label = mode === 'regular' ? 'PVP' : mode === 'pvps' ? 'PVPS' : 'PVE';
-      const n = story.checked.size;
-      const c = Object.keys(story.choices).length;
-      if (!n && !c) return;
-      if (!confirm(`清空 ${label} 模式下的剧情进度？（${n} 个已勾选步骤${c ? ` + ${c} 处路线选择` : ''}，其它模式不受影响）`)) return;
-      story.checked.clear();                       // 指向 byMode[mode].checked 的同一个引用
-      for (const k of Object.keys(story.choices)) delete story.choices[k];
-      saveStoryCfg();
-      renderStoryList();
-      storyToast(`已清空 ${label} 模式的剧情进度`);
-    });
-  }
+  $('#story-reset').addEventListener('click', clearSettingsStory);
   const close = $('#story-close');
   if (close) close.addEventListener('click', storyClose);
   const back = $('#story-back');
@@ -7441,6 +7325,7 @@ function saveQuestCfg(immediate = false) {
         carryOpen: quest.ui.carryOpen !== false,
         // 任务线：展开的线 + 视图偏好（进度在 byMode 里，见上）
         showIgnored: Boolean(quest.ui.showIgnored),
+        showFailed: Boolean(quest.ui.showFailed),
         lineExpanded: [...questLine.expanded],
         lineAutoHide: questLine.autoHide !== false,
         lineSingle: Boolean(questLine.showSingle),
@@ -7454,37 +7339,25 @@ function saveQuestCfg(immediate = false) {
 
 let questItemSubmission = Promise.resolve();
 
-function setQuestItemSubmitted(questId, objectiveId, value) {
-  const progress = quest.completedObjectives;
-  const partial = quest.objectiveSubmittedCounts;
+// 收集面板只允许已接任务上交。目标详情也能为尚未勾选的任务手记进度。
+function setQuestItemSubmitted(questId, objectiveId, value, manual = false) {
+  const progress = quest.byMode[quest.progressMode];
+  const epoch = state.questEpoch;
   const operation = questItemSubmission.then(async () => {
-    if (quest.completedObjectives !== progress || !quest.checked.has(questId) || questLine.done.has(questId)) {
+    if (quest.completedObjectives !== progress.completedObjectives || (!manual && !quest.checked.has(questId)) || questLine.done.has(questId)) {
       throw new Error('任务状态已变化');
     }
     const objective = quest.tasksById.get(questId)?.objectives?.find(candidate => candidate.id === objectiveId);
-    const total = objective?.count;
-    if (!Number.isSafeInteger(total) || total < 1) throw new Error('任务目标已变化');
-    const count = typeof value === 'boolean' ? (value ? total : 0) : value;
-    if (!Number.isSafeInteger(count) || count < 0 || count > total) throw new Error('无效的上交数量');
-    const previous = progress.has(objectiveId);
-    const previousCount = partial.get(objectiveId);
-    if (count === total) progress.add(objectiveId);
-    else progress.delete(objectiveId);
-    if (count > 0 && count < total) partial.set(objectiveId, count);
-    else partial.delete(objectiveId);
-    try {
-      await saveQuestCfg(true);
-    } catch (error) {
-      if (previous) progress.add(objectiveId);
-      else progress.delete(objectiveId);
-      if (previousCount) partial.set(objectiveId, previousCount);
-      else partial.delete(objectiveId);
-      throw error;
-    }
+    if (!objective) throw new Error('任务目标已变化');
+    await saveObjectiveCount(progress, objective, value, () => saveQuestCfg(true));
+    if (quest.completedObjectives !== progress.completedObjectives) return;
+    if (epoch === state.questEpoch && quest.completedObjectives.has(objectiveId) && quest.hiddenObjectives.delete(objectiveId)) publishQuestPlan();
     syncQuestLayer();
     renderQuestCarry();
     renderTaskRoute();
-    for (const objectives of document.querySelectorAll('.quest-objectives')) objectives.refreshGroups?.();
+    for (const panel of document.querySelectorAll('.quest-objectives')) {
+      if (panel.dataset.taskId === questId) panel.refreshGroups?.();
+    }
   });
   questItemSubmission = operation.catch(() => {});
   return operation;
@@ -7498,6 +7371,7 @@ let routeActive = false;
 let routeStart = null;
 let localRouteSignature = null;
 let routeEnd;
+let routeOptions = [];
 let lastRoutePositionKey = null;
 let nextRouteStop = null;
 let nearbySpawnCard = null;
@@ -7559,7 +7433,9 @@ function clearTaskRoute() {
   nextRouteStop = null;
   const endSelect = $('#route-end');
   endSelect.value = 'auto';
-  endSelect.options[2].hidden = true;
+  routeOptions = [];
+  delete endSelect.dataset.options;
+  endSelect.options.length = 2;
   setTaskRouteVisible(false);
   view.cancelRouteStartPick();
   view.clearRoute();
@@ -7589,6 +7465,7 @@ function routePoint(point, label) {
 function startTaskRoute() {
   if (!state.detail || view.drawMode) return;
   setTaskRouteVisible(true);
+  if (!routeStart) refreshRouteOptions();
   if (isRoutePoint(view.player)) {
     routeStart = routePoint(view.player, '当前位置');
     renderTaskRoute();
@@ -7610,13 +7487,24 @@ function renderTaskRoute() {
   if (nearbySpawnCard) nearbySpawnCard.update(nearbyTaskSpawns({
     position: view.player, detail: state.detail, points: tasks.filter(point => point.isSpawn),
   }));
-  if (!routeActive || !routeStart) return;
+  if (!routeActive) return;
+  const { extracts, faction } = refreshRouteOptions();
+  if (!routeStart) return;
+  const plan = planRoute({ start: routeStart, tasks, extracts, faction, end: routeEnd });
+  if (!plan) return;
+  drawRoutePlan(plan, mapId);
+}
+
+// Starting without a known position must still allow choosing the destination first.
+function refreshRouteOptions() {
+  const mapId = currentMapId();
   const rawExtracts = (state.detail.extracts || []).filter(Boolean);
   const statuses = raidExtractStatuses(state.raidExtracts, mapId);
   const extracts = mergeExtractFactions(rawExtracts).filter(e => isRoutePoint(e.position)).map(e => {
     const status = raidExtractStatus(statuses, extractMarkerIds(e, rawExtracts));
     // OCR 读到的是自己的撤离列表，阵营下拉只用于未知时的静态回退。
-    return { ...routePoint(e.position, e.name), faction: statuses ? 'shared' : e.faction,
+    return { ...routePoint(e.position, e.name), exitKey: `${e.id}:${e.position.x}:${e.position.z}`,
+      caption: [e.name, e.conditionShort].filter(Boolean).join(' · '), faction: statuses ? 'shared' : e.faction,
       status, available: status ? status === 'available' : e.available !== false };
   });
   const factionSelect = $('#route-faction');
@@ -7624,11 +7512,21 @@ function renderTaskRoute() {
   const availability = $('#route-available');
   availability.hidden = !statuses;
   availability.textContent = statuses ? `本局可撤离 ${extracts.filter(e => e.status === 'available').length} 处` : '';
-  const plan = planRoute({ start: routeStart, tasks, extracts, faction: factionSelect.value, end: routeEnd });
-  if (!plan) return;
+  routeOptions = extracts.filter(e => extractForFaction(e, factionSelect.value));
   const endSelect = $('#route-end');
-  endSelect.options[2].hidden = !routeEnd;
-  if (routeEnd) endSelect.options[2].textContent = `终点 · ${routeEnd.label}`;
+  const signature = JSON.stringify(routeOptions.map(e => [e.exitKey, e.caption]));
+  if (endSelect.dataset.options !== signature) {
+    endSelect.options.length = 2;
+    for (const e of routeOptions) endSelect.add(new Option(e.caption, e.exitKey));
+    endSelect.dataset.options = signature;
+  }
+  // Recheck on OCR changes. An invalid fixed endpoint must not bypass eligibility.
+  if (routeEnd) routeEnd = routeOptions.find(e => e.exitKey === routeEnd.exitKey);
+  endSelect.value = routeEnd === null ? 'none' : routeEnd?.exitKey ?? 'auto';
+  return { extracts, faction: factionSelect.value };
+}
+
+function drawRoutePlan(plan, mapId) {
   const next = plan.points[1];
   nextRouteStop = next?.spawnKey ? next : null;
   $('#route-progress').hidden = !nextRouteStop;
@@ -7784,7 +7682,7 @@ function updateQuestGroupCount(row) {
 /** 轻量刷新状态栏的勾选数（勾选时不重算 filtered，只改数字） */
 function refreshQuestStatLight() {
   const stat = $('#quest-stat');
-  if (stat) stat.textContent = stat.textContent.replace(/已勾选 \d+/, `已勾选 ${quest.checked.size}`);
+  if (stat) stat.textContent = stat.textContent.replace(/我已接 \d+/, `我已接 ${quest.checked.size}`);
 }
 
 function refreshQuests({ listOnly = false } = {}) {
@@ -7827,8 +7725,10 @@ function refreshQuests({ listOnly = false } = {}) {
     // 已完成的任务默认从列表里隐掉（勾选没动，地图上照旧画）
     doneIds: questLine.done,
     showDone: Boolean(quest.ui.showDone),
-    // 「不想做/失败」同理：默认隐掉，打开筛选才看得到（那是撤销的地方）
+    // 「不想做」同理：默认隐掉，打开筛选才看得到（那是撤销的地方）
     ignoredIds: questLine.ignored,
+    failedIds: questLine.failed,
+    showFailed: Boolean(quest.ui.showFailed),
     showIgnored: Boolean(quest.ui.showIgnored),
   };
   let filtered = filterTasks(tasks, quest.tradersById, filterOpts);
@@ -7836,18 +7736,16 @@ function refreshQuests({ listOnly = false } = {}) {
     const context = questRequirementContext();
     filtered = filtered.filter(task => task.wikiRequirements?.tier === quest.requirementTier && isQuestAvailable(task, context));
   }
-  // 列表空了但"其实只是被已完成/不想做/失败筛掉了"：得说清楚，否则用户以为任务数据丢了。
-  // 注意这两个开关现在是"只看"语义（见 filterTasks 的注释），所以只在**都没开**时才提示，
-  // 否则用户已经在看那份清单了，再提示"点上面的已完成就能看回来"是自相矛盾的。
-  const noStatusFilter = !filterOpts.showDone && !filterOpts.showIgnored;
-  // 这两个数字只为了"列表空了但其实是已完成/不想做/失败被隐藏了"那句提示。
-  // 有搜索词时不光算它没用（空列表该说"没有匹配的任务"），而且要多跑两遍全量 filterTasks。
-  const hiddenDoneCount = (!filterOpts.query && !filtered.length && noStatusFilter && filterOpts.doneIds.size)
-    ? filterTasks(tasks, quest.tradersById, { ...filterOpts, showDone: true }).length
-    : 0;
-  const hiddenIgnoredCount = (!filterOpts.query && !filtered.length && noStatusFilter && filterOpts.ignoredIds.size)
-    ? filterTasks(tasks, quest.tradersById, { ...filterOpts, showIgnored: true }).length
-    : 0;
+  // 只有空列表才需要再检查是不是被归档筛选隐藏了。
+  const statuses = [
+    ['showDone', '已完成', filterOpts.doneIds], ['showIgnored', '不想做', filterOpts.ignoredIds],
+    ['showFailed', '失败', filterOpts.failedIds],
+  ];
+  const selected = statuses.filter(([key]) => filterOpts[key]);
+  const hidden = !filterOpts.query && !filtered.length && !selected.length ? statuses.flatMap(([key, name, ids]) => {
+    const count = ids.size && filterTasks(tasks, quest.tradersById, { ...filterOpts, [key]: true }).length;
+    return count ? [`${name} ${count}`] : [];
+  }) : [];
   let drawn;
   if (listOnly && quest.lastDrawn != null) {
     drawn = quest.lastDrawn;   // 搜索只改列表：地图那一坨一个都不重算
@@ -7864,23 +7762,16 @@ function refreshQuests({ listOnly = false } = {}) {
     list.innerHTML = '<div class="quest-empty">任务数据没有加载出来，请重新打开程序试试。</div>';
   } else if (!filtered.length) {
     let hint;
-    if (hiddenDoneCount || hiddenIgnoredCount) {
-      const parts = [];
-      if (hiddenDoneCount) parts.push(`${hiddenDoneCount} 个<b>已完成</b>`);
-      if (hiddenIgnoredCount) parts.push(`${hiddenIgnoredCount} 个<b>不想做/失败</b>`);
-      hint = `当前筛选下只剩 ${parts.join(' / ')} 的任务，它们默认被隐藏了。<br>点上面的「已完成」/「不想做/失败」可以单独看那份清单。`;
-    } else if (!noStatusFilter) {
-      // 已经开着一个状态筛选，但这份清单是空的：别说"被隐藏了"，直接告诉他这份清单里没有
-      const which = quest.ui.showDone && quest.ui.showIgnored ? '已完成 / 不想做/失败' : (quest.ui.showDone ? '已完成' : '不想做/失败');
-      hint = `「${which}」清单里没有符合当前筛选的任务。<br>这类清单只显示被标成该状态的任务，试试关掉"本图"或"有地点"。`;
+    if (hidden.length) {
+      hint = `仅有已归档任务（${hidden.join(' · ')}）。点对应筛选查看。`;
+    } else if (selected.length) {
+      hint = `「${selected.map(([, name]) => name).join(' / ')}」中没有匹配项，试试取消其他筛选。`;
     } else if (quest.ui.checkedOnly && quest.ui.peerCheckedOnly) {
-      hint = '我和队友没有"都勾选"的任务。<br>两个筛选都开着时 = 只看交集（想看我或队友勾的，关掉其中一个）。';
+      hint = '没有共同接取的任务。取消一个已接筛选可单独查看。';
     } else if (quest.ui.peerCheckedOnly) {
-      hint = peerIdx.ids.size
-        ? '队友勾选的任务里没有符合当前筛选的。<br>试试关掉"本图"或"有地点"。'
-        : '还没有看到队友勾选的任务。<br>需要三件事同时成立：房间联机已连上、服务端支持共享勾选（新服务端）、队友那边确实勾了任务。';
+      hint = peerIdx.ids.size ? '队友已接任务中没有匹配项。' : '尚未收到队友已接任务，请检查联机和任务共享。';
     } else if (quest.ui.checkedOnly) {
-      hint = '还没有勾选任何任务。<br>取消"已勾选"筛选，搜索任务名后点左侧方框勾选。';
+      hint = '没有匹配的已接任务。取消「我已接」后可搜索并接取。';
     } else {
       hint = (quest.ui.mapOnly !== false && mapId) ? '当前地图没有符合筛选的任务。<br>试试关掉"本图"或"有地点"。' : '没有匹配的任务，换个关键词试试。';
     }
@@ -7911,8 +7802,8 @@ function refreshQuests({ listOnly = false } = {}) {
     return t && mapId && (t.maps || []).includes(mapId);
   }).length;
   $('#quest-stat').textContent = mapName
-    ? `匹配 ${filtered.length} 个 · 已勾选 ${quest.checked.size}（本图 ${checkedOnMap}）${peerIdx.ids.size ? ` · 队友勾选 ${peerIdx.ids.size}` : ''} · 画了 ${drawn}`
-    : `共 ${tasks.length} 个任务 · 已勾选 ${quest.checked.size}（等待识别地图）`;
+    ? `匹配 ${filtered.length} · 我已接 ${quest.checked.size}（本图 ${checkedOnMap}）${peerIdx.ids.size ? ` · 队友已接 ${peerIdx.ids.size}` : ''} · 已标 ${drawn}`
+    : `共 ${tasks.length} 个任务 · 我已接 ${quest.checked.size}（等待识别地图）`;
   // 以前这里还有一条横幅（"勾选的 N 个任务在这张图上没有位置 · 切到 XX · 另有 M 个任务
   // 公开数据里没有坐标"）。用户原话（2026-11-11）："把任务栏里面的『勾选的xx任务在这张图上
   // 没有位置  切到xxx 另有xx个任务公开数据里没有坐标』去掉"。
@@ -8038,7 +7929,7 @@ function questRow(task, mapId, opts = {}) {
   box.addEventListener('change', () => {
     setQuestChecked(task.id, box.checked);
     row.classList.toggle('checked', box.checked);
-    if (quest.ui.checkedOnly) {
+    if (quest.ui.checkedOnly || quest.ui.showIgnored || quest.ui.showFailed) {
       // 「只看已勾选」开着：勾掉一个它就该从列表里消失，只能重画
       refreshQuests();
     } else {
@@ -8103,11 +7994,11 @@ function questRow(task, mapId, opts = {}) {
   const mineChecked = quest.checked.has(task.id);
   const peerOwners = [...questOwnersOf(task.id)].filter(Boolean);
   const selfColor = memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR;
-  const ownerBadge = (mineChecked ? `<span class="qbadge mine" style="color:${selfColor};border-color:${selfColor}99" title="我自己勾选的">我</span>` : '')
+  const ownerBadge = (mineChecked ? `<span class="qbadge mine" style="color:${selfColor};border-color:${selfColor}99" title="我已接">我</span>` : '')
     + peerOwners.map((pid) => {
       const nm = peerNameOf(pid);
       const col = effectiveMemberColor(state.room?.peers?.find(peer => peer.id === pid) || { id: pid });
-      return `<span class="qbadge peer" style="color:${col};border-color:${col}99" title="${escapeHtml(nm)} 勾选的（展开看详情）">${escapeHtml(peerShortName(nm))}</span>`;
+      return `<span class="qbadge peer" style="color:${col};border-color:${col}99" title="${escapeHtml(nm)} 已接（展开看详情）">${escapeHtml(peerShortName(nm))}</span>`;
     }).join('');
   badges.innerHTML = `
     ${opts.showTrader ? `<span class="qbadge trader" title="发布这个任务的商人">${escapeHtml(traderDisplayName(quest.tradersById.get(task.trader), state.cfg?.communityNames !== false) || '其他')}</span>` : ''}
@@ -8302,7 +8193,7 @@ function questObjectives(task, mapId, focus = null) {
   const panel = document.createElement('section');
   panel.className = 'quest-objectives';
   panel.dataset.taskId = task.id;
-  const model = questObjectiveModel(task, mapId);
+  const model = compactObjectiveModel(questObjectiveModel(task, mapId), mapId);
   const toolbar = document.createElement('div');
   toolbar.className = 'quest-objectives-toolbar';
   const heading = document.createElement('strong');
@@ -8335,24 +8226,28 @@ function questObjectives(task, mapId, focus = null) {
     const actions = document.createElement('div');
     actions.className = 'quest-obj-actions';
     if (o.id && !questLine.done?.has(task.id)) {
-      const skip = document.createElement('button');
-      skip.type = 'button';
-      skip.className = 'quest-skip';
-      skip.textContent = quest.hiddenObjectives.has(o.id) ? '恢复本次' : '本次不去';
-      skip.disabled = Boolean(complete(entry));
-      skip.title = '仅从本次地图和要带清单中隐藏，切图或新局自动恢复';
-      skip.addEventListener('click', event => {
+      const participation = document.createElement('label');
+      participation.className = 'quest-participation';
+      participation.title = '取消后，本局地图、路线和携带清单会跳过这一项。切图或新局自动恢复。';
+      const include = document.createElement('input');
+      include.type = 'checkbox';
+      include.className = 'quest-skip';
+      include.checked = !quest.hiddenObjectives.has(o.id);
+      include.addEventListener('change', event => {
         event.stopPropagation();
-        if (!quest.hiddenObjectives.delete(o.id)) quest.hiddenObjectives.add(o.id);
+        if (include.checked) quest.hiddenObjectives.delete(o.id);
+        else quest.hiddenObjectives.add(o.id);
         publishQuestPlan();
         refreshQuests();
         refreshQuestCardForMap(true);
       });
-      actions.append(skip);
+      participation.append(include, '本局参与');
+      if (!complete(entry)) actions.append(participation);
     }
     const tag = document.createElement('span');
     tag.className = 'quest-obj-type';
-    tag.textContent = typeLabel(o.type) + (o.count > 1 ? ` ×${o.count}` : '');
+    const multi = o.id && Number.isSafeInteger(o.count) && o.count > 1 && !questLine.done.has(task.id);
+    tag.textContent = typeLabel(o.type) + (!multi && o.count > 1 ? ` ×${o.count}` : '');
     const txt = document.createElement('span');
     txt.className = 'quest-obj-text';
     txt.textContent = o.text || '（无描述）';
@@ -8379,24 +8274,50 @@ function questObjectives(task, mapId, focus = null) {
       const completeText = document.createElement('span');
       completeText.textContent = '已完成';
       label.append(doneBox, completeText);
+      let input;
+      const submit = async value => {
+        if (doneBox.disabled) return;
+        doneBox.disabled = true;
+        if (input) input.disabled = true;
+        try {
+          await setQuestItemSubmitted(task.id, o.id, value, true);
+        } catch {
+          doneBox.checked = quest.completedObjectives.has(o.id);
+          doneBox.disabled = false;
+          if (input) {
+            input.value = String(objectiveCount(quest, o));
+            input.disabled = false;
+          }
+          showQuestNotice('任务目标进度保存失败，请重试');
+        }
+      };
+      if (multi) {
+        const count = document.createElement('label');
+        count.className = 'quest-obj-count';
+        input = document.createElement('input');
+        input.type = 'number';
+        input.min = '0';
+        input.max = String(o.count);
+        input.step = '1';
+        input.value = String(objectiveCount(quest, o));
+        input.setAttribute('aria-label', `${o.text || typeLabel(o.type)} 已完成数量`);
+        input.addEventListener('keydown', event => {
+          event.stopPropagation();
+          if (event.key === 'Enter') { event.preventDefault(); input.blur(); }
+        });
+        input.addEventListener('change', () => {
+          const n = input.valueAsNumber;
+          if (!Number.isSafeInteger(n) || n < 0 || n > o.count) {
+            input.value = String(objectiveCount(quest, o));
+            showQuestNotice(`请输入 0 到 ${o.count} 之间的整数`);
+          } else if (n !== objectiveCount(quest, o)) void submit(n);
+        });
+        count.append('进度', input, ` / ${o.count}`);
+        actions.append(count);
+      }
       doneBox.addEventListener('click', e => {
         e.stopPropagation();
-        const progress = quest.completedObjectives;
-        const previous = progress.has(o.id);
-        doneBox.disabled = true;
-        if (doneBox.checked) progress.add(o.id);
-        else progress.delete(o.id);
-        saveQuestCfg(true).then(() => {
-          if (doneBox.checked && quest.hiddenObjectives.delete(o.id)) publishQuestPlan();
-          refreshQuests();
-          refreshQuestCardForMap(true);
-        }).catch(() => {
-          if (previous) progress.add(o.id);
-          else progress.delete(o.id);
-          doneBox.checked = previous;
-          doneBox.disabled = false;
-          showQuestNotice('任务目标状态保存失败，请重试');
-        });
+        void submit(doneBox.checked);
       });
       actions.appendChild(label);
     }
@@ -8418,7 +8339,7 @@ function questObjectives(task, mapId, focus = null) {
       bindQuestLocation(go, target.map, target, task, entry);
       actions.appendChild(go);
     }
-    if (!target && groupMap) {
+    if (!target && groupMap && !entry.shared) {
       const go = document.createElement('button');
       go.type = 'button';
       go.className = 'quest-obj-go';
@@ -8455,15 +8376,16 @@ function questObjectives(task, mapId, focus = null) {
     }
   }
   function render() {
-    const visibleModel = { ...model, entries: model.entries.filter(entry => !covered.has(entry.index)) };
+    // 通用计数已放入当前列表，不能再出现在每张地图或「未指定地图」下。
+    const visibleModel = { ...model, entries: model.entries.filter(entry => !entry.shared && !covered.has(entry.index)) };
     const groups = objectiveMapGroups(visibleModel, mapId, complete, focusedEntry?.index);
-    panel.hidden = covered.size > 0 && !visibleModel.entries.length;
+    panel.hidden = covered.size > 0 && covered.size === model.entries.length;
     if (focusedRows) {
       focusedRows.replaceChildren();
       renderEntry(focusedEntry, mapId, focusedRows, focus.point);
     }
     const opened = new Set(groupNodes.filter(node => node.open).map(node => `${node.dataset.mapId}:${node.dataset.completed}`));
-    heading.textContent = focus ? '其他任务目标' : `当前地图未完成目标（${groups.current.length}）`;
+    heading.textContent = focus ? '其他任务目标' : `待完成（${groups.current.length}）`;
     list.replaceChildren();
     groupNodes.length = 0;
     for (const entry of groups.current) renderEntry(entry, mapId, list);
@@ -8489,7 +8411,7 @@ function questObjectives(task, mapId, focus = null) {
       hint.className = 'quest-obj quest-obj-none';
       hint.textContent = `当前地图没有该任务的位置，可以切到：${otherLocatedMaps.map(map => mapNameOf(map.id)).join('、')}（见下方地图与目标跳转）`;
       list.appendChild(hint);
-    } else if (!groups.current.length && !focusedEntry) {
+    } else if (!groups.current.length && !focusedEntry && !groups.collapsed.length) {
       const none = document.createElement('div');
       none.className = 'quest-obj quest-obj-none';
       none.textContent = !model.entries.length ? '没有目标数据' : !mapId ? '尚未选择地图，请展开全部目标' : '当前地图没有未完成目标，其他目标可按地图展开';
@@ -8499,7 +8421,7 @@ function questObjectives(task, mapId, focus = null) {
   function updateToggle() {
     const allOpen = groupNodes.length > 0 && groupNodes.every(node => node.open);
     toggle.hidden = !groupNodes.length;
-    toggle.textContent = allOpen ? '收起其他地图及已完成目标' : '展开全部目标';
+    toggle.textContent = allOpen ? '收起其他目标' : '展开全部目标';
     toggle.setAttribute('aria-expanded', String(allOpen));
   }
   function revealObjective(entry, targetMap = null) {
@@ -8586,7 +8508,7 @@ function questObjectives(task, mapId, focus = null) {
     }
     menu.appendChild(group);
   }
-  const general = model.entries.filter(entry => !entry.maps.length);
+  const general = model.entries.filter(entry => !entry.shared && !entry.maps.length);
   let generalGroup = null;
   if (general.length) {
     const group = document.createElement('div');
@@ -8606,13 +8528,7 @@ function questObjectives(task, mapId, focus = null) {
     }
     menu.appendChild(group);
   }
-  if (!model.maps.length && !general.length) {
-    const none = document.createElement('div');
-    none.className = 'quest-obj-none';
-    none.textContent = '任务未指定地图或定位点';
-    menu.appendChild(none);
-  }
-  panel.appendChild(menu);
+  if (model.maps.length || general.length) panel.appendChild(menu);
   return panel;
 }
 
@@ -8647,7 +8563,7 @@ function questRequirementsFor(task) {
         quest.ui.levelMax = 0;
         $('#quest-level').value = '0';
         for (const [key, sel] of [['mapOnly', '#qc-map'], ['locationOnly', '#qc-loc'], ['checkedOnly', '#qc-checked'],
-          ['peerCheckedOnly', '#qc-peer'], ['showDone', '#qc-done'], ['showIgnored', '#qc-ignored']]) {
+          ['peerCheckedOnly', '#qc-peer'], ['showDone', '#qc-done'], ['showIgnored', '#qc-ignored'], ['showFailed', '#qc-failed']]) {
           quest.ui[key] = false;
           $(sel).classList.remove('active');
         }
@@ -8680,7 +8596,7 @@ function questDetail(task, mapId) {
     row.className = 'quest-obj quest-owner';
     const tag = document.createElement('span');
     tag.className = 'quest-obj-type';
-    tag.textContent = '谁勾选';
+    tag.textContent = '已接';
     const txt = document.createElement('span');
     txt.className = 'quest-obj-text';
     txt.textContent = questOwnersText(owners);
@@ -8690,27 +8606,38 @@ function questDetail(task, mapId) {
   const objectives = questObjectives(task, mapId);
   wrap.appendChild(objectives);
 
-  // 左下角「不想做/失败」：看完目标发现不打算做了，就地把它从列表里摘掉，不用再去翻筛选。
-  // 点下去会**顺手取消勾选**（地图上不再画它的地点、「本图要带」里也不再算它的钥匙/物品）。
-  // 只是那一刻的一次性动作：之后在列表里（筛选「不想做/失败」打开后）照样能再勾回来。
   const acts = document.createElement('div');
   acts.className = 'quest-detail-actions';
   const ignored = questLine.ignored.has(task.id);
+  const failed = questLine.failed.has(task.id);
   const skipBtn = document.createElement('button');
   skipBtn.type = 'button';
   skipBtn.className = 'quest-ignore-btn' + (ignored ? ' on' : '');
-  skipBtn.textContent = ignored ? '已标「不想做/失败」，点一下恢复' : '不想做/失败';
-  skipBtn.title = ignored
-    ? '恢复：让它回到任务列表（勾选不会自动加回来，需要的话自己再勾一次）'
-    : '不想做/失败：取消勾选并把它从任务列表里去掉（筛选里打开「不想做/失败」能看回来，之后还能再勾）';
-  skipBtn.addEventListener('click', (e) => {
-    e.stopPropagation(); // 别把这一行收起/展开
-    const want = !questLine.ignored.has(task.id);
-    if (!qlSetTaskIgnored(task.id, want)) return;
-    // 标完这一行就从列表里消失了，不提示一句会像"点丢了"
-    if (want) flashQuestStat('已标「不想做/失败」 · 已取消勾选，地图上不再画它（筛选里打开「不想做/失败」能看回来）');
+  skipBtn.textContent = ignored ? '撤销不想做' : '不想做';
+  skipBtn.title = ignored ? '恢复本任务，后续任务可分别恢复' : '取消接取，并连同未完成的后续任务一起隐藏';
+  skipBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    if (qlSetTaskIgnored(task.id, !ignored) && !ignored) flashQuestStat('已移至「不想做」');
   });
-  acts.appendChild(skipBtn);
+  const failBtn = document.createElement('button');
+  failBtn.type = 'button';
+  failBtn.className = 'quest-ignore-btn quest-fail-btn' + (failed ? ' on' : '');
+  failBtn.textContent = failed ? '撤销失败' : '标记失败';
+  failBtn.title = failed ? '恢复本任务，可重新接取' : '仅标记本任务失败，不影响后续任务';
+  failBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    if (failed) questLine.failed.delete(task.id);
+    else {
+      quest.checked.delete(task.id);
+      questLine.ignored.delete(task.id);
+      questLine.failed.add(task.id);
+    }
+    saveQuestCfg();
+    refreshQuests();
+    qlRepaintSoon();
+    flashQuestStat(failed ? '已撤销失败' : '已移至「失败」');
+  });
+  if (!questLine.done.has(task.id)) acts.append(skipBtn, failBtn);
   wrap.appendChild(acts);
 
   return wrap;
@@ -8835,9 +8762,10 @@ function carryControl(chip, key, mapId) {
     publishQuestPlan();
     renderQuestCarry();
   });
-  label.append(check, '我已带');
+  label.append(check, check.checked ? '撤销' : '我已带');
+  row.dataset.carried = String(check.checked);
   row.append(chip, label);
-  const names = sortPeers(state.room?.peers).filter(p => p.plan?.map === mapId && p.plan.carried.includes(key))
+  const names = sortPeers(state.room?.peers).filter(p => p.plan?.map === mapId && p.plan.carried?.includes(key))
     .map(p => peerNameOf(p.id));
   if (names.length) {
     const who = document.createElement('span');
@@ -8887,6 +8815,13 @@ function renderQuestCarry() {
   const visible = bring.members.filter(member => picker.value === 'team' || member.id === picker.value);
 
   const frag = document.createDocumentFragment();
+  const packed = document.createElement('details');
+  packed.className = 'qcarry-packed';
+  packed.open = Boolean(body.querySelector('.qcarry-packed')?.open);
+  const summary = document.createElement('summary');
+  packed.append(summary);
+  let packedCount = 0;
+  let remaining = 0;
   const chipsRow = (label, chips, color) => {
     const row = document.createElement('div');
     row.className = 'qcarry-row';
@@ -8902,6 +8837,15 @@ function renderQuestCarry() {
     return row;
   };
 
+  const appendGroup = (label, chips, color) => {
+    const pending = chips.filter(row => row.dataset.carried !== 'true');
+    const carried = chips.filter(row => row.dataset.carried === 'true');
+    remaining += pending.length;
+    packedCount += carried.length;
+    if (pending.length) frag.appendChild(chipsRow(label, pending, color));
+    if (carried.length) packed.appendChild(chipsRow(label, carried, color));
+  };
+
   if (bring.keys.length) {
     // 同一格里的多个钥匙是"或"关系（这把或那把都能开），保留原来的写法
     const chips = bring.keys.map((k) => {
@@ -8912,7 +8856,7 @@ function renderQuestCarry() {
       if (k.tasks.length) chip.title = `用于：${k.tasks.join('、')}`;
       return carryControl(chip, 'k:' + [...k.ids].sort().join('|'), mapId);
     });
-    frag.appendChild(chipsRow(team ? '共享钥匙' : '钥匙', chips));
+    appendGroup(team ? '共享钥匙' : '钥匙', chips);
   }
 
   for (const member of visible) {
@@ -8940,7 +8884,7 @@ function renderQuestCarry() {
       wireCarryChip(chip, it.taskIds, [it.id]);
       return carryControl(chip, 'i:' + it.id, mapId);
     });
-    frag.appendChild(chipsRow(team ? `${member.name}的消耗品` : '消耗品', chips, team ? member.color : null));
+    appendGroup(team ? `${member.name}的消耗品` : '消耗品', chips, team ? member.color : null);
   }
 
   const itemCount = visible.reduce((sum, member) => sum + member.bring.items.length, 0);
@@ -8961,7 +8905,11 @@ function renderQuestCarry() {
 
   body.innerHTML = '';
   body.appendChild(frag);
-  count.textContent = `钥匙 ${bring.keys.length} · 消耗品 ${itemCount}`;
+  if (packedCount) {
+    summary.textContent = `我已带 ${packedCount} · 可撤销`;
+    body.appendChild(packed);
+  }
+  count.textContent = remaining || packedCount ? `待带 ${remaining} · 已带 ${packedCount}` : '';
   applyCarryCollapsed();
 }
 
@@ -9029,7 +8977,10 @@ function focusQuest(taskId, opts = {}) {
   // 于是列表里只剩已完成的行，要定位的任务根本不在 DOM 里（用户报的"定位不到"）。
   const isDone = questLine.done.has(id);
   const isIgnored = questLine.ignored.has(id);
-  if (quest.ui.showDone !== isDone || quest.ui.showIgnored !== isIgnored) {
+  const isFailed = questLine.failed.has(id);
+  if (quest.ui.showDone !== isDone || quest.ui.showIgnored !== isIgnored || quest.ui.showFailed !== isFailed) {
+    quest.ui.showFailed = isFailed;
+    $('#qc-failed').classList.toggle('active', isFailed);
     quest.ui.showDone = isDone;
     quest.ui.showIgnored = isIgnored;
     $('#qc-done').classList.toggle('active', isDone);
@@ -9169,9 +9120,17 @@ function initSettingsCollapse() {
     const caret = document.createElement('span');
     caret.className = 'sec-caret';
     h.classList.add('sec-toggle');
+    h.tabIndex = 0;
+    h.setAttribute('role', 'button');
+    h.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      h.click();
+    });
     h.appendChild(caret);
     const apply = (on) => {
       card.classList.toggle('collapsed', on);
+      h.setAttribute('aria-expanded', String(!on));
       caret.textContent = on ? '▶' : '▼';
       saved[k] = on;
     };

@@ -33,7 +33,7 @@ test('任务线弹窗的骨架齐全（列表 / 搜索 / 隐藏已完成 / 单�
   const i = html.indexOf('id="questline-dialog"');
   assert.ok(i > 0, 'map.html 里没有任务线弹窗');
   const dlg = html.slice(i, html.indexOf('id="story-dialog"'));
-  for (const id of ['ql-close', 'ql-count', 'ql-q', 'ql-hidedone', 'ql-single', 'ql-reset', 'ql-list']) {
+  for (const id of ['ql-close', 'ql-count', 'ql-q', 'ql-hidedone', 'ql-single', 'ql-list']) {
     assert.ok(dlg.includes(`id="${id}"`), `弹窗里缺少 #${id}`);
   }
   // 「自动隐藏已完成」的勾选框已经换成按钮（勾选框状态不显眼，用户以为没生效）

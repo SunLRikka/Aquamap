@@ -144,7 +144,7 @@ test('开启识别时：先问转生；通用风险提示已删除，不再有�
 
 test('剧情进度可以一键清空本模式（老存档迁移把三个模式灌成一样的）', () => {
   const html = read('renderer/map.html');
-  assert.match(html, /id="story-reset"/, '剧情弹窗没有清空入口');
+  assert.match(html, /class="settings-danger"[\s\S]*?id="story-reset"/, '设置危险区没有剧情清空入口');
   const js = read('renderer/map.js');
   assert.match(js, /story\.checked\.clear\(\);/, '没有真的清空');
   assert.match(js, /清空 \$\{label\} 模式下的剧情进度/, '确认文案没说清是哪个模式');

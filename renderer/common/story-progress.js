@@ -52,3 +52,101 @@ export function storyPointGroups(maps) {
   }
   return [...byMap.entries()];
 }
+
+// 截图是“当前正在做”的证据。只匹配本章可见步骤的完整标题，不沿用手动勾选的级联写法。
+function storyShotText(text) {
+  return String(text || '').normalize('NFKC').toLowerCase()
+    .replace(/\s*\(?\d+\s*\/\s*\d+\)?\s*$/, '').replace(/[^\p{L}\p{N}]/gu, '');
+}
+
+function storyShotChapter(group, sl, steps, checked, choices) {
+  const positions = text => steps.flatMap((s, i) => storyShotText(s.title) === storyShotText(text) ? [i] : []);
+  const hits = group.main.map(positions);
+  group.targets = hits.map(p => p.length === 1 ? p[0] + 1 : null);
+  group.candidates = [];
+  if (!hits.some(p => p.length === 1)) return '没有唯一匹配的主要目标，请手动核对剧情页。';
+  // 多图或并行目标只推到最早一条之前。即使某个标题重复，也不能越过它的第一次出现。
+  const boundary = Math.min(...hits.flat());
+  const variants = sl.variants || [];
+  if (group.main.some((text, i) => !hits[i].length && variants.some(v =>
+    v.steps.some(s => storyShotText(s.title) === storyShotText(text))))) return '目标与当前路线冲突，请核对分支。';
+  // 部分路线还依赖其他章节的选择，例如「门票」。只要还有兼容但未确定的分支，就不跨过分岔点。
+  const pending = variants.filter(v => Object.entries(v.when || {}).every(([k, value]) =>
+    !choices[k] || choices[k] === value) && Object.keys(v.when || {}).some(k => !choices[k]));
+  for (let i = 0; i <= boundary; i++) {
+    const step = steps[i];
+    const choice = choices[`${step.sourceStoryId || sl.id}:${step.objId}`];
+    if (step.kind === 'choice' && (!variants.length || !step.options?.some(o => o.value === choice))) {
+      return '请先在剧情页确认分支，再识别后续目标。';
+    }
+    if (pending.some(v => v.steps[i]?.objId !== step.objId)) return '前置路线尚未确定，请先核对关联章节的选择。';
+  }
+  if (steps.slice(boundary).some(s => checked.has(`${sl.id}:${s.objId}`))) {
+    return '已有进度达到或超过截图目标，保留现状。';
+  }
+  const optional = new Set(group.optional.flatMap(positions));
+  for (const [i, step] of steps.slice(0, boundary).entries()) {
+    const key = `${sl.id}:${step.objId}`;
+    if (step.kind === 'choice' || step.kind === 'optional' || step.optional || optional.has(i) ||
+        !/^[a-f0-9]{24}$/i.test(step.objId) || checked.has(key)) continue;
+    group.candidates.push({ key, number: i + 1, title: step.title });
+  }
+  return group.candidates.length ? '' : '没有需要补记的前置步骤。';
+}
+
+/** 由调用方传入与剧情页完全相同的可见步骤。跨图只合并同章证据，绝不借用另一张图的章名。 */
+export function buildStoryShotPlan(shots, { storylines, visibleSteps, checked, choices, mode }) {
+  const chapters = new Map(), skipped = [];
+  for (const [i, shot] of shots.entries()) {
+    const titles = new Set(shot.titles.map(storyShotText));
+    const matches = storylines.filter(s => titles.has(storyShotText(s.name)));
+    if (shot.mode && shot.mode !== mode) { skipped.push(`第 ${i + 1} 张模式不符`); continue; }
+    if (matches.length !== 1) { skipped.push(`第 ${i + 1} 张无法确定章节`); continue; }
+    const sl = matches[0];
+    if (!chapters.has(sl)) chapters.set(sl, { name: sl.name, main: [], optional: [] });
+    const group = chapters.get(sl);
+    for (const type of ['main', 'optional']) {
+      for (const text of shot[type]) if (!group[type].includes(text)) group[type].push(text);
+    }
+  }
+  for (const [sl, group] of chapters) {
+    group.reason = storyShotChapter(group, sl, visibleSteps(sl), checked, choices);
+  }
+  return { mode, groups: [...chapters.values()], skipped, choices: { ...choices }, checked: new Set(checked) };
+}
+
+/** 只返回用户勾选且仍可新增的键。核对期间切线、清档、改进度都需要重新核对。 */
+function checkStorySnapshot(plan, { progressMode, checked, choices }) {
+  if (plan.mode !== progressMode || !['regular', 'pve', 'pvps'].includes(progressMode)) throw new Error('游戏模式已改变');
+  if (plan.checked.size !== checked.size || [...plan.checked].some(k => !checked.has(k)) ||
+      Object.keys(choices).length !== Object.keys(plan.choices).length ||
+      Object.keys(plan.choices).some(k => plan.choices[k] !== choices[k])) {
+    throw new Error('剧情进度或分支已变化，请取消后重新识别');
+  }
+}
+
+export function storyShotAdditions(plan, selected, state) {
+  checkStorySnapshot(plan, state);
+  return plan.groups.flatMap(g => g.candidates.map(c => c.key)).filter(k => selected.has(k) && !state.checked.has(k));
+}
+
+// 始终操作发起保存时那份集合，等待 IPC 期间切换角色也不会改到新角色。
+async function writeStoryKeys(checked, keys, add, persist) {
+  const update = on => { for (const key of keys) on ? checked.add(key) : checked.delete(key); };
+  update(add);
+  try { await persist(); }
+  catch (error) { update(!add); throw error; }
+}
+
+export async function applyStoryShot(plan, selected, state, persist) {
+  const keys = [...new Set(storyShotAdditions(plan, selected, state))];
+  if (!keys.length) return null;
+  const change = { mode: plan.mode, keys, checked: new Set([...plan.checked, ...keys]), choices: { ...plan.choices } };
+  await writeStoryKeys(state.checked, keys, true, persist);
+  return change;
+}
+
+export async function undoStoryShot(change, state, persist) {
+  checkStorySnapshot(change, state);
+  await writeStoryKeys(state.checked, change.keys, false, persist);
+}

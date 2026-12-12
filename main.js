@@ -90,7 +90,7 @@ const { mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./s
 const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
 const { detectBackpackRegions, analyzeBackpackImage } = require('./src/backpack-value');
 const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_SETTINGS, normalizeBackpackSettings } = require('./src/backpack-value-contract');
-const { AutoShotRunner, normalizeKeyCombo, keyDisplayName, clampIntervalSec, dryRunRequested } = require('./src/auto-shot');
+const { stripRetiredSettings } = require('./src/settings-migration');
 const { createRaidAlerts, MIN_LEAD_SEC, MAX_LEAD_SEC } = require('./src/raid-alerts');
 const { createWidthProbe, sliceOcrText, sliceIsSpecific, ocrLineCandidates, DEFAULT_W: OCR_DEFAULT_W } = require('./src/ocr-width-scan');
 // 截取区域尺寸按屏幕物理高度等比缩放（1K 收窄、4K 放大）—— 见 src/ocr-metrics.js
@@ -123,13 +123,13 @@ const {
 // 注意：必须用 matchItems（返回 { items, phrase }），不是 findItemsByText（只返回数组）。
 // 用错了 found.items 就是 undefined，查价会在 items.length 处直接抛错。
 const { matchItems } = require('./src/item-match');
+const { storyShotEvidence } = require('./src/story-shot');
 const { buildQuestIndex, matchQuestLines, leftHalfBox, questListBox } = require('./src/quest-shot');
 const { detectRows, traderListBox, traderStatusBox, statusFromBadge, statusOfClass, CLASS } = require('./src/quest-shot-rows');
 const { migrateQuestFilters } = require('./src/quest-filters');
 const { clockText } = require('./src/time-text');
-const { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, AUTO_SHOT_HOTKEY_DEFAULT, FITNESS_MACRO_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT } = require('./src/hotkey');
+const { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT } = require('./src/hotkey');
 const { keyFromCode, shortcutIdentity, eventShortcut, hookKeyMap, useSystemHotkey, createSystemHotkeyGate } = require('./src/game-hotkey-gate');
-const { FITNESS_MACRO_DELAYS, normalizeFitnessDelays, runFitnessMacro } = require('./src/fitness-macro');
 const { taskNeedsFor, buildHideoutIndex, hideoutNeedsFor, summarizeNeeds, filterHideoutNeeds, filterTaskNeeds } = require('./src/ocr-needs');
 const { hideoutName } = require('./src/hideout-names');
 const { createHideoutLevelStore } = require('./src/hideout-level-store');
@@ -506,7 +506,7 @@ if (sandboxDisabled) {
 }
 
 // 单实例锁（用户 2026-11-25）：黑屏时用户会反复点启动图标，第二个实例的快捷键
-// 全部注册失败（F3/F4/F6/F7 都报"被其它程序占用"），两个进程还同时扫日志、建窗口，
+// 全部注册失败（F3/F6/F7 都报"被其它程序占用"），两个进程还同时扫日志、建窗口，
 // 越搞越乱。第二个实例直接退出，并把已有窗口顶到前台。
 // 自己重启出来的子进程会被父进程的单实例锁挡一下：父进程正在退出、锁还没真正释放。
 // 带 --relaunched-child 标记的，给它最多 6 秒重试（此时还没建任何窗口，同步等待无副作用）。
@@ -1836,8 +1836,8 @@ function reconcileQuestInventoryProgress(previousQuests, onlyMode) {
   }
   if (!requests.length) return null;
   ensureNeedsIndex();
-  const tasks = ensureQuestTasks();
-  return questInventoryStore.reconcileDoneBatch(requests.map(request => ({ ...request, dump: reqDump, tasks })));
+  const catalog = ensureQuestCatalog();
+  return questInventoryStore.reconcileDoneBatch(requests.map(request => ({ ...request, dump: reqDump, tasks: catalog.forMode(request.mode) })));
 }
 
 function notifyInventoryChanged(changed) {
@@ -2167,14 +2167,15 @@ async function runOcrFile(file, box) {
 // 截图添加任务：收集玩家在游戏里按 Print Screen 存下的截图，OCR 任务列表，
 // 认出来的任务自动勾上（匹配规则见 src/quest-shot.js —— 宁可少勾，绝不勾错）。
 //
-// 两种模式（用户 2026-11-13）：
+// story = 角色→任务→剧情，按图读章节与目标，和普通任务共用后台队列，单独预览。
+// 普通任务的两种模式（用户 2026-11-13）：
 //   character = 角色→任务页，状态永远是「进行中」，整块 OCR 认名字，勾进任务栏；
 //   trader    = 商人→任务页，状态藏在行底色里（白/棕/蓝/黑），按像素切行逐行 OCR。
 // ---------------------------------------------------------------------------
 // 不设上限。用户 2026-11-13："把截图上限取消掉，因为都会截很多图" ——
 // 以前 12 张封顶，商人页要滚着截十几个商人，第 13 张直接被丢掉。
 let questShot = null;                 // { id, dir, mode, files: [{ name, path, thumb, w, h, at }] }
-let questTasks = null;                // quests-dump.json 的 tasks（懒加载）
+let questTasks = null;                // 全模式任务库及其索引（懒加载）
 let questItemNames = null;
 let questShotSeq = 0;                 // 每次会话递增，避免迟到的广播串到下一轮
 // 截图采集共用 PrintScreen 路由，提交后各入口独立。OCR 管道由 paddleRequest 串行化。
@@ -2221,6 +2222,7 @@ function questShotSnapshot() {
     active: !!questShot,
     limit: 0,                         // 0 = 不限张数
     mode: questShot ? questShot.mode : 'character',
+    gameMode: questShot?.gameMode,
     files: questShot ? questShot.files.map((f) => ({ name: f.name, thumb: f.thumb, w: f.w, h: f.h, at: f.at })) : [],
   };
 }
@@ -2261,8 +2263,8 @@ function questShotStart(mode) {
   const id = `${Date.now()}-${questShotSeq}`;
   const dir = questShotTempDir(id);
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { appLog(`[quest-shot] 建临时目录失败：${e.message}`); }
-  const m = ['trader', 'hideout', 'stash'].includes(mode) ? mode : 'character';
-  questShot = { id, dir, mode: m, originalDir: settings.screenshotsPath, files: [] };
+  const m = ['trader', 'hideout', 'stash', 'story'].includes(mode) ? mode : 'character';
+  questShot = { id, dir, mode: m, gameMode: currentGameMode(), originalDir: settings.screenshotsPath, files: [] };
   appLog(`[quest-shot] 开始收集截图（${m}，不限张数）dir=${dir}`);
   return questShotSnapshot();
 }
@@ -2313,7 +2315,7 @@ function questShotTakeFile(fileName) {
     appLog(`[quest-shot] 生成缩略图失败：${e.message}`);
   }
   const entry = { name: fileName, thumb, w, h, at: Date.now() };
-  questShot.files.push({ ...entry, path: dst });
+  questShot.files.push({ ...entry, path: dst, gameMode: currentGameMode() });
   appLog(`[quest-shot] 收到第 ${idx} 张：${fileName} (${w}x${h})`);
   if (questShot.mode === 'stash') {
     try { if (stashShotOwner && !stashShotOwner.isDestroyed()) stashShotOwner.send('stash-shot:file', entry); } catch {}
@@ -2324,17 +2326,21 @@ function questShotTakeFile(fileName) {
 
 /** 懒加载任务表（只读 data/quests-dump.json，和渲染层同一份数据） */
 function ensureQuestTasks() {
+  return ensureQuestCatalog().forMode(currentGameMode());
+}
+
+function ensureQuestCatalog() {
   if (questTasks) return questTasks;
   try {
     const dump = JSON.parse(fs.readFileSync(refreshFile('quests-dump.json'), 'utf-8'));
     // 补录层（eftarkov 网站抓的新版本任务）在这里也合一次 —— 主进程和渲染层必须看到同一份任务库
     const ov = questsData.applyQuestsOverlay(dump, DATA_DIR);
     if (ov.applied || ov.patched) appLog(`任务表懒加载：合入补录 ${ov.applied} 条` + (ov.patched ? `，补丁 ${ov.patched} 处` : ''));
-    questTasks = Array.isArray(dump.tasks) ? dump.tasks : [];
+    questTasks = questsData.createQuestCatalog(Array.isArray(dump.tasks) ? dump.tasks : []);
     questItemNames = dump.items || {};
   } catch (e) {
     appLog(`[quest-shot] 任务数据读取失败：${e.message}`);
-    questTasks = [];
+    questTasks = questsData.createQuestCatalog([]);
   }
   return questTasks;
 }
@@ -2393,6 +2399,7 @@ async function questShotRecognize(event, request) {
   const { files, mode } = capture.shot;
   const report = scanProgressReporter(event.sender, entry, request.requestId);
   const hideoutCards = [];
+  const storyShots = [];
   const lines = [];
   let failed = 0;
   const t0 = Date.now();
@@ -2407,7 +2414,14 @@ async function questShotRecognize(event, request) {
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       report({ done: i, total: files.length, phase: 'image' });
-      if (mode === 'hideout') {
+      if (mode === 'story') {
+        const raw = await paddleRequest(JSON.stringify({ file: f.path }), 60000);
+        const evidence = storyShotEvidence(raw, f.w, f.h);
+        if (!evidence.main.length) failed++;
+        // 即使本批中途切过角色又切回来，也不能借另一角色的图推进进度。
+        if (f.gameMode !== capture.shot.gameMode) evidence.mode = f.gameMode;
+        storyShots.push(evidence);
+      } else if (mode === 'hideout') {
         const img = await readScanImage(f.path);
         if (img.isEmpty()) { failed++; continue; }
         const { width, height } = img.getSize();
@@ -2431,6 +2445,7 @@ async function questShotRecognize(event, request) {
     ocrScanEntries.delete(entry);
     await disposeScanCapture(capture);
   }
+  if (mode === 'story') return { ok: true, mode, gameMode: capture.shot.gameMode, images: files.length, failed, shots: storyShots };
   if (mode === 'hideout') return { ok: true, mode, images: files.length, failed, matched: mergeHideoutCards(hideoutCards) };
   const index = buildQuestIndex(ensureQuestTasks());
   const res = matchQuestLines(lines, index);
@@ -2839,12 +2854,10 @@ function detectGameDirs() {
 // SunMap 内统一由渲染层派发，输入控件可正常收到键盘事件。
 const HOTKEY_SLOTS = {
   ocrHotkey: { label: 'OCR 查价', now: null, extra: [], prevWant: null, err: null },      // 当前真正注册成功的键（null = 没注册上）
-  autoShotHotkey: { label: '自动截图开关', now: null, extra: [], prevWant: null, err: null },
   miniHotkey: { label: '小地图开关', now: null, extra: [], prevWant: null, err: null },
   bigMapHotkey: { label: '大地图', now: null, extra: [], prevWant: null, err: null },
   miniSizeUpHotkey: { label: '雷达变大', now: null, extra: [], prevWant: null, err: null },
   miniSizeDownHotkey: { label: '雷达变小', now: null, extra: [], prevWant: null, err: null },
-  fitnessMacroHotkey: { label: '自动健身宏', now: null, extra: [], prevWant: null, err: null },
 };
 
 /**
@@ -2903,183 +2916,10 @@ function applyOcrHotkey(input) {
   return info;
 }
 
-/** 旧配置仍向设置页回报状态，F4 留给游戏。 */
-function applyAutoShotHotkey(input) {
-  const info = { accel: input || AUTO_SHOT_HOTKEY_DEFAULT, ok: false, active: null, disabled: true };
-  try { broadcast({ autoShotHotkey: info }); } catch {}
-  return info;
-}
-
 /** 小地图开关快捷键：默认 F6，行为等同顶栏「小地图雷达」按钮 */
 function applyMiniHotkey(input) {
   const info = applyHotkey('miniHotkey', input, MINI_HOTKEY_DEFAULT, () => toggleMiniVisible());
   try { broadcast({ miniHotkey: info }); } catch {}
-  return info;
-}
-
-// ---------------------------------------------------------------------------
-// 自动健身宏（按住热键 0.5 秒触发）
-// ---------------------------------------------------------------------------
-let fitnessMacroHelper = null;
-let fitnessMacroRunning = false;
-let fitnessHoldTimer = null;
-let fitnessHoldActive = false;
-// 按住多久才触发。用户 2026-11-17："双击 F9 不灵敏，改成按住 F9 半秒"。
-const FITNESS_HOLD_MS = 500;
-// 宏运行中鼠标移动超过这个距离（DIP）就取消，避免后面几次左键点到别处
-const FITNESS_MOVE_CANCEL_PX = 20;
-
-/**
- * Electron accelerator -> uiohook 键码。健身宏只支持单键（F9 / F10 / A / 1 …），
- * 带修饰键的组合不支持：按住检测要靠 keydown/keyup，组合键容易和游戏/系统冲突。
- * @returns {number|null}
- */
-function fitnessHoldKeycode(accel) {
-  if (!uiohook || !uiohook.UiohookKey) return null;
-  const parts = String(accel == null ? '' : accel).split('+').filter(Boolean);
-  if (parts.length !== 1) return null;
-  const raw = parts[0];
-  const alias = {
-    Return: 'Enter', Escape: 'Escape', Space: 'Space',
-    Capslock: 'CapsLock', Numlock: 'NumLock', Scrolllock: 'ScrollLock',
-    Up: 'ArrowUp', Down: 'ArrowDown', Left: 'ArrowLeft', Right: 'ArrowRight',
-    PageUp: 'PageUp', PageDown: 'PageDown', Delete: 'Delete', Insert: 'Insert',
-    Home: 'Home', End: 'End', Backspace: 'Backspace', Tab: 'Tab', PrintScreen: 'PrintScreen',
-  };
-  const num = /^num([0-9])$/i.exec(raw);
-  const name = alias[raw] || (num ? `Numpad${num[1]}` : raw);
-  const code = uiohook.UiohookKey[name];
-  return typeof code === 'number' ? code : null;
-}
-
-function clearFitnessHold() {
-  if (fitnessHoldTimer) {
-    clearTimeout(fitnessHoldTimer);
-    fitnessHoldTimer = null;
-  }
-  fitnessHoldActive = false;
-}
-
-function ensureFitnessMacroHelper() {
-  throw new Error('本地修复版已禁用模拟输入');
-}
-
-function stopFitnessMacro() {
-  fitnessMacroRunning = false;
-  clearFitnessHold();
-  if (fitnessMacroHelper) {
-    fitnessMacroHelper.stop();
-    fitnessMacroHelper = null;
-  }
-}
-
-/**
- * 按住热键 0.5 秒后：先按一次 F，再按用户给的 15 个毫秒延迟点左键。
- * 游戏不在前台就整段不跑，避免在桌面/浏览器里乱点。
- */
-async function triggerFitnessMacro() {
-  if (!settings || !settings.fitnessMacroEnabled || fitnessMacroRunning) return;
-  const helper = ensureFitnessMacroHelper();
-  fitnessMacroRunning = true;
-  let cancelReason = '';
-  try {
-    const fg = await helper.gameForeground();
-    if (fg !== true) {
-      appLog('[fitness] 游戏不在前台，忽略本次触发');
-      return;
-    }
-    const startPt = screen.getCursorScreenPoint();
-    // 等待期间每 50ms 看一眼光标：移动超过 20px 就 reject，宏立刻中止。
-    // 不能只在两次左键之间检查 —— 单个延迟有 2.4 秒，等完再查已经点下去了。
-    const waitWithMoveCancel = (ms) => new Promise((resolve, reject) => {
-      const t0 = Date.now();
-      const tick = () => {
-        if (!fitnessMacroRunning) {
-          cancelReason = '已停止';
-          reject(new Error('fitness-cancelled'));
-          return;
-        }
-        let p;
-        try { p = screen.getCursorScreenPoint(); } catch { p = startPt; }
-        if (Math.hypot(p.x - startPt.x, p.y - startPt.y) > FITNESS_MOVE_CANCEL_PX) {
-          cancelReason = `鼠标移动超过 ${FITNESS_MOVE_CANCEL_PX}px`;
-          reject(new Error('fitness-cancelled'));
-          return;
-        }
-        if (Date.now() - t0 >= ms) { resolve(); return; }
-        setTimeout(tick, 50);
-      };
-      tick();
-    });
-    appLog('[fitness] 开始：按 F + 15 次左键');
-    const ok = await runFitnessMacro({
-      pressF: () => helper.press('KeyF'),
-      leftClick: () => helper.leftClick(),
-      delays: settings.fitnessMacroDelays,
-      wait: waitWithMoveCancel,
-      log: (msg) => appLog(`[fitness] ${msg}`),
-    });
-    appLog(`[fitness] ${ok ? '完成' : '中止'}`);
-  } catch (e) {
-    appLog(`[fitness] 中止：${cancelReason || (e && e.message) || e}`);
-  } finally {
-    fitnessMacroRunning = false;
-  }
-}
-
-/** 按住热键：keydown 起 500ms 定时器，keyup 前没满 500ms 就取消 */
-function onFitnessKeyDown(keycode) {
-  if (!settings || !settings.fitnessMacroEnabled || fitnessHoldTimer || fitnessHoldActive) return;
-  const want = fitnessHoldKeycode(settings.fitnessMacroHotkey);
-  if (want == null || keycode !== want) return;
-  fitnessHoldTimer = setTimeout(() => {
-    fitnessHoldTimer = null;
-    fitnessHoldActive = true;
-    triggerFitnessMacro().catch(() => {});
-  }, FITNESS_HOLD_MS);
-}
-
-function onFitnessKeyUp(keycode) {
-  if (!settings || !settings.fitnessMacroEnabled) return;
-  const want = fitnessHoldKeycode(settings.fitnessMacroHotkey);
-  if (want == null || keycode !== want) return;
-  if (fitnessHoldTimer) {
-    clearTimeout(fitnessHoldTimer);
-    fitnessHoldTimer = null;
-  }
-  fitnessHoldActive = false;
-}
-
-/** 更新健身宏热键状态：不占用 globalShortcut，按住检测走 uiohook */
-function applyFitnessMacroHotkey(input) {
-  let want = normalizeAccelerator(input) || FITNESS_MACRO_HOTKEY_DEFAULT;
-  let keycode = fitnessHoldKeycode(want);
-  let warn = acceleratorAdvice(want);
-  if (keycode == null) {
-    want = FITNESS_MACRO_HOTKEY_DEFAULT;
-    keycode = fitnessHoldKeycode(want);
-    warn = '健身宏只支持单键（如 F9），已回退 F9';
-  }
-  if (settings && settings.fitnessMacroHotkey !== want) {
-    settings = { ...settings, fitnessMacroHotkey: want };
-    saveSettings();
-  }
-  const slot = HOTKEY_SLOTS.fitnessMacroHotkey;
-  const enabled = settings?.fitnessMacroEnabled && isHotkeyEnabled(settings, 'fitnessMacroHotkey');
-  slot.now = enabled ? want : null;
-  slot.err = null;
-  if (!enabled) {
-    clearFitnessHold();
-    stopFitnessMacro();
-    const info = {
-      accel: want, ok: false, error: null, active: null,
-      warn, disabled: true,
-    };
-    try { broadcast({ fitnessMacroHotkey: info }); } catch {}
-    return info;
-  }
-  const info = { accel: want, ok: true, error: null, active: want, warn, disabled: false };
-  try { broadcast({ fitnessMacroHotkey: info }); } catch {}
   return info;
 }
 
@@ -3116,14 +2956,6 @@ function loadSettings() {
     miniRotate: false,           // 雷达是否随角色朝向旋转（默认 false = 固定地图方向）
     // 点击穿透固定开启（设置项 2026-11-15 删除）：雷达不挡游戏鼠标，右下角「解锁」小条仍可临时恢复操作
     miniClickThrough: true,
-    // 键名和间隔保留给旧存档及设置页。此版本只接受手动截图。
-    autoShot: {
-      enabled: false,
-      intervalSec: 15,          // 1~600 秒
-      key: 'F2',                // 键名用 DOM e.code 那套写法（PrintScreen / F12 / KeyP …）
-    },
-    // 旧快捷键只用于回显。
-    autoShotHotkey: AUTO_SHOT_HOTKEY_DEFAULT,
     // 小地图雷达开关的全局快捷键（默认 F6）
     miniHotkey: MINI_HOTKEY_DEFAULT,
     hotkeyEnabled: {},
@@ -3144,10 +2976,6 @@ function loadSettings() {
     // 雷达大小快捷键（= / -）总开关（用户 2026-11-24）：可能和游戏按键冲突，给个关掉的入口。
     // 2026-11-25 用户要求改成**默认关**：= / - 先还给系统/游戏，需要的人自己去设置里勾。
     miniSizeHotkeys: false,
-    // 自动健身宏（默认关）：双击热键 -> 按 F + 15 次左键
-    fitnessMacroEnabled: false,
-    fitnessMacroHotkey: FITNESS_MACRO_HOTKEY_DEFAULT,
-    fitnessMacroDelays: [...FITNESS_MACRO_DELAYS],
     mapOpacity: 1.0,
     rotateWithHeading: false,
     followPlayer: true,
@@ -3322,39 +3150,24 @@ function loadSettings() {
   };
   let merged = defaults;
   try {
-    const raw = readJsonFile(SETTINGS_FILE);
+    const raw = stripRetiredSettings(readJsonFile(SETTINGS_FILE));
     merged = {
       ...defaults,
       ...raw,
       markerToggles: { ...defaults.markerToggles, ...(raw.markerToggles || {}) },
       labelToggles: { ...defaults.labelToggles, ...(raw.labelToggles || {}) },
       room: { ...defaults.room, ...(raw.room || {}) },
-      autoShot: { ...defaults.autoShot, ...(raw.autoShot || {}) },
     };
   } catch {}
   // 身份标识第一次用的时候生成一次就固定下来：换房间/重连/重启后颜色和图例勾选不会跳
   if (!/^[A-Za-z0-9_-]{4,40}$/.test(String(merged.room.peerId || ''))) {
     merged.room.peerId = randomPeerId();
   }
-  // 自动截图：手改坏/老存档没有的字段要能兜住（键名不合法 -> 回默认键，间隔夹到 5~600）
-  {
-    // 单键和组合键（Ctrl+Shift+P）都走 normalizeKeyCombo：认不出来才回默认
-    const key = normalizeKeyCombo(merged.autoShot.key);
-    if (!key) {
-      appLog(`autoShot.key 不合法（${merged.autoShot.key}），已回默认 ${defaults.autoShot.key}`);
-      merged.autoShot.key = defaults.autoShot.key;
-    } else {
-      merged.autoShot.key = key;
-    }
-    merged.autoShot.intervalSec = clampIntervalSec(merged.autoShot.intervalSec);
-  }
-  // 全局快捷键（OCR 查价 / 自动截图开关）：老存档没有这些字段 -> 默认；
+  // 全局快捷键：老存档缺少的字段使用默认值。
   // 手改坏（空串/两个主键/裸字母拼错）-> 默认，并把原文记进日志方便排查
   for (const [field, def] of [
     ['ocrHotkey', defaults.ocrHotkey],
-    ['autoShotHotkey', defaults.autoShotHotkey],
     ['miniHotkey', defaults.miniHotkey],
-    ['fitnessMacroHotkey', defaults.fitnessMacroHotkey],
     ['bigMapHotkey', defaults.bigMapHotkey],
     ['miniSizeUpHotkey', defaults.miniSizeUpHotkey],
     ['miniSizeDownHotkey', defaults.miniSizeDownHotkey],
@@ -3380,10 +3193,6 @@ function loadSettings() {
       appLog('大地图快捷键从旧的默认 M 迁移到 ' + defaults.bigMapHotkey);
     }
   }
-  // 即使旧存档开启过自动截图或健身宏，加载后也统一关闭。
-  merged.fitnessMacroEnabled = false;
-  merged.autoShot.enabled = false;
-  merged.fitnessMacroDelays = normalizeFitnessDelays(merged.fitnessMacroDelays);
   // 其它楼层的标记怎么画：认不出来的值回默认；老存档只有 showAllMarkers 的按它推导
   {
     const style = merged.offFloorStyle;
@@ -3577,9 +3386,7 @@ const state = {
   mapsVersion: null,
   appVersion: null,   // 关于页面显示用（app.getVersion()）
   annosAt: null,      // 标注数据最后一次变更的时间戳（雷达靠它决定要不要重取）
-  autoShotStatus: null, // 定时自动截图的运行状态（见 src/auto-shot.js#stats）
   ocrHotkey: null,      // OCR 查价快捷键的注册状态 {accel, ok, error, active}（设置页提示行用）
-  autoShotHotkey: null, // 自动截图开关快捷键的注册状态（同上）
   raidAlert: null,    // 最近一次战局提示音 {kind, at, remain}（渲染层按 at 变化响一次）
   gameMode: DEFAULT_MODE, // 实际生效的模式：'regular'(PVP) | 'pve' | 'pvps'(PVP 赛季)；默认 PVE
   gameModeSource: null, // 'logs' = 日志判定 | 'config' = 手动锁定 | null = 默认
@@ -3915,6 +3722,7 @@ function mergedDump() {
     mapsData.applyBossOverlay(raw.maps, DATA_DIR, refreshFile('bosses-live.json'));
     mapsData.applyBossFixes(raw.maps, DATA_DIR);
     mapsData.applyBossPoints(raw.maps, DATA_DIR);
+    require('./src/wiki-guides').loadGuides(raw.maps, DATA_DIR);
   }
   const stat = mapsData.manualStats() || { applied: 0, skipped: 0 };
   const cond = mapsData.conditionsStats() || { applied: 0 };
@@ -4097,25 +3905,16 @@ function syncQuestLogWatcher(historyDelay = 500) {
   }, historyDelay);
 }
 
-/** 转生检测要在弹窗里说"哪个任务接了两次"，按 id 现查任务库（带缓存，查不到就空串） */
-const questNameCache = new Map();
+/** 转生检测按日志里的 ID 查合并后的任务全集，不能只查当前正在玩的角色。 */
 function questNameOf(id) {
-  const key = String(id || '').toLowerCase();
-  if (!key) return '';
-  if (questNameCache.has(key)) return questNameCache.get(key);
-  let name = '';
-  try {
-    const t = questsData.get(key);
-    if (t && t.name) name = t.name;
-  } catch {}
-  questNameCache.set(key, name);
-  return name;
+  return ensureQuestCatalog().find(id)?.name || '';
 }
 
 function rebuildQuestLogProgress() {
   const byMode = {};
+  const catalog = ensureQuestCatalog();
   for (const ev of questLogEvents) {
-    const m = ev.mode || 'unknown';
+    const m = catalog.eventMode(ev);
     if (!byMode[m]) byMode[m] = [];
     byMode[m].push(ev);
   }
@@ -4446,20 +4245,15 @@ function applyLogEvent(ev) {
     resetQuestPlan();
     broadcast({ questEpoch: state.questEpoch });
     resetRaidExtracts();
-    enteredMap = false;  // 还在倒计时，加载画面不许截图
-    // 真正进场了：把上一局 / 加载画面里攒的「连续没效果」清零。
-    // 不清的话，加载画面里按的那几次会带到落地那一刻，刚能动就开始冷却（见 auto-shot.js）。
-    try { if (autoShotRunner) autoShotRunner.resetStreak('进图'); } catch {}
+    enteredMap = false;
   }
   // 保留进场标志，手动截图处理和大地图热键也依赖它。
   if ((ev.type === 'game-starting' || ev.type === 'game-started') && countdownSeen && !enteredMap) {
     enteredMap = true;
-    try { syncAutoShotContext(); } catch {}
   }
   feedRaidAlerts(ev);
   feedAutoShow(ev);
-  // 回到菜单 = 本局结束（见 src/parsers.js 第 6 条）：自动截图别在菜单里瞎按键，
-  // 自动开图那边也会顺手把窗口收起来。
+  // 回到菜单时结束战局，后续截图不再参与局内估值和清理。
   if (ev.type === 'profile-selected') state.raidMapId = null;
   if (ev.type === 'profile-selected' && raidSeen) {
     raidSeen = false;
@@ -4469,7 +4263,6 @@ function applyLogEvent(ev) {
     countdownSeen = false;
     raidSeenAt = 0;
     enteredMap = false;
-    syncAutoShotContext();
     goonAlertedRaid = false;   // 下一局可以再提醒一次
     appLog('[raid] 本局结束（日志里出现 CompleteSelectedProfile）');
   }
@@ -4493,7 +4286,6 @@ function applyLogEvent(ev) {
       broadcast({ trail: [], position: null, quaternion: null, headingDeg: null, positionAt: null, lastFile: null });
     }
     // 清空截图目录（用户 2026-11-27 选方案 A：每次匹配清空）。
-    // 游戏自动截图 + 软件按 F2 截的都堆在这里，不清理会越积越多。
     clearScreenshotsDir(ev.type === 'matching-start' ? '开始匹配' : '匹配成功');
     state.raidMapId = null;
     resetRaidExtracts();
@@ -4537,27 +4329,14 @@ function applyLogEvent(ev) {
     // **detail 可能是 null**（日志里有这张图、映射表里没有，见上面的 UNMAPPED 分支）——
     // 直接读 .key 会让主进程整个崩掉（用户 2026-11-26 破冰船的现场）。
     if (detail) maybeGoonAlert(detail.key, detail.name, ev.ts);
-    // 认出进图行 = 这一局真的开始了（自动截图只在这之后才敢按键，免得在大厅里刷截图）
-    if (!raidSeen) {
-      raidSeen = true;
-      // 这里只记「这一局开始了」——自动截图的起点是后面的 GameSpawned（倒计时开始），
-      // 场景加载阶段就开始按键会截到加载画面（用户 2026-11-15 复报）。
-    }
-    // **新一局 = 倒计时标志必须重来一次**（用户 2026-11-17："你在匹配的时候就自动截图"）。
-    //
-    // countdownSeen 原来只置位不清零（只有应用启动时才复位），于是上一局的 true 留到下一局：
-    // 玩家一点匹配 → 日志写 scene-preset → raidSeen 置 true，而 countdownSeen 还是上一局的
-    // 残留 true → inRaidNow() 立刻为真 → 加载画面那 1~2 分钟里自动截图拼命按 F2（实测
-    // 16:06:34 开始按、16:08:24 才真正进场，中间 110 秒全是废操作），3 次拿不到新坐标就
-    // 自己进冷却，玩家落地时功能已经躺平。
-    // 现在每局的场景加载都把标志清掉，必须等这一局自己的 GameSpawned。
+    // 新场景加载早于进场，不能沿用上一局的倒计时和进场状态。
+    raidSeen = true;
     if (newRaid) resetRaidExtracts();
     if (newRaid && countdownSeen) {
       countdownSeen = false;
       raidSeenAt = 0;
       enteredMap = false;
     }
-    syncAutoShotContext();
     refreshGameMode(); // 换局 = 可能换模式（PVE/PVP 混着玩）
   }
   // 认不出来的 bundle 由 logWatcherStatus('unknown-map') 统一记日志（见 startWatchers）
@@ -4577,8 +4356,6 @@ function applyPosition(pos) {
     lastFile: pos.file,
   });
   pushPosition(); // 房间里的队友也要看到这次定位（截图定位是事件式的，有就发）
-  // 自动截图：拿到定位说明按键真的生效了（清掉"连续没效果"的计数，必要时解除暂停）
-  if (autoShotRunner) autoShotRunner.notePosition();
   // 自动删除截图文件（读取后删除）。
   // 只删局内用于定位的截图：局外/藏身处截的图不该被后台顺手清掉。
   if (settings.autoDeleteScreenshots && pos.file && inRaidNow()) {
@@ -4990,8 +4767,6 @@ function bindInputHook() {
   uIOhook.on('keydown', (e) => {
     // 字母热键（M 等）先判：它们不走 globalShortcut，靠这里触发
     handleLetterHotkey(e);
-    // 健身宏：按住热键 500ms 触发；F9 在 KEEP_KEY 里，必须先判再 return
-    onFitnessKeyDown(e.keycode);
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keydown(e);
     if (backpackDismissKey(e.keycode, UiohookKey, settings, e.altKey)
         && (e.keycode === UiohookKey.Escape || (inRaidNow() && !sunmapFocused()))) backpackHud.close();
@@ -5001,7 +4776,6 @@ function bindInputHook() {
     hideOcrPriceWin();
   });
   uIOhook.on('keyup', (e) => {
-    onFitnessKeyUp(e.keycode);
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keyup();
     if (isCtrlKey(e.keycode)) ctrlDown = false;
   });
@@ -6126,7 +5900,6 @@ async function toggleBigMap(fromHotkey, opts = {}) {
   }
 
   // 只有"要打开"的时候才要求游戏是前台（用户 2026-11-23）。
-  // 用的是自动截图同款助手（user32 GetForegroundWindow + 进程名比对），不是猜的。
   //
   // 三种快捷键入口都已完成自己的触发条件判定，传 mouseLockedTrusted 跳过旧的二次前台门控。
   if (fromHotkey && !opts.mouseLockedTrusted) {
@@ -7872,7 +7645,7 @@ function setupIpc() {
       Object.hasOwn(patch.room, key) && settings.room?.[key] !== patch.room[key])) resetQuestPlan();
     settings = {
       ...settings,
-      ...patch,
+      ...stripRetiredSettings(patch),
       playerStatusByMode: settings.playerStatusByMode,
       ritualPresets: Object.hasOwn(patch || {}, 'ritualPresets') ? normalizeRitualPresets(patch.ritualPresets) : settings.ritualPresets,
       markerToggles,
@@ -7886,8 +7659,6 @@ function setupIpc() {
       // 转生切点由 quest:log-cutoff 管理，普通任务进度保存不能覆盖它。
       quests: { ...settings.quests, ...((patch && patch.quests) || {}), logCutoff: settings.quests && settings.quests.logCutoff || {} },
       room: { ...settings.room, ...((patch && patch.room) || {}) },
-      autoShot: { ...settings.autoShot, ...((patch && patch.autoShot) || {}), enabled: false },
-      fitnessMacroEnabled: false,
     };
     if (Object.hasOwn(patch || {}, 'hotkeyEnabled')) {
       settings.miniSizeHotkeys = isHotkeyEnabled(settings, 'miniSizeUpHotkey') && isHotkeyEnabled(settings, 'miniSizeDownHotkey');
@@ -7932,10 +7703,6 @@ function setupIpc() {
       settings.offFloorStyle = (v === 'ghost' || v === 'hide') ? v : 'all';
       settings.showAllMarkers = settings.offFloorStyle === 'all';
     }
-    // 健身宏延迟：设置页边改边发，主进程每次落盘前都清洗成 15 个 0~60000 的整数
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'fitnessMacroDelays')) {
-      settings.fitnessMacroDelays = normalizeFitnessDelays(settings.fitnessMacroDelays);
-    }
     saveSettings();
     const tSave = Date.now();
     // 雷达形状切换（circle <-> square）：不透明模式下窗口裁剪要跟着变，
@@ -7957,9 +7724,6 @@ function setupIpc() {
     }
     syncWatchers();
     const tWatch = Date.now();
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShot')) syncAutoShot();
-    // 截图目录变了要重算"目录在不在"（不在就不按了）
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'screenshotsPath')) syncAutoShotContext();
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniClickThrough')) applyMiniClickThrough();
     // 进图倒计时提示的"提前几秒"：立刻生效（不用重开日志监听）
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'alertLeadSec') && raidAlerts) raidAlerts.setLeadSec(patch.alertLeadSec);
@@ -7983,19 +7747,11 @@ function setupIpc() {
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'miniSize')) applyMiniSize();
     // OCR 查价快捷键：改了立刻重新注册（注册结果会广播回设置页的提示行）
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'ocrHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'ocrHotkey'))) applyOcrHotkey(settings.ocrHotkey);
-    // 自动截图开关快捷键：同上
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'autoShotHotkey')) applyAutoShotHotkey(patch.autoShotHotkey);
     // 小地图开关快捷键：同上
     if (patch && (Object.prototype.hasOwnProperty.call(patch, 'miniHotkey') || Object.hasOwn(patch.hotkeyEnabled || {}, 'miniHotkey'))) applyMiniHotkey(settings.miniHotkey);
     if (Object.hasOwn(patch?.hotkeyEnabled || {}, 'bigMapHotkey')) {
       const info = applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => toggleBigMap(true, o));
       broadcast({ bigMapHotkey: info });
-    }
-    // 健身宏：开关或热键变了就重新注册/注销（关闭时不占用全局键）
-    if (patch && (Object.prototype.hasOwnProperty.call(patch, 'fitnessMacroEnabled')
-      || Object.prototype.hasOwnProperty.call(patch, 'fitnessMacroHotkey')
-      || Object.hasOwn(patch.hotkeyEnabled || {}, 'fitnessMacroHotkey'))) {
-      applyFitnessMacroHotkey(settings.fitnessMacroHotkey);
     }
     // 房间配置变了（开关/地址/房间号/昵称/共享项）才重新握手
     if (roomChanged) syncRoom();
@@ -8322,14 +8078,12 @@ function setupIpc() {
       + (deleted ? `，删除 ${deleted} 个转生前的会话目录` : ''));
     return { ok: true, cutoff: settings.quests.logCutoff[mode] || null, deleted, removed };
   });
-  // 清空**全部**任务状态（用户 2026-11-28）：不只是"已勾选"，连日志识别出来的
-  // 已完成/不想做/失败也一起清。只清渲染层的 Set 没用 —— 下一次 rebuildQuestLogProgress
-  // 会从 questLogEvents 把 done/failed 重新灌回来，所以必须从事件源清。
-  ipcMain.handle('quest:clear-all', () => {
-    questLogEvents = [];
-    questLogSeen.clear();
-    try { rebuildQuestLogProgress(); } catch (e) { appLog('[questlog] 清空后重建失败：' + ((e && e.message) || e)); }
-    appLog('[questlog] 用户清空了全部任务状态（勾选 + 完成 + 失败 + 日志事件）');
+  // 只清除确认时的模式。保留已读事件的去重记录，防止下一次回扫立即恢复勾选。
+  ipcMain.handle('quest:clear-all', (_event, mode) => {
+    if (!isMode(mode) || mode !== currentGameMode()) return { ok: false };
+    questLogEvents = questLogEvents.filter(ev => ev.mode !== mode);
+    rebuildQuestLogProgress();
+    appLog(`[questlog] 已清空 ${modeLabel(mode)} 的任务日志进度`);
     return { ok: true };
   });
 
@@ -8341,8 +8095,7 @@ function setupIpc() {
     const name = path.basename(r.filePaths[0]);
     const parsed = require('./src/parsers').parseScreenshotFilename(name);
     if (!parsed) {
-      const keyName = keyDisplayName((settings && settings.autoShot && settings.autoShot.key) || 'PrintScreen');
-      return { error: `文件名中未找到坐标信息，请使用游戏内截图键（当前设置为 ${keyName}）生成的截图` };
+      return { error: '文件名中未找到坐标，请在战局内使用游戏截图键手动截图。' };
     }
     applyPosition({ ...parsed, at: Date.now() });
     return parsed;
@@ -8475,6 +8228,12 @@ function setupIpc() {
 let logWatcher = null;
 let shotWatcher = null;
 
+// 第一次手动截图前，游戏可能还没建目录。先建目录再开始监听，避免错过第一张。
+function ensureScreenshotDir() {
+  try { fs.mkdirSync(settings.screenshotsPath, { recursive: true }); }
+  catch (e) { appLog(`[screenshots] 截图目录不可用：${e.message}`); }
+}
+
 function syncWatchers() {
   // 只有路径**真的变了**才重建监听器。
   // 以前是无条件 setRoot()：而 setRoot() = stop()+start()，stop() 会关掉文件尾巴，
@@ -8485,7 +8244,10 @@ function syncWatchers() {
   const logsChanged = Boolean(logWatcher && logWatcher.root !== settings.logsPath);
   if (logWatcher) syncQuestLogWatcher();
   if (logsChanged) logWatcher.setRoot(settings.logsPath);
-  if (shotWatcher && shotWatcher.dir !== settings.screenshotsPath) shotWatcher.setDir(settings.screenshotsPath);
+  if (shotWatcher && shotWatcher.dir !== settings.screenshotsPath) {
+    ensureScreenshotDir();
+    shotWatcher.setDir(settings.screenshotsPath);
+  }
   // **重判模式也只在日志目录变了时做**（用户点名要优化的第 1 条）。
   // 原来这里无条件 setTimeout(refreshGameMode)：而 detectGameMode() 要 readdir 日志根目录、
   // 对会话目录逐个 statSync、再读最多 3 个目录里 application/backend 日志尾各 512KB
@@ -8513,7 +8275,7 @@ function startWatchers() {
     }
     else if (s.state === 'unknown-map') appLog(`UNKNOWN map bundle: ${s.bundle} (rcid=${s.rcid}) sample=${s.sample}`);
     else appLog(`log watcher: ${s.state}${s.message ? ' ' + s.message : ''}`);
-    // 换会话（重新开游戏）/日志目录没了：这一局的印象作废，自动截图先别按。
+    // 更换会话或日志目录丢失时，上一局的识别上下文失效。
     // 自动开图的状态机也要复位：上一局要是异常退出（没走到 CompleteSelectedProfile），
     // phase 会一直停在 in-raid，下一局的 MatchingCompleted 就被"同一局去重"挡掉，
     // 表现就是"第一局有效、后面几局都不自动开图"。
@@ -8530,7 +8292,6 @@ function startWatchers() {
       countdownSeen = false;
       enteredMap = false;
       if (autoShow) autoShow.reset();
-      syncAutoShotContext();
     }
     broadcast({ logWatcherStatus: s });
   });
@@ -8551,10 +8312,6 @@ function startWatchers() {
     if (!raidScreenshotJob.enqueue(context.directory, info.file, context) && (raidSeen || collecting)) {
       appLog(`[backpack] 跳过：${backpackSkipReason(context) || '截图不适用或上一张仍在处理'}`);
     }
-    // 自动截图：**截到图就算按键生效**，别等定位解析成功。
-    // 否则"截图正常但 OCR/定位失败"会被误判成"按键无效"，连按 3 次进冷却，
-    // 用户看到的就是"自动截图又失效了"（2026-11-30 修）。
-    if (autoShotRunner) autoShotRunner.noteScreenshot(info.file);
     // 自动删除（用户 2026-11-26）：**坐标识别失败也要删**。
     // 原来只在 onPosition（识别成功）里删，读不出坐标的图就一直堆在硬盘上。
     // 这里必须**延迟 3 秒**：watcher 是先调 onAny 再调 onPosition（要让调用方先复制文件），
@@ -8565,124 +8322,25 @@ function startWatchers() {
     }
   });
   logWatcher.start();
+  ensureScreenshotDir();
   shotWatcher.start();
   // 任务日志：先订阅实时诊断及增量事件，再回扫历史。
   syncQuestLogWatcher(1200);
   refreshGameMode(); // 启动就判定一次 PVE/PVP（日志里 Session mode 那一行）
 }
 
-// ---------------------------------------------------------------------------
-// 旧界面订阅 runner 状态；执行端始终禁用。
-// ---------------------------------------------------------------------------
-let autoShotRunner = null;
-let autoShotBroadcastTimer = null;
-let autoShotLastBroadcast = 0;
-let raidSeen = false;      // 当前日志会话里出现过"进图行"（局内）
-let raidSeenAt = 0;        // 上面那个标志置位的时间（毫秒）
-// 「进图倒计时已经开始」：只有日志出现 GameSpawned 才置 true。
-// raidSeen 在 scene-preset（场景加载）就置位了 —— 那比倒计时早几十秒，
-// 自动截图如果只看 raidSeen，会在匹配/加载阶段就开始按（用户 2026-11-15 复报）。
+// 场景加载、倒计时和进场是三个阶段。背包估值、截图清理和地图热键共用此判定。
+let raidSeen = false;
+let raidSeenAt = 0; // GameSpawned 的时间，也是截图任务的战局标识
 let countdownSeen = false;
-/**
- * 自动截图在 `GameSpawned`（进图）之后再等多久才开拍。
- *
- * 2026-11-15 实测（1.3.0.2）：日志里**没有倒计时事件** —— `GameRunned/GameSpawn/GameSpawned/
- * GameStarting/GameStarted` 是同一毫秒写的，屏幕上那个 "Deploying in 10s" 不写日志。
- * 所以「倒计时最后 8 秒」没法从日志精确取；用户最后定的是「spawn 之后就开拍」，即延迟 0。
- * （`GamePooled → GameSpawned` 实测 17.1~19.8 秒，可以当参考，但波动大，不拿来做锚点。）
- */
-const AUTOSHOT_START_DELAY_MS = 0;
-// 「倒计时结束、真的开始进地图了」：GameSpawned 只是倒计时开始（真实日志里到 GameStarting
-// 还有 26~38 秒），在那之前截的全是加载画面 —— 用户 2026-11-25 报「开局前就自动截图、
-// 而且那些图不删」。所以自动截图必须等这个标志，光有 countdownSeen 不够。
-// 个别版本若不写 GameStarting/GameStarted，用下面的超时兜底放行，免得功能永久失效。
 let enteredMap = false;
-const ENTERED_MAP_FALLBACK_MS = 45 * 1000;  // spawn 后最多等 45s，还没日志就当已进场
-let raidSession = null;    // 当前日志会话目录名（换会话 = 重新开游戏）
-/** 局内吗：认出过地图 + 当前会话里出现过进图行 */
-let inRaidWhyLogged = null;   // 上一次记过的"为什么不算局内"，只在变化时写日志
+let raidSession = null;
+const ENTERED_MAP_FALLBACK_MS = 45 * 1000;
 
 function inRaidNow() {
-  // 逐条列出不满足的原因，方便排查"功能开了但就是不按"（用户 2026-11-27）
-  const why = !state.mapId ? 'no-map'
-    : (!raidSeen || !countdownSeen) ? (raidSeen ? 'no-countdown' : 'no-raid-seen')
-      : (raidSeenAt && Date.now() - raidSeenAt < AUTOSHOT_START_DELAY_MS) ? 'too-early'
-        : (!enteredMap && (!raidSeenAt || Date.now() - raidSeenAt < ENTERED_MAP_FALLBACK_MS)) ? 'not-entered'
-          : null;
-  if (why !== inRaidWhyLogged) {
-    inRaidWhyLogged = why;
-    if (why) appLog(`[autoshot] 不算局内（${why}）mapId=${state.mapId || 'null'} raidSeen=${raidSeen} countdown=${countdownSeen} entered=${enteredMap}`);
-    else appLog('[autoshot] 判定为局内，可以按键');
-  }
-  return !why;
-}
-
-function ensureAutoShot() {
-  if (autoShotRunner) return autoShotRunner;
-  autoShotRunner = new AutoShotRunner({
-    dryRun: dryRunRequested(),
-    log: (msg) => appLog(`[autoshot] ${msg}`),
-    onStatus: () => scheduleAutoShotBroadcast(),
-    press: async () => 'skip:disabled',
-  });
-  return autoShotRunner;
-}
-
-/** 状态广播节流：正常最多 5 秒一次（避免 1Hz 全量 state 广播 + state.json 频繁落盘） */
-function scheduleAutoShotBroadcast(force = false) {
-  if (!autoShotRunner) return;
-  const now = Date.now();
-  const elapsed = now - autoShotLastBroadcast;
-  if (!force && elapsed < 5000) {
-    if (!autoShotBroadcastTimer) {
-      autoShotBroadcastTimer = setTimeout(() => {
-        autoShotBroadcastTimer = null;
-        scheduleAutoShotBroadcast(true);
-      }, 5000 - elapsed);
-    }
-    return;
-  }
-  autoShotLastBroadcast = now;
-  broadcast({ autoShotStatus: autoShotRunner.stats() });
-}
-
-/** 把配置/上下文推给 runner（配置变、换图、换会话、截图目录变化时都调） */
-function syncAutoShotContext() {
-  backpackHud.closeIfIneligible();
-  if (!settings.autoShot.enabled) return;
-  const runner = ensureAutoShot();
-  runner.setContext({
-    inRaid: inRaidNow(),
-    // 目录不存在就**建出来**（用户 2026-11-27：有人自动截图完全不按 ——
-    // 游戏装在别的盘、或从没在游戏里按过截图键时，这个目录压根不存在，
-    // 原来直接 dirOk=false 就静默跳过，日志里一个字都没有）。
-    dirOk: (() => {
-      try {
-        if (fs.existsSync(settings.screenshotsPath)) return true;
-        fs.mkdirSync(settings.screenshotsPath, { recursive: true });
-        appLog(`[autoshot] 截图目录不存在，已创建：${settings.screenshotsPath}`);
-        return true;
-      } catch (e) {
-        appLog(`[autoshot] 截图目录不可用：${settings.screenshotsPath} · ${e.message}`);
-        return false;
-      }
-    })(),
-  });
-}
-
-function syncAutoShot() {
-  const runner = ensureAutoShot();
-  runner.applyConfig({ ...settings.autoShot, enabled: false });
-  scheduleAutoShotBroadcast(true);
-  return runner;
-}
-
-function stopAutoShot() {
-  if (autoShotBroadcastTimer) {
-    clearTimeout(autoShotBroadcastTimer);
-    autoShotBroadcastTimer = null;
-  }
-  if (autoShotRunner) autoShotRunner.stop();
+  if (!state.mapId || !raidSeen || !countdownSeen) return false;
+  // 个别版本没有 GameStarting / GameStarted，倒计时后留出加载时间。
+  return enteredMap || (raidSeenAt > 0 && Date.now() - raidSeenAt >= ENTERED_MAP_FALLBACK_MS);
 }
 
 // ---------------------------------------------------------------------------
@@ -9651,7 +9309,6 @@ app.whenReady().then(async () => {
   // LogWatcher 首次要同步扫几百个会话目录（readdirSync + 每个 statSync），慢盘上能卡
   // 几十秒（用户 2026-11-25 报「打开就黑」，日志里 [lag] 主进程卡了 84 秒）。
   // 卡在首屏之前，主进程不响应 IPC，前端拿不到数据 —— 表现就是黑屏。
-  syncAutoShot(); // 定时自动截图（默认关：关闭时只是把状态推给界面）
   syncRoom(); // 房间功能（默认关：settings.room.enabled = false 时这里什么都不做）
   syncLocalServer(); // 本机服务端（默认关：勾了「开机自动开房」才会起）
   if (settings.miniVisible) createMiniWindow('startup');
@@ -9660,8 +9317,6 @@ app.whenReady().then(async () => {
 
   // OCR 查价（快捷键可在设置页改，默认 F3）：截取鼠标上方小区域识别物品名，查跳蚤价+商人价
   applyOcrHotkey(settings.ocrHotkey);
-  // 回报历史开关的禁用状态。
-  applyAutoShotHotkey(settings.autoShotHotkey);
   // 小地图雷达开关（默认 F6）：按一下等同顶栏「小地图雷达」按钮
   applyMiniHotkey(settings.miniHotkey);
   applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => { toggleBigMap(true, o); });
@@ -9674,8 +9329,6 @@ app.whenReady().then(async () => {
   app.on('browser-window-blur', syncSystemHotkeysForForeground);
   // 雷达大小快捷调节（用户 2026-11-23/24）：统一走 applyMiniSizeHotkeys（含开关）
   applyMiniSizeHotkeys();
-  // 回报历史健身宏的禁用状态。
-  applyFitnessMacroHotkey(settings.fitnessMacroHotkey);
 
   // 后台自动更新资料库/任务数据（延迟 5 秒，超 24h 才联网刷新，不阻塞启动）
   startAutoUpdate();
@@ -9771,8 +9424,6 @@ app.on('before-quit', () => {
   stopMiniDrag('quit');
   stopMiniPan('quit');
   stopKeyHelper();
-  stopAutoShot();
-  stopFitnessMacro();
   // 闲置回收用的定时器全部停掉，否则退出后事件循环还会被它们拖着
   stopEconIdleWatch();
   cancelOverlayIdle();

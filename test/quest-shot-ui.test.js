@@ -123,7 +123,7 @@ test('界面：统一截图识别入口、四个一级 Tab、任务子模式与�
   const resetAt = html.indexOf('id="quest-reset"');
   assert.ok(addAt > 0, '任务栏没有「截图识别」按钮');
   assert.ok(resetAt > 0, '找不到「清空」按钮');
-  assert.ok(addAt < resetAt, '「截图识别」必须在「清空」左边');
+  assert.ok(addAt < html.indexOf('id="settings-dialog"') && resetAt > html.indexOf('id="settings-dialog"'), '截图入口应留在任务栏，清空入口移入设置');
   // Phase 6：所有截图识别类型使用统一入口。
   assert.match(html, /id="quest-shot-add"[^>]*>截图识别</, '按钮文案必须是「截图识别」');
 
@@ -143,7 +143,7 @@ test('界面：统一截图识别入口、四个一级 Tab、任务子模式与�
   assert.match(html, /id="qs-lead-trader"/, '缺少商人页说明');
   assert.match(html, /白 = 选中的那条（看最右上角的文字判断）/, '商人页没写清白色行怎么判');
   // 用户 2026-11-13："只认纯黑，没解锁的不理他"
-  assert.match(html, /纯黑 = 不想做\/失败/, '纯黑才是失败任务');
+  assert.match(html, /纯黑 = 失败/, '纯黑才是失败任务');
   assert.match(html, /暗红带锁 = 未解锁（跳过，不识别也不改进度）/, '未解锁行要写明跳过');
   assert.ok(!/最多 12 张/.test(html), '还写着 12 张上限');
   assert.match(html, /id="qs-grid"/, '缺少放截图的空白区');
@@ -167,23 +167,22 @@ test('界面逻辑：模式切换、按状态落进度、任务线同步、一�
   // 勾选统一走 setQuestChecked（唯一写入口：勾上时顺手摘掉「不想做\/失败」）
   assert.match(js, /setQuestChecked\(m\.id, true\)/, '识别到任务没有勾上');
   assert.match(js, /changes\.added\.push\(m\.id\)/, '没有记录"这次新勾的"（取消时没法撤销）');
-  // 商人页：蓝=已完成、黑=不想做\/失败，状态认不出的一律不动
+  // 商人页：蓝=已完成、黑=失败，状态认不出的一律不动
   // 2026-11-15：改成走 qlSetTaskDone —— 完成 = 前置按定义也做完了（原来直接 add 绕过连带，
   // 用户报「识别出良心作祟 - 1 完成，前置却还是未完成」）。
   assert.match(js, /qlSetTaskDone\(m\.id, true, \{ silent: true \}\)/, '蓝色行没标成已完成');
-  assert.match(js, /questLine\.ignored\.add\(m\.id\)/, '黑色行没标成不想做\/失败');
+  assert.match(js, /questLine\.failed\.add\(m\.id\)/, '黑色行没标成失败');
   assert.match(js, /changes\.skipped\.push\(m\.name\)/, '状态认不出时不该改进度');
   assert.match(js, /qlSyncFromActive\(\)/, '没同步任务线');
   assert.match(js, /quest\.checked\.delete\(id\)/, '取消时没有撤销');
-  assert.match(js, /changes\.ignoredMarked/, '撤销清单漏了「不想做\/失败」');
+  assert.match(js, /changes\.failedMarked/, '撤销清单漏了「失败」');
   assert.match(js, /dlg\.addEventListener\('cancel'/, 'Esc 没有当成取消');
   assert.match(js, /qsRenderResult\(job\.result, questShot\.changes\)/, '识别完没展示结果');
   assert.match(js, /认不准是哪个/, '存疑项没有给用户提示');
 });
 
-test('截图添任务的空态提示用绑定键位，不写死 Print Screen', () => {
-  // 用户 2026-11-15：截图键是可配的，提示里必须显示当前绑定的那个键
+test('截图添任务的空态提示使用游戏截图键', () => {
   const js = fs.readFileSync(path.join(ROOT, 'renderer', 'map.js'), 'utf-8');
   assert.ok(!/还没有截图：先在游戏里按 Print Screen/.test(js), '还写死 Print Screen');
-  assert.match(js, /还没有截图：先在游戏里按【\$\{shotKeyLabel\(shotKey\)\}】/, '没有用绑定键位');
+  assert.match(js, /还没有截图，请先在游戏里按游戏截图键/);
 });

@@ -63,7 +63,17 @@ body {
 /* 缩放调到 150% 时窗口内容变宽，标题先被压缩/省略，**缩放控件必须留在屏幕上**
    （用户 2026-11-26：被遮住就改不回来了） */
 .brand h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.guide-avatar { width: 30px; height: 30px; flex: none; object-fit: contain; filter: drop-shadow(0 1px 1px #0006); }
+.about-title .guide-avatar { width: 68px; height: 68px; }
+.qs-wrap h2, .ql-head h2, .story-head h2 { display: flex; align-items: center; gap: 9px; }
+:is(.qs-wrap, .ql-head, .story-head) .guide-avatar { width: 44px; height: 44px; }
+.room-card .guide-avatar { width: 42px; height: 42px; vertical-align: middle; margin-right: 9px; }
+.qcarry-title .guide-avatar { width: 26px; height: 26px; vertical-align: middle; margin-right: 5px; }
+/* 成功提示就地替换相机，切换标签、撤销或重新采集时自动复原。 */
+.qs-wrap:has(#qs-capture-panel:not([hidden]) #qs-status > .ok:first-child) h2 .guide-avatar {
+  content: url('./guides/success.png');
+}
+.qs-tabs { flex-wrap: wrap; }
 .brand h1 { font-size: 14px; font-weight: 600; }
 .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); padding: 1px 7px; border-radius: 999px; }
 
@@ -401,7 +411,11 @@ body.bigmap #route-summary { margin-top: 68px; }
 .nearby-spawn-image { display: block; width: 100%; max-height: min(140px, 20vh); object-fit: contain; }
 .nearby-spawn-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 
-#route-end { min-width: 0; max-width: min(16rem, 48%); text-overflow: ellipsis; }
+#route-end { min-width: 0; width: min(16rem, 47%); text-overflow: ellipsis; }
+.route-summary :is(#route-end, #route-faction) {
+  border: 1px solid #3e6474; border-radius: 7px; padding: 5px 7px; background: #132734; color: #cfedf3; cursor: pointer;
+}
+.route-summary select:focus-visible, .key-menu :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #btn-route[aria-pressed="true"], #quest-focus-route {
   color: var(--accent); background: #0e2a30; border-color: var(--accent);
 }
@@ -533,15 +547,60 @@ dialog {
 }
 dialog::backdrop { background: rgba(0,0,0,0.5); }
 .settings-form h2 { font-size: 15px; margin-bottom: 8px; }
-/* 「改动即时生效」的说明：没有保存按钮了，这句话必须显眼 */
-.settings-form .settings-live {
-  font-size: 11px; line-height: 1.6; color: var(--muted);
-  background: rgba(34,211,238,0.07); border: 1px solid rgba(34,211,238,0.25);
-  border-radius: 6px; padding: 6px 9px; margin-bottom: 12px;
+#settings-dialog { padding: 0 20px 18px; scrollbar-gutter: stable; }
+.settings-header {
+  position: sticky; top: 0; z-index: 25; background: var(--panel);
+  padding: 16px 0 12px; margin-bottom: 14px; border-bottom: 1px solid var(--line);
 }
-.settings-form .settings-live b { color: var(--accent); }
+.settings-header h2 { margin: 0; }
+.settings-header .settings-live { margin: 4px 0 12px; color: var(--muted); font-size: 12px; }
+.settings-nav { display: flex; gap: 5px; flex-wrap: wrap; }
+.settings-nav button {
+  background: transparent; border: 1px solid transparent; padding: 6px 12px;
+  border-radius: 7px; font-size: 13px; color: var(--muted);
+}
+.settings-nav button:hover { background: var(--panel2); color: var(--text); }
+.settings-nav button[aria-pressed="true"] {
+  color: var(--accent); border-color: rgba(34,211,238,.35); background: rgba(34,211,238,.09);
+}
+.settings-nav [data-settings-page="danger"] { margin-left: auto; color: #fda4af; }
+.settings-nav [data-settings-page="danger"][aria-pressed="true"], .settings-danger button {
+  border-color: rgba(251,113,133,.55); background: rgba(244,63,94,.14); color: #fecdd3;
+}
+.settings-panel[hidden] { display: none; }
+.settings-panel .settings-grid { align-items: start; }
+.settings-panel .settings-card, .settings-panel .settings-mode { border-radius: 12px; padding: 15px; }
+.settings-panel h3.sec-toggle { font-size: 14px; color: var(--text); }
+.settings-panel .sec-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.settings-panel .settings-card:not(.collapsed) > h3 { margin: 0 0 14px; }
+.settings-panel .settings-card > :last-child { margin-bottom: 0; }
+.settings-panel [data-sec="hotkeys"] .row input[type=text] { flex: 1 1 90px; min-width: 70px; margin: 0; }
+.settings-panel [data-sec="hotkeys"] .hotkey-enabled { color: var(--muted); font-size: 11px; }
+.settings-panel[data-settings-panel="levels"] .settings-grid { grid-template-columns: minmax(210px,1fr) minmax(0,2fr); }
+.settings-panel[data-settings-panel="value"] .settings-card:last-child { grid-column: 1 / -1; }
+.settings-danger {
+  border: 1px solid rgba(251,113,133,.5); border-left: 4px solid #fb7185;
+  border-radius: 12px; background: rgba(244,63,94,.055); padding: 18px;
+}
+.settings-danger h3 { color: #fda4af; font-size: 16px; margin: 0 0 6px; }
+.settings-danger h4 { margin: 0 0 4px; font-size: 14px; }
+.settings-danger p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.settings-danger .danger-row {
+  display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center;
+  margin-top: 16px; padding-top: 16px; border-top: 1px solid rgba(251,113,133,.22);
+}
+.settings-danger button { min-width: 114px; padding: 7px 12px; }
+.settings-danger button:hover { border-color: #fb7185; background: rgba(244,63,94,.28); }
+#settings-reset-status:not(:empty) { margin-top: 14px; font-size: 13px; color: var(--text); }
+@media (max-width: 760px) {
+  #settings-dialog { padding-inline: 12px; }
+  .settings-panel[data-settings-panel="levels"] .settings-grid, .settings-panel .room-row { grid-template-columns: 1fr; }
+  .settings-nav button { padding: 5px 8px; }
+  .settings-nav [data-settings-page="danger"] { margin-left: 0; }
+}
+@media (max-height: 460px) { .settings-header { position: static; } }
 /* auto-fit：视口宽就两列，窄就一列（拖窗口大小时自己重排，不用改媒体查询） */
-.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 12px; }
 /* 游戏模式：设置页最上面那一条（用户要求"放在最上面"）。整条跨满宽度，和下面的网格分开 */
 .settings-mode {
   background: var(--panel2); border: 1px solid var(--line);
@@ -638,18 +697,6 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
   border-left: 2px solid var(--line, #333); padding: 6px 0 6px 10px; margin: 6px 0 2px;
   background: rgba(255, 255, 255, .02);
 }
-/* 健身宏：开关行右侧「更改延迟」，点开独立的延迟编辑弹窗 */
-.fitness-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.fitness-delay-btn { flex: 0 0 auto; font-size: 11px; padding: 3px 8px; }
-.fitness-delays-dialog { width: min(560px, 94vw); }
-.fitness-delay-grid {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px; margin: 10px 0 6px;
-}
-.fitness-delay-cell { display: flex; flex-direction: column; gap: 3px; font-size: 10px; color: var(--muted); }
-.fitness-delay-cell input { width: 100%; margin: 0; padding: 4px 5px; }
-@media (max-width: 560px) { .fitness-delay-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-
 /* 设置页的「关于 / 关闭」放在右上角（用户 2026-11-15："设置的关闭按钮放在设置右上角"）。
    h2 留出右侧空间，按钮绝对定位，不参与标题的换行。 */
 .settings-form h2 {
@@ -666,8 +713,6 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .settings-form .hint.ok { color: #34d399; }
 .settings-form .hint.bad { color: #f87171; }
 .settings-form .hint.warn { color: #fbbf24; }
-/* 健身宏描述里的「不准确」（用户 2026-12-01）：默认延迟只是猜的，必须让人一眼看见 */
-.settings-form .hint .fit-warn { color: var(--red); font-weight: 600; }
 /* 目录选择：「选择文件夹…」/「打开文件夹」两个小按钮紧跟对应的输入框（设置页里的次要按钮） */
 .settings-form .dir-row { display: flex; gap: 6px; margin: -4px 0 8px; }
 .settings-form .dir-row button { padding: 2px 8px; font-size: 11px; }
@@ -764,6 +809,15 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .qs-status .ok { color: var(--accent); }
 .qs-status .warn { color: #fbbf24; }
 .qs-status .bad { color: #f87171; }
+.qs-grid:has(+ .qs-status .qs-story-review) { display: none; }
+.qs-story-review { max-height: 46vh; overflow: auto; padding-right: 6px; overflow-wrap: anywhere; }
+.qs-story-review section { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.qs-story-review strong { color: var(--text); font-size: 14px; }
+.qs-story-review label { display: flex; gap: 7px; padding: 3px 0; color: var(--text); cursor: pointer; }
+.qs-story-review label:hover { background: rgba(34,211,238,0.06); }
+.qs-story-review input { flex: none; accent-color: var(--accent); }
+.qs-story-review details { margin-top: 6px; }
+.qs-story-review summary { cursor: pointer; color: var(--accent); }
 .qs-hideout-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 8px; max-height: 42vh; overflow: auto; margin-top: 8px; }
 .qs-hideout-card { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; padding: 8px; border: 1px solid var(--line); border-left: 3px solid #8993a4; border-radius: 6px; color: var(--text); }
 .qs-hideout-card > :first-child { font-weight: 600; }
@@ -1538,7 +1592,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 }
 #quest-q:focus { outline: none; border-color: var(--accent); }
 .quest-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-/* 「已完成 + 不想做/失败」是一对归档筛选（用户 2026-11-15：这两个要在同一排）：
+/* 「已完成 / 不想做 / 失败」是归档筛选（用户 2026-11-15：这两个要在同一排）：
    包成 inline-flex 后要么一起在上一行、要么整对换到下一行，不会被拆开。 */
 .chip-pair { display: inline-flex; gap: 4px; }
 .chip {
@@ -1616,7 +1670,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .quest-row-name { font-size: 12px; color: var(--text); line-height: 1.35; }
 .quest-row.checked .quest-row-name { color: var(--accent); }
 .quest-row-sub { font-size: 10.5px; color: var(--muted); margin-top: 1px; }
-.quest-row-badges { display: flex; gap: 4px; align-items: center; margin-top: 2px; }
+.quest-row-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 2px; }
 .qbadge {
   font-size: 10px; padding: 0 5px; border-radius: 8px; line-height: 15px;
   background: var(--panel2); color: var(--muted); border: 1px solid var(--line);
@@ -1699,7 +1753,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .quest-detail { padding: 0 8px 6px 26px; }
 /* 展开明细**左下角**的「不想做/失败」：看完目标发现不做了，就地把它从列表里摘掉。
    左对齐（justify-content: flex-start），虚线灰边表示"放弃"而不是"完成"。 */
-.quest-detail-actions { display: flex; justify-content: flex-start; padding: 6px 0 2px; }
+.quest-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; padding: 6px 0 2px; }
 .quest-ignore-btn {
   font-size: 10.5px; padding: 2px 9px; line-height: 16px;
   border-radius: 8px; cursor: pointer;
@@ -1752,7 +1806,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .quest-row-done:hover { background: rgba(34, 197, 94, 0.22); color: var(--text); }
 .quest-row-done.on { color: var(--muted); background: transparent; border-color: var(--line); }
 .quest-row-done.on:hover { color: var(--yellow); border-color: rgba(251, 191, 36, 0.5); }
-.quest-skip, .quest-obj-go {
+.quest-obj-go {
   flex: none; font-size: 10px; padding: 0 6px; line-height: 16px;
   background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
 }
@@ -2092,6 +2146,25 @@ body.bigmap #bigmap-floors button.active {
 .wiki-description { white-space: pre-wrap; overflow-wrap: anywhere; }
 .wiki-details-image { display: block; width: 100%; max-height: 200px; object-fit: contain; margin: 6px 0; border-radius: 4px; }
 .wiki-details button { margin: 4px 5px 0 0; }
+.wiki-details .wiki-linked-item { display: block; width: 100%; padding: 8px 10px; text-align: left; white-space: normal;
+  overflow-wrap: anywhere; border-radius: 8px; border: 1px solid #365a66; background: #17323c; color: #a5f3fc; }
+.wiki-details .wiki-linked-item:hover { background: #214858; border-color: var(--accent); }
+.wiki-details:has(.wiki-details-image + .wiki-details-image) .wiki-details-image {
+  display: inline-block; width: calc(50% - 4px); margin: 5px 4px 2px 0; vertical-align: middle;
+  aspect-ratio: 16/10; background: var(--bg); border: 1px solid var(--line); border-radius: 7px;
+}
+.wiki-details-image:hover { outline: 1px solid var(--accent); }
+.key-menu { margin: 2px 0 7px 17px; padding: 5px 7px; font-size: 12px; min-width: 0; border-left: 2px solid #365a66; }
+.key-menu[open] { border-radius: 0 8px 8px 0; background: #0b131e; border-color: var(--accent); }
+.key-menu summary { cursor: pointer; color: #8eddec; line-height: 1.7; }
+.key-menu input[type=search] { margin-top: 6px; width: 100%; min-width: 0; padding: 6px 8px; border-radius: 6px;
+  color: var(--text); border: 1px solid var(--line); background: var(--panel2); }
+.key-menu button { border: none; background: none; color: var(--accent); padding: 6px 0; cursor: pointer; font-size: 11px; }
+.key-menu > div { max-height: min(32vh, 280px); overflow: auto; overscroll-behavior: contain; }
+.key-menu label:not([hidden]) { padding: 5px; display: flex; align-items: flex-start; gap: 6px; border-radius: 5px;
+  line-height: 1.5; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+.key-menu label:hover, .key-menu label:has(:checked) { background: #1b3242; color: #c1f2fa; }
+.key-menu label input { margin-top: 3px; accent-color: var(--accent); }
 
 /* 单个任务的本图目标、完整目标和跨图导航。 */
 .quest-objectives { margin: 7px 0; }
@@ -2175,3 +2248,28 @@ body.bigmap #bigmap-floors button.active {
 
 #set-update-address { min-width: 220px; flex:1; }
 #upd-progress { width: 92px; accent-color: var(--accent); }
+
+/* 状态筛选保留同组，窄面板允许自然换行。 */
+.quest-chips .chip { padding: 3px 7px; border-radius: 6px; white-space: nowrap; }
+.quest-chips .chip-pair { flex-wrap: wrap; }
+#qc-done.active { color: #86efac; border-color: #4ade80; background: #14532d66; }
+#qc-failed.active, .quest-fail-btn.on { color: #fda4af; border-color: #fb7185; background: #88133755; }
+.quest-row.checked { box-shadow: inset 2px 0 rgba(34,211,238,.65); }
+.quest-row-name, .quest-row-sub { overflow-wrap: anywhere; }
+.quest-obj-list .quest-obj:not(.quest-obj-none), .quest-point-focus .quest-obj {
+  padding: 6px 7px; margin: 3px 0; background: rgba(148,163,184,.06); border-radius: 6px;
+}
+.quest-obj-list .quest-obj-text, .quest-point-focus .quest-obj-text { color: var(--text); font-size: 12px; }
+.quest-obj-actions:not(:empty) { margin-top: 5px; gap: 5px 8px; }
+.quest-participation, .quest-obj-count { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.quest-participation { cursor: pointer; color: var(--muted); }
+.quest-participation:has(input:checked) { color: var(--accent); }
+.quest-participation input, .quest-obj-complete-label input { margin: 0; cursor: pointer; }
+.quest-obj-count { font-variant-numeric: tabular-nums; color: var(--text); }
+.qi-partial-value, .quest-obj-count input { width: 5.5em; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px; }
+.qi-partial-value:focus, .quest-obj-count input:focus { outline: 1px solid var(--accent); }
+.qcarry-packed { min-width: 0; border-top: 1px solid var(--line); padding-top: 4px; }
+.qcarry-packed > summary { font-size: 11px; color: #86efac; cursor: pointer; }
+.qcarry-packed .qcarry-row { margin-top: 5px; }
+.qcarry-packed .qcarry-chip { border-color: #4ade8066; background: #14532d55; }
+.qcarry-packed .carry-choice label { color: var(--accent); }

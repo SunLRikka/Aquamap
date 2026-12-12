@@ -493,22 +493,14 @@ export function peerQuestIndex(quests) {
  * 过滤任务。
  * opts: { query, traderId, mapId, mapOnly, locationOnly, checkedOnly, checked,
  *         peerCheckedOnly, peerChecked, showKill, levelMax, doneIds, showDone,
- *         ignoredIds, showIgnored }
- * 两个"勾选"筛选是**与**关系：只开「已勾选」= 只看我勾的，只开「队友勾选」= 只看队友勾的，
- * 两个都开 = 只看我和队友**都**勾了的（想找"一起做"的任务时用）。
- *
- * 「已完成」「不想做/失败」是**状态筛选**，语义是"只看"而不是"追加显示"：
- *  - 两个都不开（默认）：两类都从列表里隐掉，只看还在做的任务；
- *  - 只开「已完成」：列表里**只剩**已完成的任务（别的任务全不出现）；
- *  - 只开「不想做/失败」：列表里**只剩**不想做/失败的任务（这是撤销放弃的入口）；
- *  - 两个都开：两类都出现，其余照旧隐掉。
- * 早先是"打开 = 把它们混进正常列表里"（并集），用户明确说不对：点「已完成」
- * 应该就是一份"我做完的清单"，而不是原列表 + 一堆已完成。
+ *         ignoredIds, showIgnored, failedIds, showFailed }
+ * 我已接和队友已接取交集。归档状态多选取并集，未选时默认隐藏这三类。
  */
 export function filterTasks(tasks, tradersById, opts = {}) {
-  const { query = '', traderId = '', mapId = null, mapOnly = true, locationOnly = true, checkedOnly = false, checked = null, peerCheckedOnly = false, peerChecked = null, showKill = false, levelMax = 0, doneIds = null, showDone = false, ignoredIds = null, showIgnored = false } = opts;
-  // 只要开了任意一个状态筛选，列表就进入"只看这些状态"的模式
-  const statusOnly = Boolean(showDone) || Boolean(showIgnored);
+  const { query = '', traderId = '', mapId = null, mapOnly = true, locationOnly = true, checkedOnly = false,
+    checked = null, peerCheckedOnly = false, peerChecked = null, showKill = false, levelMax = 0,
+    doneIds, showDone, ignoredIds, showIgnored, failedIds, showFailed } = opts;
+  const statusOnly = showDone || showIgnored || showFailed;
   const out = [];
   for (const task of tasks) {
     if (traderId && task.trader !== traderId) continue;
@@ -516,32 +508,27 @@ export function filterTasks(tasks, tradersById, opts = {}) {
     // 状态筛选（勾选状态不动 —— 地图上照旧画，那是另一套语义）
     const isDone = Boolean(doneIds && doneIds.has(task.id));
     const isIgnored = Boolean(ignoredIds && ignoredIds.has(task.id));
+    const isFailed = failedIds?.has(task.id);
     if (statusOnly) {
-      if (isDone && !showDone) continue;   // 只看「不想做/失败」时，已完成的不要混进来
-      if (isIgnored && !showIgnored) continue;
-      if (!isDone && !isIgnored) continue; // 两类都不属于 -> 这个模式下不出现
-    } else {
-      if (isDone) continue;                // 默认：两类都隐掉，别占地方
-      if (isIgnored) continue;
-    }
+      if (!(isDone && showDone || isIgnored && showIgnored || isFailed && showFailed)) continue;
+    } else if (isDone || isIgnored || isFailed) continue;
     if (checkedOnly && !(checked && checked.has(task.id))) continue;
     if (peerCheckedOnly && !(peerChecked && peerChecked.has(task.id))) continue;
     const trader = tradersById.get(task.trader);
     if (!matchesQuery(task, query, trader)) continue;
     // 转生任务有目标但未必有地图坐标，主动搜索时允许找到它。
     const prestigeSearch = Boolean(task.prestigeStage && String(query).trim());
-    if (!prestigeSearch && mapOnly && mapId && !(task.maps || []).includes(mapId)) continue;
+    if (!prestigeSearch && mapOnly && mapId && !(task.maps || []).includes(mapId)
+      && !task.objectives?.some(isAnyMapObjective)) continue;
     if (!prestigeSearch && locationOnly && !taskHasLocation(task, mapOnly ? mapId : null, { showKill })) continue;
     out.push(task);
   }
-  // 用户 2026-11-15："任务栏里面的不想做/失败，放进去的任务应该由添加到不想做/失败的时间排序"。
-  // `ignoredIds` 是 Set —— **Set 保留插入顺序**，而持久化也是按这个顺序写数组的
-  // （loadProgressByMode 再转回 Set），所以它天然就是"添加时间序"，重启后也不会乱。
-  // 只在"只看不想做/失败"时排：和「已完成」同时开时混在一起排没有意义。
-  if (showIgnored && !showDone && ignoredIds && ignoredIds.size) {
+  // 单看放弃或失败时按标记的先后排序。Set 和存盘数组都保留插入顺序。
+  const ordered = showDone || (showIgnored && showFailed) ? null : showIgnored ? ignoredIds : showFailed ? failedIds : null;
+  if (ordered?.size) {
     const order = new Map();
     let at = 0;
-    for (const id of ignoredIds) order.set(String(id), at++);
+    for (const id of ordered) order.set(String(id), at++);
     out.sort((a, b) => (order.get(String(a.id)) ?? 1e9) - (order.get(String(b.id)) ?? 1e9));
   }
   return out;
@@ -581,6 +568,33 @@ export function groupTasks(tasks, tradersById, communityNames = true) {
   return groups;
 }
 
+// 保留全集，以便玩家在同一窗口切换角色，未知任务仍由原存档保管。
+export function tasksForMode(tasks, mode) {
+  const visible = tasks.filter(t => !t.modes?.length || t.modes.includes(mode));
+  const hidden = new Set(tasks.filter(t => t.modes?.length && !t.modes.includes(mode)).map(t => t.id));
+  return visible.map(t => {
+    const requires = t.requiresByMode?.[mode] || t.requires || [];
+    if (requires === t.requires && !requires.some(id => hidden.has(id))) return t;
+    return { ...t, requires: requires.filter(id => !hidden.has(id)) };
+  });
+}
+
+export function isAnyMapObjective(o) {
+  return /任意(?:一张)?地图|所有地图|任一地图/.test(o?.text || '') && !o.zones?.length && !o.spots?.length;
+}
+
+/** 纯文字的全图/多图计数目标只有一个进度。只裁剪展示模型，不改筛选、地图定位或原始数据。 */
+export function compactObjectiveModel(model, mapId) {
+  const shared = new Set(model.entries.filter(({ objective: o, maps, points }) => !points.length &&
+    (isAnyMapObjective(o) || (o.type === 'shoot' && !maps.length) || maps.length >= 8)));
+  if (!shared.size) return model;
+  const entries = model.entries.map(entry => shared.has(entry) ? { ...entry, shared: true } : entry);
+  const maps = model.maps.map(map => ({ ...map, entries: map.entries.filter(entry => !shared.has(entry)) }))
+    .filter(map => map.entries.length);
+  const current = entries.filter(entry => entry.shared || entry.maps.includes(mapId));
+  return { entries, maps, current };
+}
+
 /** 一行任务的摘要信息（副标题用） */
 export function taskSummary(task, mapId, mapsIndex = null, opts = {}) {
   const loc = taskLocation(task, mapId, opts);
@@ -588,9 +602,11 @@ export function taskSummary(task, mapId, mapsIndex = null, opts = {}) {
   if (loc.zones.length) parts.push(`${loc.zones.length} 个地点`);
   if (loc.spots.length) parts.push(`${loc.spots.length} 个刷新点`);
   if (!loc.zones.length && !loc.spots.length) parts.push(`${loc.totalObjectives} 个目标（无地点）`);
-  if (mapsIndex && mapId && task.maps) {
+  if (task.objectives?.some(isAnyMapObjective)) {
+    parts.push('任意地图');
+  } else if (mapsIndex && mapId && task.maps) {
     const names = task.maps.map((m) => (mapsIndex[m] && mapsIndex[m].name) || null).filter(Boolean);
-    if (names.length) parts.push(names.slice(0, 3).join('/') + (names.length > 3 ? '…' : ''));
+    if (names.length) parts.push(names.length > 3 ? `${names.length} 张地图` : names.join('/'));
   }
   return parts.join(' · ');
 }

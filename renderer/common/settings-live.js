@@ -100,17 +100,8 @@ export const LIVE_FIELDS = [
   { sel: '#set-bigmap-resident', path: 'bigmapResident', kind: 'bool' },
   { sel: '#set-mini-size', path: 'miniSize', kind: 'int', min: 180, max: 560, fallback: 300 },
   { sel: '#set-mini-shape', path: 'miniShape', kind: 'str' },
-  // ---- 自动截图 ----
-  { sel: '#set-autoshot', path: 'autoShot.enabled', kind: 'bool' },
-  { sel: '#set-autoshot-interval', path: 'autoShot.intervalSec', kind: 'int', min: 1, max: 600, fallback: 30 },
-  { sel: '#set-autoshot-key', path: 'autoShot.key', kind: 'str' },
-  // 开关快捷键（默认 F4；主进程会归一化并回报注册结果，和 OCR 查价那行同一套）
-  { sel: '#set-autoshot-hotkey', path: 'autoShotHotkey', kind: 'str' },
   // ---- 小地图雷达开关快捷键（默认 F6）----
   { sel: '#set-mini-hotkey', path: 'miniHotkey', kind: 'str' },
-  // ---- 自动健身宏（默认关，默认 F9 双击）----
-  { sel: '#set-fitness-enabled', path: 'fitnessMacroEnabled', kind: 'bool' },
-  { sel: '#set-fitness-hotkey', path: 'fitnessMacroHotkey', kind: 'str' },
   // ---- OCR 查价快捷键（默认 F3；主进程会归一化并回报注册结果）----
   { sel: '#set-ocr-hotkey', path: 'ocrHotkey', kind: 'str' },
   // ---- 房间（联机）----
@@ -131,10 +122,8 @@ export const LIVE_FIELDS = [
 /** 设置页里"只做事、不写配置"的控件（选了目录、打开文件夹、按下按键捕获…） */
 export const LIVE_ACTIONS = [
   '#set-logs-pick', '#set-logs-open', '#set-shots-pick', '#set-shots-open',
-  '#set-autoshot-capture', '#set-autoshot-hotkey-capture', '#set-ocr-capture',
+  '#set-ocr-capture', '#quest-reset', '#story-reset',
   '#set-mini-hotkey-capture',
-  '#set-fitness-hotkey-capture', '#set-fitness-delays',
-  '#fitness-delays-reset', '#fitness-delays-cancel',
   '#settings-about',
   '#settings-player-status', '#settings-close',
   '#room-test', '#room-connect', '#room-disconnect',
@@ -218,35 +207,42 @@ export function paintBackpackSettings(doc, config) {
 
 const HOTKEY_CONTROLS = [
   ['#set-ocr-hotkey', 'ocrHotkey', 'OCR 查价'],
-  ['#set-autoshot-hotkey', 'autoShotHotkey', '自动截图', true],
   ['#set-mini-hotkey', 'miniHotkey', '小地图开关'],
   ['#set-bigmap-hotkey', 'bigMapHotkey', '大地图'],
   ['#set-mini-size-up', 'miniSizeUpHotkey', '雷达变大'],
   ['#set-mini-size-down', 'miniSizeDownHotkey', '雷达变小'],
-  ['#set-fitness-hotkey', 'fitnessMacroHotkey', '健身宏', true],
 ];
 
-/** Build beside the existing key field and restore from the same persisted config as the map. */
+/** 只切换可见分区，保留已绑定的表单控件、输入值和各模块的折叠状态。 */
+export function showSettingsPage(dialog, page) {
+  const panels = [...dialog.querySelectorAll('[data-settings-panel]')];
+  if (!panels.some(panel => panel.dataset.settingsPanel === page)) return;
+  for (const panel of panels) panel.hidden = panel.dataset.settingsPanel !== page;
+  for (const button of dialog.querySelectorAll('[data-settings-page]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.settingsPage === page));
+  }
+  dialog.querySelector('#settings-reset-status').textContent = '';
+  dialog.scrollTop = 0;
+}
+
 export function bindHotkeyEnableControls(doc, api) {
   const backpack = doc.querySelector('#set-backpack-value');
   if (!backpack || !api?.getConfig) return;
   const controls = [];
   const miniSize = doc.querySelector('#set-mini-size-keys');
-  for (const [selector, key, name, locked = false] of HOTKEY_CONTROLS) {
+  for (const [selector, key, name] of HOTKEY_CONTROLS) {
     const row = doc.querySelector(selector)?.closest('label');
     if (!row) continue;
     const label = doc.createElement('label');
     const input = doc.createElement('input');
     input.type = 'checkbox';
-    input.checked = !locked;
-    input.disabled = locked;
+    input.checked = true;
     input.setAttribute('aria-label', `启用${name}快捷键`);
-    label.className = row.className;
+    label.className = 'row hotkey-enabled';
     if (key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey') input.checked = false;
     label.append(input, ` 启用${name}快捷键`);
-    if (locked) label.title = '该功能已在本版本停用';
     row.after(label);
-    controls.push({ key, input, locked });
+    controls.push({ key, input });
     input.addEventListener('input', async () => {
       try {
         await api.setConfig({ hotkeyEnabled: { [key]: input.checked } });
@@ -256,10 +252,10 @@ export function bindHotkeyEnableControls(doc, api) {
     });
   }
   function paint(config) {
-    for (const { key, input, locked } of controls) {
+    for (const { key, input } of controls) {
       const enabled = config?.hotkeyEnabled?.[key];
       const defaultEnabled = key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey' ? config?.miniSizeHotkeys === true : true;
-      input.checked = !locked && (typeof enabled === 'boolean' ? enabled : defaultEnabled);
+      input.checked = typeof enabled === 'boolean' ? enabled : defaultEnabled;
     }
     if (miniSize) {
       const zoomKeys = controls.filter(({ key }) => key === 'miniSizeUpHotkey' || key === 'miniSizeDownHotkey');

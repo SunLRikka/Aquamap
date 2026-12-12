@@ -1,8 +1,8 @@
 'use strict';
 
 const HOTKEY_SETTING_NAMES = Object.freeze([
-  'ocrHotkey', 'autoShotHotkey', 'miniHotkey', 'bigMapHotkey',
-  'miniSizeUpHotkey', 'miniSizeDownHotkey', 'fitnessMacroHotkey',
+  'ocrHotkey', 'miniHotkey', 'bigMapHotkey',
+  'miniSizeUpHotkey', 'miniSizeDownHotkey',
 ]);
 
 function mergeHotkeyEnabled(previous, patch) {

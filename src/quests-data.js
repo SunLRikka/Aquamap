@@ -15,8 +15,9 @@ const path = require('path');
 
 let DATA = null;
 
-function load(dumpPath) {
+function load(dumpPath, dataDir = path.dirname(dumpPath)) {
   const raw = JSON.parse(fs.readFileSync(dumpPath, 'utf-8'));
+  applyQuestsOverlay(raw, dataDir);
   const tasks = Array.isArray(raw.tasks) ? raw.tasks : [];
   const traders = Array.isArray(raw.traders) ? raw.traders : [];
   DATA = {
@@ -25,6 +26,7 @@ function load(dumpPath) {
     attribution: raw.attribution || null,
     traders,
     maps: raw.maps || {},
+    items: raw.items || {},
     tasks,
     stats: stats(tasks),
   };
@@ -51,9 +53,9 @@ function stats(tasks) {
   return { tasks: tasks.length, zones, spots, withZones, withSpots };
 }
 
-function get() {
+function get(id) {
   if (!DATA) throw new Error('quests data not loaded');
-  return DATA;
+  return id == null ? DATA : DATA.tasks.find(t => t.id === String(id).toLowerCase());
 }
 
 function isLoaded() {
@@ -120,6 +122,12 @@ function applyQuestsOverlay(dump, dataDir) {
       applied++;
     }
 
+    // 模式属于稳定 ID，不属于哪份快照。刷新后同 ID 的原生记录仍须带上该信息。
+    for (const task of dump.tasks) {
+      const modes = overlay.modesById?.[task?.id];
+      if (Array.isArray(modes) && modes.length) task.modes = modes;
+    }
+
     // 补丁层：按 id 改**已有**任务（上游漏字段 / 数值不对时用，改完不怕重新抓取覆盖）。
     // 例：恶意环伺的两个 mark 目标上游压根没给 items，wiki 上写着要「信号干扰器 ×2」。
     const patches = overlay.patches && typeof overlay.patches === 'object' ? overlay.patches : null;
@@ -173,4 +181,31 @@ function nameKey(name) {
   return String(name == null ? '' : name).replace(/\s+/g, '');
 }
 
-module.exports = { load, get, isLoaded, summary, applyQuestsOverlay };
+// 日志回扫可以横跨多个角色。按 ID 在全集中查名，识图和物品统计则使用各自的模式视图。
+// 旧存档里还可能有旧版任务或活动 ID，不在索引中的记录不能据此从存档删除。
+function createQuestCatalog(tasks) {
+  const byId = new Map(tasks.map(task => [task.id, task]));
+  const views = new Map();
+  function forMode(mode) {
+    if (!['regular', 'pve', 'pvps'].includes(mode)) return tasks;
+    if (!views.has(mode)) {
+      const visible = tasks.filter(t => !t.modes?.length || t.modes.includes(mode));
+      views.set(mode, visible.map(task => {
+        const requires = task.requiresByMode?.[mode] || task.requires || [];
+        const scoped = requires.filter(id => !byId.get(id)?.modes?.length || byId.get(id).modes.includes(mode));
+        return requires === task.requires && scoped.length === requires.length ? task : { ...task, requires: scoped };
+      }));
+    }
+    return views.get(mode);
+  }
+  function find(id) { return byId.get(String(id || '').toLowerCase()); }
+  function eventMode(event) {
+    // 不改原始事件，后续日志补齐 Session mode 时仍能纠正这次的推断。
+    if (event.mode && event.mode !== 'unknown') return event.mode;
+    const modes = find(event.questId)?.modes;
+    return modes?.length === 1 ? modes[0] : 'unknown';
+  }
+  return { find, forMode, eventMode };
+}
+
+module.exports = { load, get, isLoaded, summary, applyQuestsOverlay, createQuestCatalog };

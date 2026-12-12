@@ -39,7 +39,7 @@ test('三类各自有图例定义、图标和中文名', () => {
 });
 
 test('图例里三行都在，且归到「Boss · 出生点」大类', () => {
-  assert.match(MV, /\['boss', 'spawn_pmc', 'spawn_scav', 'spawn_all'\]\.map\(entry\)/, '图例没生成三行');
+  assert.match(MV, /\['sniperScav', 'cultist', 'boss', 'spawn_pmc', 'spawn_scav', 'spawn_all'\]\.map\(entry\)/, '图例没生成三行');
   assert.match(MV, /k\.startsWith\('spawn_'\)\) return 'g-threat'/, 'spawn_* 没归到 g-threat');
   assert.match(MV, /g === 'spawn' \|\| g\.startsWith\('spawn_'\)\) return 7/, '雷达层级没认 spawn_*');
 });

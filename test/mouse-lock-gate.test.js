@@ -1,29 +1,13 @@
 'use strict';
 
-/**
- * 鼠标锁定只读查询 + 两个门（用户 2026-11-25）：
- *  - 识图（OCR 查价）：没锁住才能识别；
- *  - 大地图快捷键：只有锁住才能打开。
- * 查询走常驻 PowerShell 助手的 GetClipCursor/Cursor.Clip（只读），不碰低级键盘钩子。
- */
+/** 只读窗口状态查询与地图、识图快捷键的行为边界。 */
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const asSrc = fs.readFileSync(path.join(ROOT, 'src', 'auto-shot.js'), 'utf-8');
 const mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf-8');
-
-test('助手：只读查询 mouse,locked 用 Cursor.Clip，不改 ClipCursor、不上钩子', () => {
-  assert.match(asSrc, /Add-Type -AssemblyName System\.Windows\.Forms/, '没加载 WinForms（Cursor.Clip 要靠它）');
-  assert.match(asSrc, /\[System\.Windows\.Forms\.Cursor\]::Clip/, '没读 Clip 矩形');
-  assert.match(asSrc, /SystemInformation\]::VirtualScreen/, '没对比虚拟桌面（无法判断"整屏=没锁"）');
-  assert.match(asSrc, /\$line -eq "mouse,locked"/, '助手没有 mouse,locked 命令');
-  assert.ok(!/ClipCursor\s*\(/.test(asSrc), '居然调了 ClipCursor（会改系统状态，不是只读）');
-  const api = asSrc.slice(asSrc.indexOf('mouseLocked() {'), asSrc.indexOf('alive: ()'));
-  assert.match(api, /ask\('mouse,locked'/, 'mouseLocked() 没走助手查询');
-});
 
 test('锁鼠标、前台和 Ctrl 共用只读窗口状态查询', () => {
   for (const [name, command] of [['mouseLockedNow', 'mouse'], ['gameForegroundNow', 'foreground'], ['ctrlKeyDown', 'ctrl']]) {

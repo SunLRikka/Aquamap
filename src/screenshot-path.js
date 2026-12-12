@@ -10,7 +10,7 @@ function defaultScreenshotDir(documents) {
   return path.join(root, 'Escape from Tarkov', 'Screenshots');
 }
 
-/** 监听、定位、估值、清理与自动截图共用设置项。 */
+/** 监听、定位、估值与清理共用设置项。 */
 function resolveScreenshotDir(settings, documents) {
   const configured = settings?.screenshotsPath;
   return typeof configured === 'string' && configured.trim() ? path.resolve(configured) : defaultScreenshotDir(documents);

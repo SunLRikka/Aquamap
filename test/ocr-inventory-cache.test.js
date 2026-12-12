@@ -38,7 +38,7 @@ function fixture(withHideout = false) {
     questInventoryFor, taskNeedSummaryFor, taskNeedsFor, filterTaskNeeds, hideoutNeedsFor, filterHideoutNeeds, summarizeNeeds,
     hideoutName: id => id, hideoutNeedIndex: withHideout ? new Map([['a', [{ module: 'workbench', level: 1, count: 1 }, { module: 'workbench', level: 2, count: 2 }]]]) : null,
     hideoutLevelStore: { read: () => ({ byMode: hideoutByMode }) }, appLog: msg => logs.push(msg), noteEconUsed() {}, ensureNeedsIndex() {},
-    reqDump: { modes: { regular: { a: rows }, pve: { a: rows } } }, ensureQuestTasks: () => tasks, questItemNames: { a: '物资' }, econById: null,
+    reqDump: { modes: { regular: { a: rows }, pve: { a: rows } } }, ensureQuestTasks: () => tasks, ensureQuestCatalog: () => ({ forMode: () => tasks }), ...require('../src/settings-migration'), questItemNames: { a: '物资' }, econById: null,
     questLogProgress: null, questLogEvents: [], questInventoryLogStart: 1000, state: { gameMode: 'pvps' }, settings: { quests: { byMode: { pvps: { done: [] }, regular: { done: [] }, pve: { done: [] } } } },
     mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null,
     ocrPriceWin: { isDestroyed: () => false, isVisible: () => true }, ocrPricePayload: null,
@@ -203,7 +203,7 @@ test('日志历史恢复、实时完成和手动完成经 config:set 写回，�
   vm.runInContext('function configSet(patch) { const markerToggles = {}, labelToggles = {}; ' + body + ' }', f.ctx);
   const renderer = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'map.js'), 'utf8').replace(/\r\n/g, '\n');
   const logBody = renderer.slice(renderer.indexOf('function applyQuestLogProgress(data)'), renderer.indexOf('function applyQuestLogProgress(data)') + renderer.slice(renderer.indexOf('function applyQuestLogProgress(data)')).indexOf('return changed || storyChanged;') + 'return changed || storyChanged;\n}'.length);
-  const logContext = vm.createContext({ state: {}, quest: { dump: { tasks: [{ id: 'q1' }] }, ui: {}, progressMode: 'pvps', checked: new Set() }, questLine: { done: new Set(), ignored: new Set(), skip: new Set() }, story: {}, normMode: mode => mode, paintLogState() {}, refreshQuests() {}, saveQuestCfg() {
+  const logContext = vm.createContext({ state: {}, quest: { dump: { tasks: [{ id: 'q1' }] }, ui: {}, progressMode: 'pvps', checked: new Set() }, questLine: { done: new Set(), ignored: new Set(), failed: new Set(), skip: new Set() }, story: {}, normMode: mode => mode, paintLogState() {}, refreshQuests() {}, saveQuestCfg() {
     const current = f.ctx.settings.quests.byMode;
     const mode = logContext.quest.progressMode;
     f.ctx.configSet({ quests: { byMode: { ...current, [mode]: { done: [...logContext.questLine.done] } } } });

@@ -67,8 +67,13 @@ function buildDelta(root, zip, from, to, dest) {
       let changed = 0;
       for (let i = 0; i < target.length; i += 65536) {
         const block = target.subarray(i, i + 65536);
+        // 换图标会平移尾部资源。只复用逐字节相同的块，仍对实际变动保留原有上限。
+        const shifted = i + src.length - target.length;
         if (block.equals(src.subarray(i, i + 65536))) copy(pos + i, index, i, block.length);
-        else changed += block.length;
+        else if (name.endsWith('.exe') && shifted >= 0 && shifted !== i &&
+                 block.equals(src.subarray(shifted, shifted + block.length))) {
+          copy(pos + i, index, shifted, block.length);
+        } else changed += block.length;
       }
       if (name.endsWith('.exe') && changed > 1024 * 1024) return null;
     }

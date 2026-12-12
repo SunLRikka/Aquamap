@@ -3,6 +3,7 @@
  * 任务数据快照脚本（构建期跑一次，之后应用完全离线）
  *
  * 数据源: json.tarkov.dev 的 /regular/{tasks,tasks_zh,traders,traders_zh}
+ *   - /pve/{tasks,tasks_zh}  独立 ID 的任务与对应翻译，共用 ID 保留原记录
  *   - tasks      任务结构（目标、区域坐标 zones、任务物品刷新点 possibleLocations）
  *   - tasks_zh   i18n 键 -> 中文（任务名 / 目标描述）
  *   - traders(_zh) 商人昵称
@@ -178,18 +179,25 @@ if (require.main === module) (async () => {
     if (d && d.id) ourMaps.set(d.id, { key: d.key, name: d.name, normalizedName: d.normalizedName });
   }
 
-  const [tasksRaw, zh, tradersRaw, tradersZh, itemsZh, pveTasksRaw] = await Promise.all([
+  const [tasksRaw, zh, tradersRaw, tradersZh, itemsZh, pveTasksRaw, pveZh] = await Promise.all([
     get('tasks'),
     get('tasks_zh'),
     get('traders'),
     get('traders_zh'),
     get('items_zh'),
     FROM_DIR && !fs.existsSync(path.join(FROM_DIR, 'tasks-pve.json')) ? null : get('tasks-pve', TRADER_LEVEL_SOURCES.pve),
+    FROM_DIR && !fs.existsSync(path.join(FROM_DIR, 'tasks_zh-pve.json')) ? {} : get('tasks_zh-pve', `${TRADER_LEVEL_SOURCES.pve}_zh`),
   ]);
 
   const tasks = Object.values(tasksRaw.tasks || tasksRaw);
+  // 以前仅读取 PvE 商人等级，导致同名但不同 ID 的整条任务线无法与通知关联。
+  const regularIds = new Set(tasks.map(t => t.id));
+  const pveOnly = new Map();
+  for (const t of Object.values(pveTasksRaw?.tasks || pveTasksRaw || {})) {
+    if (t?.id && !regularIds.has(t.id)) pveOnly.set(t.id, t);
+  }
+  tasks.push(...pveOnly.values());
   const traders = Object.values(tradersRaw.traders || tradersRaw);
-  const tx = (k) => (k && zh[k]) || null;
 
   const depth = computeStages(tasks);
   const regularGates = indexTraderLevelGates(tasksRaw);
@@ -213,6 +221,8 @@ if (require.main === module) (async () => {
 
   const out = [];
   for (const t of tasks) {
+    const exclusive = pveOnly.has(t.id);
+    const tx = (k) => (k && ((exclusive && pveZh?.[k]) || zh[k])) || null;
     const maps = new Set();
     if (t.map) maps.add(t.map);
     const objectives = [];
@@ -274,6 +284,7 @@ if (require.main === module) (async () => {
 
     out.push({
       id: t.id,
+      ...(exclusive ? { modes: ['pve'] } : {}),
       name: tx(t.name) || tx(`${t.id} name`) || t.id,
       nameEn: t.normalizedName ? null : null, // 预留
       trader: t.trader || null,

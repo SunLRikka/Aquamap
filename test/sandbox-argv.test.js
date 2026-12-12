@@ -170,13 +170,13 @@ test('失败后锁被另一实例取得，不得继续双实例运行', () => {
 test('目录版重启不把 app.asar 当 Electron 应用路径传给已打包 exe', () => {
   const h = relaunchHarness({
     app: { isPackaged: true, getAppPath: () => 'D:/SunMap/resources/app.asar', releaseSingleInstanceLock() {}, exit() {} },
-    process: { execPath: 'D:/SunMap/SunMap.exe', argv: ['SunMap.exe', '--autoshot-dry'], env: {} },
+    process: { execPath: 'D:/SunMap/SunMap.exe', argv: ['SunMap.exe', '--disable-gpu'], env: {} },
   });
   h.run();
   const [exe, args, opts] = h.calls.spawns[0];
   assert.strictEqual(exe, 'D:/SunMap/SunMap.exe');
   assert.ok(!args.some((a) => a.endsWith('app.asar')));
-  assert.ok(args.includes('--autoshot-dry'), '重启不得丢掉干跑参数误发游戏按键');
+  assert.ok(args.includes('--disable-gpu'), '重启应保留显式启动参数');
   assert.strictEqual(opts.cwd, 'D:/SunMap');
 });
 

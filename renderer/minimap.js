@@ -6,7 +6,7 @@
 import { isEditableKeyEvent, wireLocalHotkeys } from './common/keyboard-input.js';
 wireLocalHotkeys(window, key => window.api.localHotkey(key));
 import { MapView, metersToScreen, panCenterAfterDrag, filterAnnosForMini, isNewLocation, rightPinSignature } from './common/map-view.js';
-import { questLocationGroups, questsFingerprint } from './common/quest-filter.js';
+import { questLocationGroups, questsFingerprint, tasksForMode } from './common/quest-filter.js';
 import { checkedOf, progressOf, suppressedObjectives } from './common/quest-progress.js';
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
@@ -213,13 +213,13 @@ async function syncQuestLayer(mapId, key, cfg) {
     }
     const traders = new Map((dump.traders || []).map((t) => [t.id, t]));
     const suppressed = new Map([['', cfg.hiddenObjectives], ...(cfg.peerPlans || []).map(([id, ids]) => [id, new Set(ids)])]);
-    for (const task of dump.tasks || []) {
+    for (const task of tasksForMode(dump.tasks || [], cfg.mode || 'regular')) {
       const participants = ownersOf.get(task.id);
       if (!participants) continue;
       const tr = traders.get(task.trader);
       for (const { owners, zones, spots } of questLocationGroups(task, mapId, participants, suppressed, cfg.showKill)) {
         items.push({ id: task.id, label: `${task.name}${tr ? ` · ${tr.name}` : ''}`, zones, spots,
-          mine: owners.has(''), peers: [...owners].filter(Boolean), ownersText: owners.has('') ? '我勾选的' : '队友勾选的' });
+          mine: owners.has(''), peers: [...owners].filter(Boolean), ownersText: owners.has('') ? '我已接' : '队友已接' });
       }
       if (items.length >= MAX_MINI_QUESTS) break;
     }
@@ -240,7 +240,7 @@ async function syncQuestLayer(mapId, key, cfg) {
  */
 async function maybeSyncQuests(mapId) {
   const hidden = questCfg.hiddenObjectives ? [...questCfg.hiddenObjectives].sort().join(',') : '';
-  const want = `${mapId}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}|${JSON.stringify(questCfg.peerPlans)}`;
+  const want = `${mapId}|${questCfg.mode}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}|${JSON.stringify(questCfg.peerPlans)}`;
   if (want === questKey) return;
   questKey = want; // 先记下：同一张图/同一份勾选的并发推送只算一次
   await syncQuestLayer(mapId, want, questCfg);
@@ -357,6 +357,7 @@ async function applyState(s, superseded) {
     // 勾选按模式分开存（quests.byMode[模式].checked），雷达要跟着主窗口当前模式走。
     const q = s.config.quests || {};
     questCfg = {
+      mode: s.gameMode || 'regular',
       checked: checkedOf(q, s.gameMode),
       showKill: !!q.showKill,
       hiddenObjectives: suppressedObjectives({ ...progressOf(q, s.gameMode), hiddenObjectives: s.questSkipped || [] }),

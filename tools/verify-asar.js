@@ -38,6 +38,10 @@ if (files.length) {
     ok(text.includes('林瞳阳地图') && !/淼图|Aqua ?Map|原项目地址|二次开发|1048014387|ifdian|Water_?miao|NepPure/i.test(text),
       `${entry} 使用 SunMap 品牌且没有旧推广入口`);
   }
+  const guideArt = ['camera', 'gear', 'pack', 'room', 'story', 'success', 'tasks'].map(name => `renderer/guides/${name}.png`);
+  for (const entry of [...guideArt, 'renderer/guide.png', 'src/tray-icon.js', 'data/wiki-guides.json', 'src/wiki-guides.js',
+    'src/wiki-guide-schema.js', 'renderer/common/wiki-guides.js', 'renderer/common/label-grid.js',
+    'src/story-shot.js', 'src/settings-migration.js']) ok(hasFile(entry), `清单含 ${entry}`);
   ok(hasFile('src/profile-migration.js'), '清单含首次启动存档迁移模块');
   ok(hasFile('server/protocol.js'), '清单含 server/protocol.js（客户端与服务端共用的协议定义）');
   ok(hasFile('node_modules/ws/package.json'), '清单含 node_modules/ws（Electron 主进程没有全局 WebSocket）');
@@ -102,6 +106,9 @@ const has = token => {
   const needle = Buffer.from(token, 'utf8');
   return buf.includes(needle) || source.some(bytes => bytes.includes(needle));
 };
+for (const token of ['AutoShotRunner', 'runFitnessMacro', 'set-autoshot', 'set-fitness-enabled']) {
+  ok(!has(token), `不包含已下线组件 ${token}`);
+}
 
 // ---- 2) 源码字符串 ----
 const need = [
@@ -113,8 +120,8 @@ const need = [
   'room:test', 'room:anno', 'pushMyAnnosToRoom', 'syncAnnosToRoom', 'makeAnnoId',
   // 2.1：队友位置/轨迹/绘图三个图例分组 + 新局清队友残留（newraid/peer-reset）
   '队友位置', '队友轨迹', '队友绘图', 'peer:pos:', 'peer:trail:', 'peer:anno:', 'newraid', 'peer-reset',
-  // 雷达标注与历史保留的自动截图组件
-  'filterAnnosForMini', 'autoShot', 'set-autoshot', 'AutoShotRunner', 'auto-shot', 'PrintScreen',
+  // 雷达标注、手动截图识别与设置分区
+  'filterAnnosForMini', 'ScreenshotWatcher', 'parseScreenshotFilename', 'settings-danger', 'set-hideout-levels',
   // 椭圆工具（椭圆取代了老"圆心+半径"的圆）
   'ellipse', 'annoEllipseFromCorners', 'squareCorner',
   // 雷达出范围贴边方位指示

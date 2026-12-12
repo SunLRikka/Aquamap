@@ -25,21 +25,7 @@
 const OCR_HOTKEY_DEFAULT = 'F3';
 
 /**
- * 默认快捷键：自动截图开关（定时刷新定位的启停）。
- * 用 F4 是因为游戏里默认没占它，而且单键不打断手；不带修饰键也是 F 键的常态，
- * acceleratorAdvice() 对 F1~F24 不会唠叨（它只提醒字母/数字这类打字键）。
- */
-const AUTO_SHOT_HOTKEY_DEFAULT = 'F4';
-
-/**
- * 默认快捷键：自动健身宏（双击触发）。
- * F9 游戏里默认没占，离 WASD 远一点，不容易误触；双击才算触发，单次按不会动。
- */
-const FITNESS_MACRO_HOTKEY_DEFAULT = 'F9';
-
-/**
  * 默认快捷键：开/关小地图雷达。
- * F6 和 OCR F3 / 自动截图 F4 / 健身宏 F9 错开，单键不打断手。
  */
 const MINI_HOTKEY_DEFAULT = 'F6';
 
@@ -153,4 +139,4 @@ function acceleratorAdvice(accel) {
   return '';
 }
 
-module.exports = { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, AUTO_SHOT_HOTKEY_DEFAULT, FITNESS_MACRO_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT };
+module.exports = { normalizeAccelerator, acceleratorAdvice, OCR_HOTKEY_DEFAULT, MINI_HOTKEY_DEFAULT };

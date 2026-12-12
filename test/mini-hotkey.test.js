@@ -2,7 +2,7 @@
 
 /**
  * 小地图一键开关快捷键（默认 F6）：
- * 设置卡里 OCR/自动截图下面，按一下等同主界面「小地图雷达」按钮。
+ * 设置卡里 OCR下面，按一下等同主界面「小地图雷达」按钮。
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -12,12 +12,12 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 
-test('设置页有「小地图开关快捷键」，默认 F6，位置在自动截图下面', () => {
+test('设置页有「小地图开关快捷键」，默认 F6，位置在快捷键分区', () => {
   const html = read('renderer/map.html');
   assert.match(html, /id="set-mini-hotkey"/, '缺少小地图快捷键输入框');
   assert.match(html, /id="set-mini-hotkey-capture"/, '缺少按下按键捕获按钮');
   assert.match(html, /placeholder="F6"/, '默认提示不是 F6');
-  assert.ok(html.indexOf('set-mini-hotkey') > html.indexOf('set-autoshot-hint'), '小地图快捷键应在自动截图下面');
+  assert.match(html, /data-sec="hotkeys"(?:(?!<\/section>)[\s\S])*id="set-mini-hotkey"/);
 });
 
 test('主进程：默认 F6、注册快捷键、和顶栏按钮共用 toggleMiniVisible', () => {

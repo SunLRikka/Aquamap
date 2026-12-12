@@ -24,7 +24,7 @@ export function safeWikiImage(value) {
   return null;
 }
 
-export function appendWikiDetails(card, details, openExternal, openImage) {
+export function appendWikiDetails(card, details, openExternal, openImage, openItem) {
   if (!details || typeof details !== 'object') return;
   const doc = card.ownerDocument;
   const section = doc.createElement('section');
@@ -35,8 +35,9 @@ export function appendWikiDetails(card, details, openExternal, openImage) {
     description.textContent = details.description;
     section.append(description);
   }
-  const imageUrl = safeWikiImage(details.imageUrl);
-  if (imageUrl) {
+  const images = Array.isArray(details.images) ? details.images : [];
+  const urls = new Set([...images, details.imageUrl].map(safeWikiImage).filter(Boolean));
+  for (const imageUrl of urls) {
     const image = doc.createElement('img');
     image.className = 'wiki-details-image';
     image.alt = '刷点参考图片';
@@ -45,6 +46,20 @@ export function appendWikiDetails(card, details, openExternal, openImage) {
     image.src = imageUrl;
     if (openImage) wireLightboxImage(image, openImage);
     section.append(image);
+  }
+  if (openItem && Array.isArray(details.items)) {
+    const linked = new Set();
+    for (const item of details.items) {
+      if (!/^[a-f0-9]{24}$/i.test(item?.id) || !item.name || linked.has(item.id)) continue;
+      linked.add(item.id);
+      const link = doc.createElement('button');
+      link.type = 'button';
+      link.className = 'wiki-linked-item';
+      link.textContent = `${item.name}  ↗`;
+      link.title = '查看关联物品';
+      link.addEventListener('click', () => openItem(item.id));
+      section.append(link);
+    }
   }
   for (const [label, raw] of [['中文 Wiki', details.wikiZh], ['英文 Wiki', details.wikiEn]]) {
     const url = safeWikiLink(raw);

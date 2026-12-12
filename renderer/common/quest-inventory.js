@@ -151,14 +151,34 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
     decrement.type = increment.type = 'button';
     decrement.setAttribute('aria-label', String(item.name) + ' · 撤回一件');
     increment.setAttribute('aria-label', String(item.name) + ' · 上交一件');
-    const partialValue = el('span', 'qi-partial-value');
-    partial.append(decrement, partialValue, increment);
+    const partialValue = el('input', 'qi-partial-value');
+    partialValue.type = 'number';
+    partialValue.min = '0';
+    partialValue.step = '1';
+    partialValue.setAttribute('aria-label', `${item.name} · 已交数量`);
+    const partialTotal = el('span', 'qi-partial-total');
+    partial.append(el('span', 'qi-stepper-label', '已交'), decrement, partialValue, partialTotal, increment);
     controls.append(submitLabel, partial);
     row.append(heading, countLine, stock, controls);
-    const r = { row, name, icon, counts, stock, progress, submitLabel, checkbox, partial, partialValue, decrement, increment, item, iconFile: undefined,
+    const r = { row, name, icon, counts, stock, progress, submitLabel, checkbox, partial, partialValue, partialTotal, decrement, increment, item, iconFile: undefined,
       minus: nonFir.minus, plus: nonFir.plus, nonFirValue: nonFir.value,
       firMinus: fir.minus, firPlus: fir.plus, firValue: fir.value };
     checkbox.addEventListener('change', e => { e.stopPropagation(); void submit(p, r, checkbox.checked); });
+    partialValue.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.key === 'Enter') { event.preventDefault(); partialValue.blur(); }
+    });
+    partialValue.addEventListener('change', event => {
+      event.stopPropagation();
+      if (partialValue.disabled) return;
+      const n = partialValue.valueAsNumber;
+      if (!isCount(n) || n > r.item.questCount) {
+        partialValue.value = String(r.item.submittedCount);
+        p.status.textContent = `请输入 0 到 ${r.item.questCount} 之间的整数`;
+        return;
+      }
+      void submit(p, r, n);
+    });
     for (const [button, delta] of [[decrement, -1], [increment, 1]]) {
       button.addEventListener('click', event => {
         event.stopPropagation();
@@ -318,7 +338,10 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
       r.partial.hidden = !multi;
       if (!multi) continue;
       const count = pending?.value ?? r.item.submittedCount;
-      r.partialValue.textContent = '已交 ' + count + '/' + r.item.questCount;
+      r.partialValue.disabled = disabled;
+      r.partialValue.max = String(r.item.questCount);
+      if (disabled || r.partialValue !== doc.activeElement) r.partialValue.value = String(count);
+      r.partialTotal.textContent = '/' + r.item.questCount;
       r.decrement.disabled = disabled || count <= 0;
       r.increment.disabled = disabled || count >= r.item.questCount;
     }

@@ -4,7 +4,7 @@
  * 2026-11-14 四批改动的接线（静态断言 + 纯函数）：
  *   A 首次启动目录默认值 / 日志目录轮询 / 需要手动设置
  *   B 右键长按 1 秒标点、单击取消、人-点连线（主地图 + 雷达）
- *   C 设置模块折叠 + OCR/自动截图合并前移
+ *   C 设置模块折叠 + 快捷键分组
  *   D 同一任务目标多个地点时的切换箭头
  */
 
@@ -95,16 +95,13 @@ test('C1 所有设置模块都能折叠，状态落 localStorage', () => {
   assert.match(mapJs, /h\.firstChild && h\.firstChild\.textContent\.trim\(\)/, '房间标题里会变的 span 会污染 key');
 });
 
-test('C2 OCR 快捷键 + 自动截图合并，且紧跟在「目录」模块后面', () => {
+test('C2 快捷键集中设置，且紧跟在「目录」模块后面', () => {
   const dirAt = html.indexOf('<h3>目录</h3>');
   const mergedAt = html.indexOf('快捷键设置');
   const posAt = html.indexOf('<h3>定位与显示</h3>');
   assert.ok(dirAt > 0 && mergedAt > 0 && posAt > 0);
   assert.ok(dirAt < mergedAt && mergedAt < posAt, '合并模块没有紧跟目录（= 目录右边）');
-  assert.strictEqual((html.match(/<h3>自动截图（定时刷新定位）<\/h3>/g) || []).length, 0, '旧模块还在');
-  assert.strictEqual((html.match(/<h3>OCR 查价快捷键<\/h3>/g) || []).length, 0, '旧模块还在');
-  for (const id of ['set-ocr-hotkey', 'set-ocr-capture', 'set-autoshot',
-    'set-autoshot-hotkey', 'set-autoshot-interval', 'set-autoshot-key', 'set-autoshot-capture']) {
+  for (const id of ['set-ocr-hotkey', 'set-ocr-capture', 'set-bigmap-hotkey', 'set-mini-hotkey', 'set-mini-size-up', 'set-mini-size-down']) {
     assert.ok(html.includes(`id="${id}"`), `合并时丢了 ${id}`);
   }
 });
@@ -145,9 +142,7 @@ test('E2 主进程：行块优先识别，「搜」用完整识别文字', () =>
   assert.match(main, /replace\(\/\\r\?\\n\/g, ' '\)/, '没有把多行 OCR 拼成完整搜索文字');
 });
 
-test('E3 两段说明文字只留用户指定的那几句', () => {
-  assert.match(html, /<div class="hint">把鼠标停在物品名上按这个键：截取光标上方一小块区域做 OCR，查跳蚤价 \/ 24h 均价 \/ 收购价 \/ 商人售价。<\/div>/);
-  assert.ok(!/想绑什么键都行/.test(html), 'OCR 说明又长回来了');
-  assert.ok(!/仅向系统发一次按键/.test(html), '自动截图说明又长回来了');
-  assert.match(html, /在游戏里手动截图后，地图会读取截图文件名中的坐标。<\/div>/);
+test('E3 截图定位说明不假定玩家的截图键', () => {
+  assert.match(html, /手动截图后，从文件名读取坐标/);
+  assert.ok(!/想绑什么键都行/.test(html));
 });

@@ -194,7 +194,7 @@ test('筛选：本图 / 只看有地点 / 击杀区默认不算地点', async ()
 
   const onMap = filterTasks(quests.tasks, tradersById, { mapId, mapOnly: true, locationOnly: false });
   assert.ok(onMap.length > 20, `海关任务偏少: ${onMap.length}`);
-  for (const t of onMap) assert.ok(t.maps.includes(mapId), `${t.name} 不该出现在海关`);
+  for (const t of onMap) assert.ok(t.maps.includes(mapId) || t.objectives.some(o => /任意地图/.test(o.text)), `${t.name} 不该出现在海关`);
 
   const located = filterTasks(quests.tasks, tradersById, { mapId, mapOnly: true, locationOnly: true });
   assert.ok(located.length > 5 && located.length <= onMap.length);
@@ -465,7 +465,7 @@ test('任务栏头部：按钮文案短、不换行、× 固定在面板里（�
   // 「截图添任务」就是 5 个字 —— 用户要求的是去掉"加"，不是去掉"添加"
   const labels = [...head.matchAll(/<button id="([a-z-]+)"[^>]*>([^<]+)<\/button>/g)]
     .map((m) => [m[1], m[2].trim()]);
-  assert.ok(labels.length >= 5, `头部按钮数不对（${labels.length}）`);
+  assert.ok(labels.length === 4 && !head.includes('quest-reset'), `头部按钮数不对（${labels.length}）`);
   for (const [id, text] of labels) {
     assert.ok(text.length <= 5, `${id} 的文案「${text}」太长（≤5 个字）`);
   }
@@ -494,7 +494,7 @@ test('「已完成」筛选：chip 在、默认关、状态存盘、任务行上
   assert.match(js, /qbadge done/, '任务行没有「已完成」角标');
   assert.match(css, /\.qbadge\.done \{/, '缺少 .qbadge.done 样式');
   // 列表空但只是被筛掉时，要给出解释（否则以为任务数据丢了）
-  assert.match(js, /hiddenDoneCount/, '空列表时没有提示"被已完成隐藏了"');
+  assert.match(js, /仅有已归档任务/, '空列表时没有提示"被已完成隐藏了"');
 });
 
 test('任务筛选持久化：saveQuestCfg 必须带 filtersRev，否则每次启动都会被迁移重置', () => {
@@ -516,7 +516,8 @@ test('「不想做\/失败」：明细左下角有按钮、筛选里有 chip、�
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf-8');
 
   // 筛选：chip + 默认关 + 存盘 + 传给 filterTasks
-  assert.match(html, /id="qc-ignored"[^>]*>不想做\/失败</, '筛选区没有「不想做\/失败」chip');
+  assert.match(html, /id="qc-ignored"[^>]*>不想做</, '筛选区没有「不想做」chip');
+  assert.match(html, /id="qc-failed"[^>]*>失败</, '缺少独立的失败筛选');
   assert.match(js, /chip\('#qc-ignored', 'showIgnored'\)/, 'chip 没接到 showIgnored');
   assert.match(js, /showIgnored: false,/, 'QUEST_UI_DEFAULT 里没有 showIgnored（默认应该是关 = 隐藏）');
   assert.match(js, /showIgnored: Boolean\(quest\.ui\.showIgnored\)/, 'saveQuestCfg 没保存 showIgnored');

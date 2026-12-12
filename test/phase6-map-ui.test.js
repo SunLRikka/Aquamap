@@ -179,7 +179,9 @@ function objectiveDom() {
         toggle: (name, on) => on ? this.classList.add(name) : this.classList.remove(name),
       };
     }
-    append(...items) { for (const item of items) this.appendChild(item); }
+    append(...items) {
+      for (const item of items) this.appendChild(typeof item === 'string' ? Object.assign(new Element('#text'), { text: item }) : item);
+    }
     appendChild(item) { if (item.parent) item.parent.children.splice(item.parent.children.indexOf(item), 1); this.children.push(item); item.parent = this; return item; }
     replaceChildren(...items) { this.children = []; this.append(...items); }
     before(item) { const at = this.parent.children.indexOf(this); this.parent.children.splice(at, 0, item); item.parent = this.parent; }
@@ -226,6 +228,8 @@ function objectiveDom() {
 }
 
 async function objectiveHarness(guide = null) {
+  const { compactObjectiveModel } = await import('../renderer/common/quest-filter.js');
+  const { objectiveCount, saveObjectiveCount } = await import('../renderer/common/quest-progress.js');
   const { questRewardsHtml } = await import('../renderer/common/quest-rewards.js');
   const { createQuestRequirementPanel } = await import('../renderer/common/quest-requirements.js');
   const { questObjectiveModel, objectiveMapGroups, resolveQuestPoint, groupGuideImages, createQuestMapResolver, guideNavigationTarget, wireLightboxImage } = await import('../renderer/common/phase6-map-ui.js');
@@ -244,10 +248,11 @@ async function objectiveHarness(guide = null) {
     document: doc, $: () => doc.card, traderDisplayName: trader => trader?.name || '',
     createQuestRequirementPanel, normMode: mode => mode || 'regular',
     quest: { dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), completedObjectives: new Set(), guides: {}, priceIndex: {} },
-    questLine: { ignored: new Set(), done: new Set() },
+    questLine: { ignored: new Set(), failed: new Set(), done: new Set() },
+    compactObjectiveModel, objectiveCount, saveObjectiveCount,
     api: { gotoMap: sel => calls.push(['goto', sel.id, sel.x, sel.z]), selectMap: sel => calls.push(['select', sel.id]), openLibrary: sel => calls.push(['library', sel.tab, sel.id]) },
     view,
-    state, questObjectiveModel, objectiveMapGroups, resolveQuestPoint, groupGuideImages, createQuestMapResolver, guideNavigationTarget, wireLightboxImage,
+    ...await import('../renderer/common/wiki-guides.js'), state, questObjectiveModel, objectiveMapGroups, resolveQuestPoint, groupGuideImages, createQuestMapResolver, guideNavigationTarget, wireLightboxImage,
     openReferenceImage() {}, currentMapId: () => state.map, focusWorld: (x, z) => calls.push(['focus', x, z]),
     typeLabel: t => t, mapNameOf: id => id, questItemName: id => id, questOwnersOf: () => new Set(),
     questCarryForTask: () => ({ empty: true }), questInventory: { create: () => { const panel = doc.createElement('div'); panel.className = 'test-inventory-panel'; return panel; } },
@@ -255,6 +260,9 @@ async function objectiveHarness(guide = null) {
     questBringHtml: () => '', questValueHtml: () => '', wireGuideContent(card, task, mapId, guide, focus) { card.guideFocus = focus; },
     syncQuestLayer() {}, renderTaskRoute() {}, renderQuestCarry() {}, saveQuestCfg() { calls.push(['save']); return Promise.resolve(); }, refreshQuests() { calls.push(['refresh']); },
   });
+  const progress = { completedObjectives: ctx.quest.completedObjectives, objectiveSubmittedCounts: new Map() };
+  Object.assign(ctx.quest, progress, { progressMode: 'regular', byMode: { regular: progress }, tasksById: new Map([[task.id, task]]) });
+  vm.runInContext(source.slice(source.indexOf('let questItemSubmission ='), source.indexOf('function questSuppressedObjectives(')), ctx);
   const start = source.indexOf('let pendingQuestTarget = null;');
   const end = source.indexOf('/** 状态栏临时说一句话', start);
   vm.runInContext(source.slice(start, end), ctx);
@@ -743,7 +751,7 @@ test('提交物品目标与隐藏地点独立，手动完成并撤销，目标�
   panel.querySelector('.quest-item-link').click();
   assert.deepEqual(calls.at(-1), ['library','items','test-item']);
   control.checked = true; control.click();
-  await Promise.resolve();
+  await vm.runInContext('questItemSubmission', ctx);
   assert.ok(ctx.quest.completedObjectives.has('b'));
   assert.ok(!ctx.quest.hiddenObjectives.has('b'));
   assert.ok(calls.some(call=>call[0]==='save'));
@@ -753,7 +761,7 @@ test('提交物品目标与隐藏地点独立，手动完成并撤销，目标�
   control = completed.querySelector('.quest-obj-complete');
   assert.ok(control.checked);
   control.checked = false; control.click();
-  await Promise.resolve();
+  await vm.runInContext('questItemSubmission', ctx);
   assert.ok(!ctx.quest.completedObjectives.has('b'));
 });
 
@@ -782,14 +790,14 @@ test('共享钥匙去重，消耗品按各自任务和进度计算', async () =>
 
 
 test('大地图用本局可撤点更新雷达路线，未知时回退阵营，清除时发布 null', async () => {
-  const { planRoute } = await import('../renderer/common/route-planner.js');
+  const { planRoute, extractForFaction } = await import('../renderer/common/route-planner.js');
   const { mergeExtractFactions } = await import('../renderer/common/extract-merge.js');
   const { raidExtractStatuses, raidExtractStatus, extractMarkerIds } = await import('../renderer/common/phase6-map-ui.js');
   const { routeFloorKey } = await import('../renderer/common/radar-navigation.js');
   const { isRoutePoint } = await import('../renderer/common/route-planner-contract.js');
   const nodes = new Map();
   const $ = id => {
-    if (!nodes.has(id)) nodes.set(id, { value: 'pmc', options: [{}, {}, {}], classList: { toggle() {} }, setAttribute() {} });
+    if (!nodes.has(id)) nodes.set(id, { value: 'pmc', dataset: {}, add(o) { this.options.push(o); }, options: [{}, {}, {}], classList: { toggle() {} }, setAttribute() {} });
     return nodes.get(id);
   };
   const state = { detail: { id: 'map', extracts: [
@@ -804,7 +812,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
     api: { setLocalRoute: route => { payloads.push(route); return Promise.resolve(true); } },
     view: { player: { x: 0, z: 0 }, setRoute(_plan, options) { onCancel = options.onCancel; return true; },
       cancelRouteStartPick() {}, clearRoute() { const callback = onCancel; onCancel = null; callback?.('clear'); } },
-    planRoute, mergeExtractFactions, isRoutePoint, routeFloorKey, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
+    planRoute, extractForFaction, Option: class { constructor(label, value) { Object.assign(this, { label, value }); } }, mergeExtractFactions, isRoutePoint, routeFloorKey, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
   vm.runInContext(source.slice(source.indexOf('let routeActive = false;'), source.indexOf('function currentMapId()')), context);
   vm.runInContext('startTaskRoute()', context);
   assert.equal(payloads.at(-1).points.at(-1).label, 'PMC door');

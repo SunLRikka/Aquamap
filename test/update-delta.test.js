@@ -101,3 +101,28 @@ test('update proxy modes reject credentials, paths, and malformed rules', () => 
     assert.throws(() => proxyConfig('manual', address), /invalid-proxy/);
   }
 });
+
+test('换图标后复用平移的相同资源，真实变化超过上限仍退回全包', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-resource-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const root = path.join(dir, 'installed'), candidate = path.join(dir, 'candidate');
+  fs.mkdirSync(root);
+  fs.mkdirSync(candidate);
+  const src = path.join(dir, 'release.zip'), delta = path.join(dir, 'release.delta');
+  const tail = Buffer.alloc(2 * 1024 * 1024);
+  for (let i = 0; i < tail.length; i++) tail[i] = i % 251;
+  const exe = path.join(candidate, 'SunMap.exe');
+  fs.writeFileSync(path.join(root, 'SunMap.exe'), tail);
+  fs.writeFileSync(exe, Buffer.concat([Buffer.alloc(83001, 2), tail]));
+  writeZip(walk(candidate), src);
+  const from = '3.0.0', to = '3.1.0';
+  const manifest = buildDelta(root, src, from, to, delta);
+  assert.ok(manifest && fs.statSync(delta).size < tail.length / 2);
+  const dest = path.join(dir, 'restored.zip');
+  await restoreZip({ root, from, to, delta, dest, sha256: manifest.sha256, size: manifest.size });
+  assert.equal(digest(fs.readFileSync(dest)), digest(fs.readFileSync(src)));
+  fs.writeFileSync(exe, Buffer.alloc(tail.length + 83001, 1));
+  const other = path.join(dir, 'other.zip');
+  writeZip(walk(candidate), other);
+  assert.equal(buildDelta(root, other, from, to, delta), null);
+});

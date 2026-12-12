@@ -147,11 +147,11 @@ test('勾选任务不再整表重建（任务栏不跳）', () => {
   assert.ok(js.includes('function refreshQuestStatLight()'), '没有轻量状态栏更新');
   assert.ok(js.includes('updateQuestGroupCount(row);'), '勾选事件没有调用局部更新');
   assert.ok(js.includes('if (quest.ui.checkedOnly) {'), '「只看已勾选」分支丢了');
-  // 勾选事件里必须只在 checkedOnly 分支才 refreshQuests()
+  // 勾选会改变当前筛选的成员时才重建（已接、放弃、失败）。
   const at = js.indexOf('updateQuestGroupCount(row);');
   assert.ok(at > 0);
   const seg = js.slice(Math.max(0, at - 600), at + 400);
-  assert.ok(seg.includes('if (quest.ui.checkedOnly) {'), '普通勾选还在无条件重画列表');
+  assert.ok(seg.includes('if (quest.ui.checkedOnly || quest.ui.showIgnored || quest.ui.showFailed) {'), '普通勾选还在无条件重画列表');
   assert.ok(!/setQuestChecked\(task\.id, box\.checked\);\s*row\.classList\.toggle\('checked', box\.checked\);\s*refreshQuests\(\);/.test(js),
     '勾选后还是直接 refreshQuests()（会跳）');
 });
@@ -179,9 +179,9 @@ test('设置页：自动展开已删除，任务区域透明度移到「定位�
   assert.ok(!html.includes('set-quest-auto-open'), '自动展开的设置项还在');
   assert.ok(!html.includes('任务标记'), '「任务标记」栏还在');
   assert.ok(html.includes('任务区域透明度'), '没有改名成「任务区域透明度」');
-  const posAt = html.indexOf('<h3>定位与显示</h3>');
+  const posAt = html.indexOf('data-settings-panel="map"');
   const opAt = html.indexOf('id="set-quest-opacity"');
-  const hideoutAt = html.indexOf('<h3>藏身处设施等级</h3>');
+  const hideoutAt = html.indexOf('data-settings-panel="value"');
   assert.ok(posAt > 0 && opAt > posAt && opAt < hideoutAt, '透明度滑块没落在「定位与显示」里');
   const js = fs.readFileSync(path.join(ROOT, 'renderer', 'map.js'), 'utf-8');
   assert.ok(!js.includes('autoOpen'), 'autoOpen 的代码还在');
@@ -225,7 +225,7 @@ test('雷达：Alt 手势已移除（拖动/改大小只剩普通拖动）', () 
 
 test('设置页：关于/关闭在标题右上角', () => {
   const html = fs.readFileSync(path.join(ROOT, 'renderer', 'map.html'), 'utf-8');
-  const h2At = html.indexOf('<h2>高级设置');
+  const h2At = html.indexOf('<h2>设置');
   assert.ok(h2At > 0);
   const h2End = html.indexOf('</h2>', h2At);
   const head = html.slice(h2At, h2End);

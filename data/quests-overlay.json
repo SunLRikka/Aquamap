@@ -1,5 +1,5 @@
 {
- "fetchedAt": "2026-12-10T19:52:45.174Z",
+ "fetchedAt": "2026-12-12T16:44:50.665Z",
  "source": "https://www.eftarkov.com/task",
  "attribution": "任务说明与坐标来自「逃离塔科夫中文Wiki」（https://www.eftarkov.com），本软件为开源非商业项目，内容版权归原作者所有。",
  "tasks": [
@@ -5187,6 +5187,3814 @@
      }
     ]
    }
+  },
+  {
+   "id": "6834158f2f0e2a7eb90b62c8",
+   "modes": [
+    "pve"
+   ],
+   "name": "赚点快钱 - 2（PVE）",
+   "nameEn": "Easy Money - Part 2 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 1,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6834158f2f0e2a7eb90b62c8",
+   "requires": [
+    "6834145ebc1f443d7603c8a7"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6834158f2f0e2a7eb90b62cb",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：饮料",
+     "count": 5,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5c0fa877d174af02a012e1cf",
+      "575062b524597720a31c09a1",
+      "57513f07245977207e26a311",
+      "57513f9324597720a7128161",
+      "57513fcc24597720a31c09a6",
+      "5751435d24597720a27126d1",
+      "575146b724597720a27126d5",
+      "57514643245977207f2c2d09",
+      "5751496424597720a27126da",
+      "62a09f32621468534a797acb",
+      "5e8f3423fd7471236e6e3b64",
+      "60b0f93284c20f0feb453da7",
+      "60098b1705871270cd5352a1",
+      "5d403f9186f7743cac3f229b",
+      "5d1b376e86f774252519444e",
+      "5d1b33a686f7742523398398",
+      "5d40407c86f774318526545a",
+      "544fb62a4bdc2dfb738b4568",
+      "5448fee04bdc2dbc018b4567"
+     ],
+     "itemTotal": 95,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6834158f2f0e2a7eb90b62cc",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：食物",
+     "count": 5,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "57505f6224597709a92585a9",
+      "57347da92459774491567cf5",
+      "57347d3d245977448f7b7f61",
+      "57347d7224597744596b4e72",
+      "5734773724597737fd047c14",
+      "5751487e245977207e26a315",
+      "57347d9c245977448b40fa85",
+      "57347d5f245977448b40fa81",
+      "5673de654bdc2d180f8b456d",
+      "5bc9b156d4351e00367fbce9",
+      "590c5f0d86f77413997acfab",
+      "656df4fec921ad01000481a2",
+      "590c5d4b86f774784e1b9c45",
+      "635a758bfefc88a93f021b8a",
+      "65815f0e647e3d7246384e14",
+      "5bc9c29cd4351e003562b8a3",
+      "59e3577886f774176a362503",
+      "57347d90245977448f7b7f65",
+      "57347d692459774491567cf1",
+      "544fb6cc4bdc2d34748b456e",
+      "57347d8724597744596b4e76",
+      "5448ff904bdc2d6f028b456e"
+     ],
+     "itemTotal": 110,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "6834233fecd5cf3a440d855b",
+   "modes": [
+    "pve"
+   ],
+   "name": "良心作祟 - 1（PVE）",
+   "nameEn": "Against the Conscience - Part 1 [PVE ZONE]",
+   "trader": "579dc571d53a0658a154fbec",
+   "level": 10,
+   "stage": 6,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6834233fecd5cf3a440d855b",
+   "requires": [
+    "68341c4babec72d95d0c1260",
+    "697878057aa1273126030fb0"
+   ],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6"
+   ],
+   "objectives": [
+    {
+     "id": "6834233fecd5cf3a440d855f",
+     "type": "visit",
+     "text": "在海关找到前冠军的房间",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [
+      [
+       "664d4b0103ef2c61246afb56"
+      ]
+     ],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 179.94,
+       "y": 3.98,
+       "z": 164.8,
+       "top": 4.98,
+       "bottom": 2.98,
+       "outline": [
+        [
+         178.78,
+         163.98
+        ],
+        [
+         179.12,
+         165.95
+        ],
+        [
+         181.09,
+         165.62
+        ],
+        [
+         180.76,
+         163.64
+        ]
+       ]
+      },
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 179.94,
+       "y": 3.98,
+       "z": 164.8,
+       "top": 4.98,
+       "bottom": 2.98,
+       "outline": [
+        [
+         178.78,
+         163.98
+        ],
+        [
+         179.12,
+         165.95
+        ],
+        [
+         181.09,
+         165.62
+        ],
+        [
+         180.76,
+         163.64
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6834233fecd5cf3a440d8567",
+     "type": "findItem",
+     "text": "在海岸线的走私者营地找到并获取钥匙",
+     "count": 1,
+     "optional": true,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "664d4b0103ef2c61246afb56"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6834233fecd5cf3a440d8561",
+     "type": "visit",
+     "text": "调查前任冠军的遭遇",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [
+      [
+       "664d4b0103ef2c61246afb56"
+      ]
+     ],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 182.77,
+       "y": 3.41,
+       "z": 163.85,
+       "top": 3.91,
+       "bottom": 2.91,
+       "outline": [
+        [
+         182.19,
+         163.44
+        ],
+        [
+         182.36,
+         164.43
+        ],
+        [
+         183.35,
+         164.26
+        ],
+        [
+         183.18,
+         163.27
+        ]
+       ]
+      },
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 182.77,
+       "y": 3.41,
+       "z": 163.85,
+       "top": 3.91,
+       "bottom": 2.91,
+       "outline": [
+        [
+         182.19,
+         163.44
+        ],
+        [
+         182.36,
+         164.43
+        ],
+        [
+         183.35,
+         164.26
+        ],
+        [
+         183.18,
+         163.27
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6834233fecd5cf3a440d8564",
+     "type": "extract",
+     "text": "以幸存状态撤离该区域",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "683425dd8f5b18d29a05d9d1",
+   "modes": [
+    "pve"
+   ],
+   "name": "两害相权（PVE）",
+   "nameEn": "Between Two Fires [PVE ZONE]",
+   "trader": "579dc571d53a0658a154fbec",
+   "level": 10,
+   "stage": 8,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/683425dd8f5b18d29a05d9d1",
+   "requires": [
+    "68342446a8d674b5740b31fc"
+   ],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6"
+   ],
+   "objectives": [
+    {
+     "id": "683425dd8f5b18d29a05d9d4",
+     "type": "visit",
+     "text": "返回海关的前冠军藏身处",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [
+      [
+       "664d4b0103ef2c61246afb56"
+      ]
+     ],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 179.94,
+       "y": 3.98,
+       "z": 164.8,
+       "top": 4.98,
+       "bottom": 2.98,
+       "outline": [
+        [
+         178.78,
+         163.98
+        ],
+        [
+         179.12,
+         165.95
+        ],
+        [
+         181.09,
+         165.62
+        ],
+        [
+         180.76,
+         163.64
+        ]
+       ]
+      },
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 179.94,
+       "y": 3.98,
+       "z": 164.8,
+       "top": 4.98,
+       "bottom": 2.98,
+       "outline": [
+        [
+         178.78,
+         163.98
+        ],
+        [
+         179.12,
+         165.95
+        ],
+        [
+         181.09,
+         165.62
+        ],
+        [
+         180.76,
+         163.64
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "683425dd8f5b18d29a05d9d6",
+     "type": "findQuestItem",
+     "text": "找到并获取竞技场裁判的黑料",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": "664fce7a90294949fe2d81cb",
+     "requiredKeys": [
+      [
+       "664d4b0103ef2c61246afb56"
+      ]
+     ],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 183.1,
+       "y": 2.81,
+       "z": 164.01
+      }
+     ]
+    },
+    {
+     "id": "683425dd8f5b18d29a05d9d8",
+     "type": "giveQuestItem",
+     "text": "上交找到的信息",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": "664fce7a90294949fe2d81cb",
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "68341846186efa3c5b07f989",
+   "modes": [
+    "pve"
+   ],
+   "name": "平衡之力 - 1（PVE）",
+   "nameEn": "Balancing - Part 1 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 2,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/68341846186efa3c5b07f989",
+   "requires": [
+    "6834158f2f0e2a7eb90b62c8"
+   ],
+   "maps": [
+    "55f2d3fd4bdc2d5f408b4567",
+    "5714dbc024597771384a510d",
+    "5704e5fad2720bc05b8b4567",
+    "56f40101d2720b2a4d8b45d6",
+    "69af492a4819ea4ba10a69c5",
+    "5704e554d2720bac5b8b456e",
+    "5704e4dad2720bb55b8b4567",
+    "5704e3c2d2720bac5b8b4567",
+    "5714dc692459777137212e12"
+   ],
+   "objectives": [
+    {
+     "id": "68341846186efa3c5b07f98c",
+     "type": "shoot",
+     "text": "在任意地图使用 Steyr AUG 消灭 Scav",
+     "count": 5,
+     "optional": false,
+     "maps": [
+      "55f2d3fd4bdc2d5f408b4567",
+      "5714dbc024597771384a510d",
+      "5704e5fad2720bc05b8b4567",
+      "56f40101d2720b2a4d8b45d6",
+      "68236e8153654e8c1200798a",
+      "69af492a4819ea4ba10a69c5",
+      "59fc81d786f774390775787e",
+      "5704e554d2720bac5b8b456e",
+      "5704e4dad2720bb55b8b4567",
+      "5704e3c2d2720bac5b8b4567",
+      "5714dc692459777137212e12"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "68341a0b2f0e2a7eb90b62d4",
+   "modes": [
+    "pve"
+   ],
+   "name": "平衡之力 - 2（PVE）",
+   "nameEn": "Balancing - Part 2 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 3,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/68341a0b2f0e2a7eb90b62d4",
+   "requires": [
+    "68341846186efa3c5b07f989"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "68341a0b2f0e2a7eb90b62d7",
+     "type": "shoot",
+     "text": "在任意地图穿戴 PACA 防弹衣击杀 PMC 行动人员",
+     "count": 2,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "69788d4e963f08d9140bce19",
+   "modes": [
+    "pve"
+   ],
+   "name": "专业热身 - 1（PVE）",
+   "nameEn": "Professional Fitness - Part 1 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 4,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/69788d4e963f08d9140bce19",
+   "requires": [
+    "697878057aa1273126030fb0"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "69788d4e963f08d9140bce1c",
+     "type": "visit",
+     "text": "在 CheckPoint 或 LastHero 模式下完成一场战斗",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "6978907718bd6d7cbd0e8b8e",
+   "modes": [
+    "pve"
+   ],
+   "name": "专业热身 - 2（PVE）",
+   "nameEn": "Professional Fitness - Part 2 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 5,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6978907718bd6d7cbd0e8b8e",
+   "requires": [
+    "69788d4e963f08d9140bce19"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6978907718bd6d7cbd0e8b91",
+     "type": "shoot",
+     "text": "在竞技场消灭敌人",
+     "count": 20,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "68341b407559f4e6d50bc0ce",
+   "modes": [
+    "pve"
+   ],
+   "name": "惊喜（PVE）",
+   "nameEn": "Surprise [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 4,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/68341b407559f4e6d50bc0ce",
+   "requires": [
+    "68341a0b2f0e2a7eb90b62d4"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "68341b407559f4e6d50bc0d1",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：四级及以上护甲插板",
+     "count": 3,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "656f664200d62bcd2e024077",
+      "64afdb577bb3bfe8fe03fd1d",
+      "656efaf54772930db4031ff5",
+      "656f611f94b480b8a500c0db",
+      "654a4a964b446df1ad03f192",
+      "656f63c027aed95beb08f62c",
+      "65573fa5655447403702a816",
+      "656fafe3498d1b7e3e071da4",
+      "656fa61e94b480b8a500c0e8",
+      "64afc71497cf3a403c01ff38",
+      "64afdcb83efdfea28601d041",
+      "656fad8c498d1b7e3e071da0",
+      "656fb0bd7c2d57afe200c0dc",
+      "656fa25e94b480b8a500c0e0",
+      "656fb21fa0dce000a2020f7c",
+      "656f9fa0498d1b7e3e071d98",
+      "656fa0fb498d1b7e3e071d9c",
+      "655746010177119f4a097ff7",
+      "656fa53d94b480b8a500c0e4",
+      "656faf0ca0dce000a2020f77",
+      "656fa99800d62bcd2e024088",
+      "656fa8d700d62bcd2e024084",
+      "656fa76500d62bcd2e024080",
+      "656fae5f7c2d57afe200c0d7"
+     ],
+     "itemTotal": 96,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "68341c4babec72d95d0c1260",
+   "modes": [
+    "pve"
+   ],
+   "name": "声东击西 - 1（PVE）",
+   "nameEn": "Create a Distraction - Part 1 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 5,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/68341c4babec72d95d0c1260",
+   "requires": [
+    "68341b407559f4e6d50bc0ce"
+   ],
+   "maps": [
+    "653e6760052c01c1c805532f"
+   ],
+   "objectives": [
+    {
+     "id": "68341c4babec72d95d0c1263",
+     "type": "plantItem",
+     "text": "在中心区区域的咖啡馆二楼安放 TP-200 砖型 TNT",
+     "count": 3,
+     "optional": false,
+     "maps": [
+      "653e6760052c01c1c805532f",
+      "65b8d6f5cdde2479cb2a3125"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "60391b0fb847c71012789415"
+     ],
+     "itemTotal": 3,
+     "zones": [
+      {
+       "map": "653e6760052c01c1c805532f",
+       "x": 107.46,
+       "y": 29.09,
+       "z": 148.06,
+       "top": 29.84,
+       "bottom": 28.34,
+       "outline": [
+        [
+         98.96,
+         138.61
+        ],
+        [
+         98.96,
+         157.51
+        ],
+        [
+         115.96,
+         157.51
+        ],
+        [
+         115.96,
+         138.61
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "68341d7d7559f4e6d50bc0db",
+   "modes": [
+    "pve"
+   ],
+   "name": "声东击西 - 2（PVE）",
+   "nameEn": "Create a Distraction - Part 2 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 6,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/68341d7d7559f4e6d50bc0db",
+   "requires": [
+    "68341c4babec72d95d0c1260"
+   ],
+   "maps": [
+    "5714dc692459777137212e12"
+   ],
+   "objectives": [
+    {
+     "id": "68341d7d7559f4e6d50bc0de",
+     "type": "shoot",
+     "text": "在塔科夫街区消灭 Kaban 或 Kollontay 的保镖",
+     "count": 2,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "697878057aa1273126030fb0",
+   "modes": [
+    "pve"
+   ],
+   "name": "竞技场差事（PVE）",
+   "nameEn": "Arena Business [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 3,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/697878057aa1273126030fb0",
+   "requires": [
+    "68341846186efa3c5b07f989"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "69789903c30426685c9f3080",
+     "type": "taskStatus",
+     "text": "完成任务：专业热身 - 2",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6978990cbe971818240c2d7f",
+     "type": "taskStatus",
+     "text": "完成任务：再创新高！- 6",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "697899167ed646e5d6187fea",
+     "type": "taskStatus",
+     "text": "完成任务：保持领先",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "68341eb25619c8e2a9031501",
+   "modes": [
+    "pve"
+   ],
+   "name": "再创新高！- 1（PVE）",
+   "nameEn": "To Great Heights! - Part 1 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 6,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/68341eb25619c8e2a9031501",
+   "requires": [
+    "6978907718bd6d7cbd0e8b8e"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "68341eb25619c8e2a9031504",
+     "type": "visit",
+     "text": "在竞技场 CheckPoint 或 LastHero 模式下赢得一场战斗",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "68341f6fe2e7ef70a3060a0a",
+   "modes": [
+    "pve"
+   ],
+   "name": "再创新高！- 2（PVE）",
+   "nameEn": "To Great Heights! - Part 2 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 7,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/68341f6fe2e7ef70a3060a0a",
+   "requires": [
+    "68341eb25619c8e2a9031501"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "68341f6fe2e7ef70a3060a0d",
+     "type": "visit",
+     "text": "在竞技场赢得一场 TeamFight 或 BlastGang 或 CheckPoint 模式的战斗",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "6834202a186efa3c5b07f9a2",
+   "modes": [
+    "pve"
+   ],
+   "name": "再创新高！- 3（PVE）",
+   "nameEn": "To Great Heights! - Part 3 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 8,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6834202a186efa3c5b07f9a2",
+   "requires": [
+    "68341f6fe2e7ef70a3060a0a"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6834202a186efa3c5b07f9a5",
+     "type": "visit",
+     "text": "在竞技场赢得一场 TeamFight 或 BlastGang 或 CheckPoint 模式的战斗，至少取得前三名的排名",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "683421515619c8e2a9031511",
+   "modes": [
+    "pve"
+   ],
+   "name": "再创新高！- 4（PVE）",
+   "nameEn": "To Great Heights! - Part 4 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 9,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/683421515619c8e2a9031511",
+   "requires": [
+    "6834202a186efa3c5b07f9a2"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "683421515619c8e2a9031514",
+     "type": "giveItem",
+     "text": "上交卢布",
+     "count": 1000000,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "5449016a4bdc2d6f028b456f"
+     ],
+     "itemTotal": 1000000,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "683421515619c8e2a9031515",
+     "type": "visit",
+     "text": "在竞技场进行六场 TeamFight 或 BlastGang 或 CheckPoint 模式的战斗，至少赢得其中三场",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "683421515619c8e2a9031518",
+     "type": "visit",
+     "text": "失败条件：在 4 场比赛中落败",
+     "count": 1,
+     "optional": true,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "683427418f5b18d29a05d9e3",
+   "modes": [
+    "pve"
+   ],
+   "name": "天降大礼（PVE）",
+   "nameEn": "Surprise Gift [PVE ZONE]",
+   "trader": "638f541a29ffd1183d187f57",
+   "level": 35,
+   "stage": 9,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/683427418f5b18d29a05d9e3",
+   "requires": [
+    "683425dd8f5b18d29a05d9d1"
+   ],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6",
+    "5704e4dad2720bb55b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "683427418f5b18d29a05d9e5",
+     "type": "visit",
+     "text": "返回海关的前冠军藏身处",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [
+      [
+       "664d4b0103ef2c61246afb56"
+      ]
+     ],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 179.94,
+       "y": 3.98,
+       "z": 164.8,
+       "top": 4.98,
+       "bottom": 2.98,
+       "outline": [
+        [
+         178.78,
+         163.98
+        ],
+        [
+         179.12,
+         165.95
+        ],
+        [
+         181.09,
+         165.62
+        ],
+        [
+         180.76,
+         163.64
+        ]
+       ]
+      },
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 179.94,
+       "y": 3.98,
+       "z": 164.8,
+       "top": 4.98,
+       "bottom": 2.98,
+       "outline": [
+        [
+         178.78,
+         163.98
+        ],
+        [
+         179.12,
+         165.95
+        ],
+        [
+         181.09,
+         165.62
+        ],
+        [
+         180.76,
+         163.64
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "683427418f5b18d29a05d9e7",
+     "type": "findQuestItem",
+     "text": "找到并获取竞技场裁判的黑料",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": "664fce7a90294949fe2d81cb",
+     "requiredKeys": [
+      [
+       "664d4b0103ef2c61246afb56"
+      ]
+     ],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 183.1,
+       "y": 2.81,
+       "z": 164.01
+      }
+     ]
+    },
+    {
+     "id": "683427418f5b18d29a05d9e9",
+     "type": "giveQuestItem",
+     "text": "上交找到的信息",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": "664fce7a90294949fe2d81cb",
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "68342265a8d674b5740b31f0",
+   "modes": [
+    "pve"
+   ],
+   "name": "再创新高！- 5（PVE）",
+   "nameEn": "To Great Heights! - Part 5 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 10,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/68342265a8d674b5740b31f0",
+   "requires": [
+    "683421515619c8e2a9031511"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6978a3305f21afb01d7e0c53",
+     "type": "visit",
+     "text": "在竞技场赢得一场 TeamFight 或 BlastGang 或 CheckPoint 模式的战斗，至少排名前两名",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "697895277d31587eab080266",
+   "modes": [
+    "pve"
+   ],
+   "name": "再创新高！- 6（PVE）",
+   "nameEn": "To Great Heights! - Part 6 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 11,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/697895277d31587eab080266",
+   "requires": [
+    "68342265a8d674b5740b31f0"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6978a2bc18130b67d9156d7a",
+     "type": "visit",
+     "text": "在竞技场连续赢得两场 TeamFight 或 BlastGang 或 CheckPoint 模式的战斗",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "69789660b2187365e70bb94a",
+   "modes": [
+    "pve"
+   ],
+   "name": "保持领先（PVE）",
+   "nameEn": "Hold the Lead [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 12,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/69789660b2187365e70bb94a",
+   "requires": [
+    "697895277d31587eab080266"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "69789660b2187365e70bb94d",
+     "type": "shoot",
+     "text": "在竞技场消灭敌人",
+     "count": 75,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "68342446a8d674b5740b31fc",
+   "modes": [
+    "pve"
+   ],
+   "name": "良心作祟 - 2（PVE）",
+   "nameEn": "Against the Conscience - Part 2 [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 7,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/68342446a8d674b5740b31fc",
+   "requires": [
+    "6834233fecd5cf3a440d855b"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "68342446a8d674b5740b31ff",
+     "type": "shoot",
+     "text": "在竞技场任意游戏模式中消灭敌人",
+     "count": 100,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "6834254f2f0e2a7eb90b62ef",
+   "modes": [
+    "pve"
+   ],
+   "name": "两难抉择（PVE）",
+   "nameEn": "Decisions, Decisions [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 9,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6834254f2f0e2a7eb90b62ef",
+   "requires": [
+    "683425dd8f5b18d29a05d9d1"
+   ],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6"
+   ],
+   "objectives": [
+    {
+     "id": "6834254f2f0e2a7eb90b62f1",
+     "type": "findQuestItem",
+     "text": "找到并获取竞技场裁判的黑料",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": "664fce7a90294949fe2d81cb",
+     "requiredKeys": [
+      [
+       "664d4b0103ef2c61246afb56"
+      ]
+     ],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 183.1,
+       "y": 2.81,
+       "z": 164.01
+      }
+     ]
+    },
+    {
+     "id": "6834254f2f0e2a7eb90b62f2",
+     "type": "giveQuestItem",
+     "text": "上交找到的信息",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": "664fce7a90294949fe2d81cb",
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "6834287b7559f4e6d50bc0fa",
+   "modes": [
+    "pve"
+   ],
+   "name": "迟来的奖励（PVE）",
+   "nameEn": "Postponed Reward [PVE ZONE]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 35,
+   "stage": 10,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6834287b7559f4e6d50bc0fa",
+   "requires": [
+    "683427418f5b18d29a05d9e3"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6834287b7559f4e6d50bc0fd",
+     "type": "giveItem",
+     "text": "上交物品：传奇奖章",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "6656560053eaaa7a23349c86"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "6834145ebc1f443d7603c8a7",
+   "modes": [
+    "pve"
+   ],
+   "name": "赚点快钱 - 1（PVE）",
+   "nameEn": "Easy Money - Part 1 [PVE ZONE]",
+   "trader": "58330581ace78e27b8b10cee",
+   "level": 10,
+   "traderLevelsByMode": {
+    "regular": [],
+    "pve": [
+     {
+      "traderId": "58330581ace78e27b8b10cee",
+      "level": 2
+     }
+    ]
+   },
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6834145ebc1f443d7603c8a7",
+   "requires": [],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6"
+   ],
+   "objectives": [
+    {
+     "id": "6834145ebc1f443d7603c8ab",
+     "type": "plantItem",
+     "text": "将竞技场广告海报安放在海关 Scav 营地",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "675a0288c3102563bd01c9c3"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 203.19,
+       "y": 1.98,
+       "z": -116.58,
+       "top": 2.48,
+       "bottom": 1.48,
+       "outline": [
+        [
+         202.12,
+         -116.26
+        ],
+        [
+         204.09,
+         -115.9
+        ],
+        [
+         204.27,
+         -116.89
+        ],
+        [
+         202.3,
+         -117.25
+        ]
+       ]
+      },
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 206.75,
+       "y": 2.05,
+       "z": -120.2,
+       "top": 2.55,
+       "bottom": 1.55,
+       "outline": [
+        [
+         207.07,
+         -119.13
+        ],
+        [
+         207.41,
+         -121.1
+        ],
+        [
+         206.42,
+         -121.27
+        ],
+        [
+         206.09,
+         -119.3
+        ]
+       ]
+      },
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 192.34,
+       "y": 2.17,
+       "z": -103.75,
+       "top": 2.67,
+       "bottom": 1.67,
+       "outline": [
+        [
+         193.4,
+         -104.1
+        ],
+        [
+         191.42,
+         -104.38
+        ],
+        [
+         191.28,
+         -103.39
+        ],
+        [
+         193.26,
+         -103.11
+        ]
+       ]
+      },
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 187.22,
+       "y": 2.17,
+       "z": -101.97,
+       "top": 2.67,
+       "bottom": 1.67,
+       "outline": [
+        [
+         187.55,
+         -100.9
+        ],
+        [
+         187.88,
+         -102.87
+        ],
+        [
+         186.9,
+         -103.04
+        ],
+        [
+         186.56,
+         -101.07
+        ]
+       ]
+      },
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 206.88,
+       "y": 1.98,
+       "z": -124.64,
+       "top": 2.48,
+       "bottom": 1.48,
+       "outline": [
+        [
+         205.81,
+         -124.33
+        ],
+        [
+         207.77,
+         -123.97
+        ],
+        [
+         207.95,
+         -124.95
+        ],
+        [
+         205.99,
+         -125.31
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ]
+  },
+  {
+   "id": "6aad73ddedf6e9696e0f60d4",
+   "name": "新起点（PVE）",
+   "nameEn": "New Beginning",
+   "trader": "5ac3b934156ae10c4430e83c",
+   "level": 20,
+   "prestigeStage": 2,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6aad73ddedf6e9696e0f60d4",
+   "requires": [],
+   "maps": [
+    "5b0fc42d86f7744a585f9105"
+   ],
+   "objectives": [
+    {
+     "id": "6aad73ddedf6e9696e0f60d4-0",
+     "type": "shoot",
+     "text": "任意地图击杀 PMC 10 名",
+     "count": 10,
+     "optional": false,
+     "maps": [
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73ddedf6e9696e0f60d4-1",
+     "type": "extract",
+     "text": "从实验室幸存撤离",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73ddedf6e9696e0f60d4-2",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 PMC 玩偶 2 个",
+     "count": 2,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c652d60d0ac437100fed7",
+      "655c663a6689c676ce57af85",
+      "66572b8d80b1cd4b6a67847f",
+      "68f26124b84c6e1f8a09cfff",
+      "6841b6b674a3c16f5e03d653",
+      "68f11224197b61ffe703b16f",
+      "697cddb414e932098005748d"
+     ],
+     "itemTotal": 2,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73ddedf6e9696e0f60d4-3",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 Scav 玩偶 2 个",
+     "count": 2,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c673673a43e23e857aebd",
+      "655c67782a1356436041c9c5",
+      "655c66e40b2de553b618d4b8",
+      "68f261f6928cd23ddf0471fd",
+      "690c70a2a1461a01d605a1bd",
+      "68f260d7b84c6e1f8a09cffd"
+     ],
+     "itemTotal": 2,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73ddedf6e9696e0f60d4-4",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 Boss 玩偶 2 个",
+     "count": 2,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572c82ad599021091c6118",
+      "66572cbdad599021091c611a",
+      "66572be36a723f7f005a066e",
+      "655c67ab0d37ca5135388f4b",
+      "655c669103999d3c810c025b"
+     ],
+     "itemTotal": 2,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73ddedf6e9696e0f60d4-5",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 商人 玩偶 2 个",
+     "count": 2,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "68f25c64b2b53abd200b954f",
+      "68f25ce9b2b53abd200b9551",
+      "68f25da3b84c6e1f8a09cffb",
+      "68f25eba19a2b503d70dc28f",
+      "68f25eef19a2b503d70dc291",
+      "68f25f1201fb9de974058be4",
+      "68f25f3a5d977110860c3350",
+      "68f25faa22c8979ee308f4da",
+      "68f25fdf928cd23ddf0471fb",
+      "68f26063b2b53abd200b9553",
+      "68f2608301fb9de974058be6"
+     ],
+     "itemTotal": 2,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Ragman",
+    "mapText": "实验室",
+    "items": [
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "任意：PMC玩偶",
+      "count": 2
+     },
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "任意：Scav玩偶",
+      "count": 2
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "任意：Boss玩偶",
+      "count": 2
+     },
+     {
+      "id": "68f25c64b2b53abd200b954f",
+      "name": "任意：商人玩偶",
+      "count": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "6aad73e67a336545ed0657f3",
+   "name": "新起点（PVE）",
+   "nameEn": "New Beginning",
+   "trader": "5ac3b934156ae10c4430e83c",
+   "level": 30,
+   "prestigeStage": 3,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6aad73e67a336545ed0657f3",
+   "requires": [],
+   "maps": [
+    "5714dc692459777137212e12",
+    "5b0fc42d86f7744a585f9105",
+    "5704e5fad2720bc05b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "6aad73e67a336545ed0657f3-0",
+     "type": "shoot",
+     "text": "任意地图击杀 PMC 15 名",
+     "count": 15,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12",
+      "5b0fc42d86f7744a585f9105",
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73e67a336545ed0657f3-1",
+     "type": "shoot",
+     "text": "击杀掠夺者 20 名",
+     "count": 20,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12",
+      "5b0fc42d86f7744a585f9105",
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73e67a336545ed0657f3-2",
+     "type": "extract",
+     "text": "以幸存状态撤离实验室",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73e67a336545ed0657f3-3",
+     "type": "extract",
+     "text": "以幸存状态撤离塔科夫街区",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73e67a336545ed0657f3-4",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 PMC 玩偶 3 个",
+     "count": 3,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c652d60d0ac437100fed7",
+      "655c663a6689c676ce57af85",
+      "66572b8d80b1cd4b6a67847f",
+      "68f26124b84c6e1f8a09cfff",
+      "6841b6b674a3c16f5e03d653",
+      "68f11224197b61ffe703b16f",
+      "697cddb414e932098005748d"
+     ],
+     "itemTotal": 3,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73e67a336545ed0657f3-5",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 Scav 玩偶 3 个",
+     "count": 3,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c673673a43e23e857aebd",
+      "655c67782a1356436041c9c5",
+      "655c66e40b2de553b618d4b8",
+      "68f261f6928cd23ddf0471fd",
+      "690c70a2a1461a01d605a1bd",
+      "68f260d7b84c6e1f8a09cffd"
+     ],
+     "itemTotal": 3,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73e67a336545ed0657f3-6",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 Boss 玩偶 3 个",
+     "count": 3,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572c82ad599021091c6118",
+      "66572cbdad599021091c611a",
+      "66572be36a723f7f005a066e",
+      "655c67ab0d37ca5135388f4b",
+      "655c669103999d3c810c025b"
+     ],
+     "itemTotal": 3,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad73e67a336545ed0657f3-7",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 商人 玩偶 3 个",
+     "count": 3,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "68f25c64b2b53abd200b954f",
+      "68f25ce9b2b53abd200b9551",
+      "68f25da3b84c6e1f8a09cffb",
+      "68f25eba19a2b503d70dc28f",
+      "68f25eef19a2b503d70dc291",
+      "68f25f1201fb9de974058be4",
+      "68f25f3a5d977110860c3350",
+      "68f25faa22c8979ee308f4da",
+      "68f25fdf928cd23ddf0471fb",
+      "68f26063b2b53abd200b9553",
+      "68f2608301fb9de974058be6"
+     ],
+     "itemTotal": 3,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Ragman",
+    "mapText": "储备站、塔科夫街区、实验室",
+    "items": [
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "任意：PMC玩偶",
+      "count": 3
+     },
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "任意：Scav玩偶",
+      "count": 3
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "任意：Boss玩偶",
+      "count": 3
+     },
+     {
+      "id": "68f25c64b2b53abd200b954f",
+      "name": "任意：商人玩偶",
+      "count": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "6aad74057a336545ed065807",
+   "name": "新起点（PVE）",
+   "nameEn": "New Beginning",
+   "trader": "5ac3b934156ae10c4430e83c",
+   "level": 35,
+   "prestigeStage": 4,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6aad74057a336545ed065807",
+   "requires": [],
+   "maps": [
+    "69af492a4819ea4ba10a69c5",
+    "5714dc692459777137212e12",
+    "5714dbc024597771384a510d",
+    "5b0fc42d86f7744a585f9105",
+    "5704e4dad2720bb55b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "6aad74057a336545ed065807-0",
+     "type": "shoot",
+     "text": "任意地图击杀 PMC 20 名",
+     "count": 20,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "5714dbc024597771384a510d",
+      "5b0fc42d86f7744a585f9105",
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad74057a336545ed065807-1",
+     "type": "shoot",
+     "text": "击杀游荡者 30 名",
+     "count": 30,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "5714dbc024597771384a510d",
+      "5b0fc42d86f7744a585f9105",
+      "5704e4dad2720bb55b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad74057a336545ed065807-2",
+     "type": "extract",
+     "text": "以幸存状态撤离实验室",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad74057a336545ed065807-3",
+     "type": "visit",
+     "text": "使用转移功能从塔科夫街区转移到立交桥",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12",
+      "5714dbc024597771384a510d"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad74057a336545ed065807-4",
+     "type": "extract",
+     "text": "从立交桥幸存撤离",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5714dbc024597771384a510d"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad74057a336545ed065807-5",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 PMC 玩偶 3 个",
+     "count": 3,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c652d60d0ac437100fed7",
+      "655c663a6689c676ce57af85",
+      "66572b8d80b1cd4b6a67847f",
+      "68f26124b84c6e1f8a09cfff",
+      "6841b6b674a3c16f5e03d653",
+      "68f11224197b61ffe703b16f",
+      "697cddb414e932098005748d"
+     ],
+     "itemTotal": 3,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad74057a336545ed065807-6",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 Scav 玩偶 3 个",
+     "count": 3,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c673673a43e23e857aebd",
+      "655c67782a1356436041c9c5",
+      "655c66e40b2de553b618d4b8",
+      "68f261f6928cd23ddf0471fd",
+      "690c70a2a1461a01d605a1bd",
+      "68f260d7b84c6e1f8a09cffd"
+     ],
+     "itemTotal": 3,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad74057a336545ed065807-7",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 Boss 玩偶 3 个",
+     "count": 3,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572c82ad599021091c6118",
+      "66572cbdad599021091c611a",
+      "66572be36a723f7f005a066e",
+      "655c67ab0d37ca5135388f4b",
+      "655c669103999d3c810c025b"
+     ],
+     "itemTotal": 3,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad74057a336545ed065807-8",
+     "type": "giveItem",
+     "text": "上交在战局中找到物品：任意 商人 玩偶 3 个",
+     "count": 3,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "68f25c64b2b53abd200b954f",
+      "68f25ce9b2b53abd200b9551",
+      "68f25da3b84c6e1f8a09cffb",
+      "68f25eba19a2b503d70dc28f",
+      "68f25eef19a2b503d70dc291",
+      "68f25f1201fb9de974058be4",
+      "68f25f3a5d977110860c3350",
+      "68f25faa22c8979ee308f4da",
+      "68f25fdf928cd23ddf0471fb",
+      "68f26063b2b53abd200b9553",
+      "68f2608301fb9de974058be6"
+     ],
+     "itemTotal": 3,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Ragman",
+    "mapText": "灯塔、立交桥、塔科夫街区、实验室、破冰船",
+    "items": [
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "任意：PMC玩偶",
+      "count": 3
+     },
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "任意：Scav玩偶",
+      "count": 3
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "任意：Boss玩偶",
+      "count": 3
+     },
+     {
+      "id": "68f25c64b2b53abd200b954f",
+      "name": "任意：商人玩偶",
+      "count": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "6aad740f5e7f204c2d088f42",
+   "name": "新起点（PVE）",
+   "nameEn": "New Beginning",
+   "trader": "5ac3b934156ae10c4430e83c",
+   "level": 45,
+   "prestigeStage": 5,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6aad740f5e7f204c2d088f42",
+   "requires": [],
+   "maps": [
+    "69af492a4819ea4ba10a69c5",
+    "5714dc692459777137212e12",
+    "56f40101d2720b2a4d8b45d6",
+    "5714dbc024597771384a510d",
+    "5704e4dad2720bb55b8b4567",
+    "5b0fc42d86f7744a585f9105"
+   ],
+   "objectives": [
+    {
+     "id": "6aad740f5e7f204c2d088f42-0",
+     "type": "shoot",
+     "text": "任意地图击杀 PMC 45 名",
+     "count": 45,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-1",
+     "type": "shoot",
+     "text": "击杀游荡者 100 名",
+     "count": 100,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-2",
+     "type": "shoot",
+     "text": "消灭任意 Boss 1 名",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-3",
+     "type": "extract",
+     "text": "以幸存状态撤离实验室",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-4",
+     "type": "visit",
+     "text": "使用转移功能从塔科夫街区转移到立交桥",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12",
+      "5714dbc024597771384a510d"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-5",
+     "type": "visit",
+     "text": "使用转移功能从立交桥转移到海关",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-6",
+     "type": "extract",
+     "text": "以幸存状态撤离海关",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-7",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：BEAR 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c652d60d0ac437100fed7"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-8",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Mutkevich 政客玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c66e40b2de553b618d4b8"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-9",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Killa 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572c82ad599021091c6118"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-10",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Reshala 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572be36a723f7f005a066e"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-11",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Ryzhy 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c67782a1356436041c9c5"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-12",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Scav 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c673673a43e23e857aebd"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-13",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Tagilla 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572cbdad599021091c611a"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-14",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：USEC 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c663a6689c676ce57af85"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-15",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：邪教徒玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c669103999d3c810c025b"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad740f5e7f204c2d088f42-16",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Den 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572b8d80b1cd4b6a67847f"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Ragman",
+    "mapText": "海关、灯塔、立交桥、塔科夫街区、破冰船",
+    "items": [
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "BEAR 干员玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572be36a723f7f005a066e",
+      "name": "Reshala 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572cbdad599021091c611a",
+      "name": "Tagilla 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572b8d80b1cd4b6a67847f",
+      "name": "Den 玩偶",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6aad741ff8ee02b31009ca11",
+   "name": "新起点（PVE）",
+   "nameEn": "New Beginning",
+   "trader": "5ac3b934156ae10c4430e83c",
+   "level": 45,
+   "prestigeStage": 6,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6aad741ff8ee02b31009ca11",
+   "requires": [],
+   "maps": [
+    "69af492a4819ea4ba10a69c5",
+    "5714dc692459777137212e12",
+    "56f40101d2720b2a4d8b45d6",
+    "5714dbc024597771384a510d",
+    "5704e4dad2720bb55b8b4567",
+    "5704e5fad2720bc05b8b4567",
+    "5b0fc42d86f7744a585f9105"
+   ],
+   "objectives": [
+    {
+     "id": "6aad741ff8ee02b31009ca11-0",
+     "type": "shoot",
+     "text": "任意地图击杀 PMC 50 名",
+     "count": 50,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5704e5fad2720bc05b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-1",
+     "type": "shoot",
+     "text": "击杀游荡者 100 名",
+     "count": 100,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5704e5fad2720bc05b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-2",
+     "type": "shoot",
+     "text": "爆头消灭任意 Boss 1 名",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5704e5fad2720bc05b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-3",
+     "type": "shoot",
+     "text": "消灭邪教徒 5 名",
+     "count": 5,
+     "optional": false,
+     "maps": [
+      "69af492a4819ea4ba10a69c5",
+      "5714dc692459777137212e12",
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d",
+      "5704e4dad2720bb55b8b4567",
+      "5704e5fad2720bc05b8b4567",
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-4",
+     "type": "extract",
+     "text": "以幸存状态撤离实验室",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5b0fc42d86f7744a585f9105"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-5",
+     "type": "visit",
+     "text": "使用转移功能从塔科夫街区转移到立交桥",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12",
+      "5714dbc024597771384a510d"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-6",
+     "type": "visit",
+     "text": "使用转移功能从立交桥转移到海关",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6",
+      "5714dbc024597771384a510d"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-7",
+     "type": "visit",
+     "text": "使用转移功能从海关转移到储备站",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6",
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-8",
+     "type": "extract",
+     "text": "以幸存状态撤离储备站",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5704e5fad2720bc05b8b4567"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-9",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：BEAR 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c652d60d0ac437100fed7"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-10",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Mutkevich 政客玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c66e40b2de553b618d4b8"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-11",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Killa 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572c82ad599021091c6118"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-12",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Reshala 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572be36a723f7f005a066e"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-13",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Ryzhy 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c67782a1356436041c9c5"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-14",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Scav 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c673673a43e23e857aebd"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-15",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Tagilla 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572cbdad599021091c611a"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-16",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：USEC 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c663a6689c676ce57af85"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-17",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：邪教徒玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "655c669103999d3c810c025b"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6aad741ff8ee02b31009ca11-18",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：Den 玩偶 1 个",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "66572b8d80b1cd4b6a67847f"
+     ],
+     "itemTotal": 1,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Ragman",
+    "mapText": "海关、灯塔、立交桥、储备站、塔科夫街区、破冰船",
+    "items": [
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "BEAR 干员玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572be36a723f7f005a066e",
+      "name": "Reshala 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572cbdad599021091c611a",
+      "name": "Tagilla 玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶",
+      "count": 1
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶",
+      "count": 1
+     },
+     {
+      "id": "66572b8d80b1cd4b6a67847f",
+      "name": "Den 玩偶",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a5e9c2d9dd9659e63089e7d",
+   "name": "赚点快钱 - 2（PVP 赛季）",
+   "nameEn": "Easy Money - Part 2 [Season PvP]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 10,
+   "stage": 1,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5e9c2d9dd9659e63089e7d",
+   "requires": [
+    "6a5e9a5e11ef8ccb6404a18b"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a5e9c2d9dd9659e63089e7d-0",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：饮品 5 个",
+     "count": 5,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6a5e9c2d9dd9659e63089e7d-1",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：食物 5 个",
+     "count": 5,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "竞技场裁判",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "60098b1705871270cd5352a1",
+      "name": "任意：饮品",
+      "count": 5
+     },
+     {
+      "id": "5448ff904bdc2d6f028b456e",
+      "name": "任意：食物",
+      "count": 5
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a5ea488b544112ece0e7c82",
+   "name": "良心作祟 - 1（PVP 赛季）",
+   "nameEn": "Against the Conscience - Part 1 [Season PvP]",
+   "trader": "579dc571d53a0658a154fbec",
+   "level": 10,
+   "stage": 3,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5ea488b544112ece0e7c82",
+   "requires": [
+    "6a5e9d8b9dd9659e63089e88"
+   ],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6"
+   ],
+   "objectives": [
+    {
+     "id": "6a5ea488b544112ece0e7c82-0",
+     "type": "visit",
+     "text": "在海关找到前冠军的房间",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 182.19,
+       "y": 4,
+       "z": 164.94,
+       "top": 6,
+       "bottom": 2,
+       "outline": [
+        [
+         170.19,
+         152.94
+        ],
+        [
+         170.19,
+         176.94
+        ],
+        [
+         194.19,
+         176.94
+        ],
+        [
+         194.19,
+         152.94
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a5ea488b544112ece0e7c82-1",
+     "type": "visit",
+     "text": "调查前任冠军的遭遇",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6a5ea488b544112ece0e7c82-2",
+     "type": "extract",
+     "text": "以幸存状态撤离海关",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Fence",
+    "mapText": "海关",
+    "items": [
+     {
+      "id": "664d4b0103ef2c61246afb56",
+      "name": "公寓管理员钥匙",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a5ea98f7e1e8250e20dc5bc",
+   "name": "两害相权（PVP 赛季）",
+   "nameEn": "Between Two Fires [Season PvP]",
+   "trader": "579dc571d53a0658a154fbec",
+   "level": 10,
+   "stage": 5,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5ea98f7e1e8250e20dc5bc",
+   "requires": [
+    "6a5ea590b544112ece0e7c98"
+   ],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6"
+   ],
+   "objectives": [
+    {
+     "id": "6a5ea98f7e1e8250e20dc5bc-0",
+     "type": "plantItem",
+     "text": "找到并获取竞技场裁判的黑料",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "664fce7a90294949fe2d81cb"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 182.19,
+       "y": 4,
+       "z": 164.94,
+       "top": 6,
+       "bottom": 2,
+       "outline": [
+        [
+         170.19,
+         152.94
+        ],
+        [
+         170.19,
+         176.94
+        ],
+        [
+         194.19,
+         176.94
+        ],
+        [
+         194.19,
+         152.94
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a5ea98f7e1e8250e20dc5bc-1",
+     "type": "giveItem",
+     "text": "上交找到的信息",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Fence",
+    "mapText": "海关",
+    "items": [
+     {
+      "id": "664d4b0103ef2c61246afb56",
+      "name": "公寓管理员钥匙",
+      "count": 1
+     },
+     {
+      "id": "664fce7a90294949fe2d81cb",
+      "name": "裁判的黑料",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a5e9d8b9dd9659e63089e88",
+   "name": "平衡之力 - 1（PVP 赛季）",
+   "nameEn": "Balancing - Part 1 [Season PvP]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 1,
+   "stage": 2,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5e9d8b9dd9659e63089e88",
+   "requires": [
+    "6a5e9c2d9dd9659e63089e7d"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a5e9d8b9dd9659e63089e88-0",
+     "type": "shoot",
+     "text": "在任意地图使用 Steyr AUG 消灭 Scav 5 名",
+     "count": 5,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "竞技场裁判",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "6398636bb483a550805be5e5",
+      "name": "Steyr AUG A1 5.56x45突击步枪",
+      "count": 2
+     },
+     {
+      "id": "62e7c98b550c8218d602cbb4",
+      "name": "Steyr AUG 5.56x45 30发容量弹匣",
+      "count": 4
+     },
+     {
+      "id": "65702656c5d7d4cb4d078591",
+      "name": "5.56x45mm M856 弹药包（100发装）",
+      "count": 2
+     },
+     {
+      "id": "6398636bb483a550805be5e5",
+      "name": "Steyr AUG A1 5.56x45突击步枪",
+      "count": 1
+     },
+     {
+      "id": "63986752a28b76105a33c095",
+      "name": "Steyr AUG A3 5.56x45突击步枪",
+      "count": 1
+     },
+     {
+      "id": "671b89f03d4217059b0c6a26",
+      "name": "Steyr AUG A3 5.56x45 突击步枪（黑色）",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a5e9e7cb544112ece0e7c74",
+   "name": "平衡之力 - 2（PVP 赛季）",
+   "nameEn": "Balancing - Part 2 [Season PvP]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 1,
+   "stage": 3,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5e9e7cb544112ece0e7c74",
+   "requires": [
+    "6a5e9d8b9dd9659e63089e88"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a5e9e7cb544112ece0e7c74-0",
+     "type": "shoot",
+     "text": "在任意地图穿戴 PACA 防弹衣击杀 PMC 行动人员 2 名",
+     "count": 2,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "竞技场裁判",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "5648a7494bdc2d9d488b4583",
+      "name": "PACA 软质防弹背心",
+      "count": 2
+     },
+     {
+      "id": "5648a7494bdc2d9d488b4583",
+      "name": "PACA 软质防弹背心",
+      "count": 1
+     },
+     {
+      "id": "62a09d79de7ac81993580530",
+      "name": "DRD防弹衣",
+      "count": 1
+     },
+     {
+      "id": "607f20859ee58b18e41ecd90",
+      "name": "PACA 软质防弹背心（Rivals 版本）",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a5e9f85afa16442590ef9c6",
+   "name": "惊喜（PVP 赛季）",
+   "nameEn": "Surprise [Season PvP]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 1,
+   "stage": 4,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5e9f85afa16442590ef9c6",
+   "requires": [
+    "6a5e9e7cb544112ece0e7c74"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a5e9f85afa16442590ef9c6-0",
+     "type": "giveItem",
+     "text": "上交战局中找到的物品：四级及以上装甲板 3 个",
+     "count": 3,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "竞技场裁判",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "64afdb577bb3bfe8fe03fd1d",
+      "name": "任意：四级及以上装甲板",
+      "count": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a5ea048d1e364bcf9052508",
+   "name": "声东击西 - 1（PVP 赛季）",
+   "nameEn": "Create a Distraction - Part 1 [Season PvP]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 1,
+   "stage": 5,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5ea048d1e364bcf9052508",
+   "requires": [
+    "6a5e9f85afa16442590ef9c6"
+   ],
+   "maps": [
+    "653e6760052c01c1c805532f"
+   ],
+   "objectives": [
+    {
+     "id": "6a5ea048d1e364bcf9052508-0",
+     "type": "plantItem",
+     "text": "在中心区区域的咖啡馆二楼安放TP-200 砖型TNT 3 个",
+     "count": 3,
+     "optional": false,
+     "maps": [
+      "653e6760052c01c1c805532f"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "60391b0fb847c71012789415"
+     ],
+     "itemTotal": 3,
+     "zones": [
+      {
+       "map": "653e6760052c01c1c805532f",
+       "x": 108.96,
+       "y": 30.7,
+       "z": 149.1,
+       "top": 32.7,
+       "bottom": 28.7,
+       "outline": [
+        [
+         96.96,
+         137.1
+        ],
+        [
+         96.96,
+         161.1
+        ],
+        [
+         120.96,
+         161.1
+        ],
+        [
+         120.96,
+         137.1
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "竞技场裁判",
+    "mapText": "中心区",
+    "items": [
+     {
+      "id": "60391b0fb847c71012789415",
+      "name": "TP-200 砖型TNT",
+      "count": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a5ea1022adb59a1d9068db4",
+   "name": "声东击西 - 2（PVP 赛季）",
+   "nameEn": "Create a Distraction - Part 2 [Season PvP]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 1,
+   "stage": 6,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5ea1022adb59a1d9068db4",
+   "requires": [
+    "6a5ea048d1e364bcf9052508"
+   ],
+   "maps": [
+    "5714dc692459777137212e12"
+   ],
+   "objectives": [
+    {
+     "id": "6a5ea1022adb59a1d9068db4-0",
+     "type": "shoot",
+     "text": "在塔科夫街区消灭Kaban或Kollontay的保镖 2 名",
+     "count": 2,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    },
+    {
+     "id": "6a5ea1022adb59a1d9068db4-1",
+     "type": "visit",
+     "text": "任务进行期间不得杀死Kaban或Kollontay",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "5714dc692459777137212e12"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "竞技场裁判",
+    "mapText": "塔科夫街区",
+    "items": []
+   }
+  },
+  {
+   "id": "6a5eab1d11ef8ccb6404a1af",
+   "name": "天降大礼（PVP 赛季）",
+   "nameEn": "Surprise Gift [Season PvP]",
+   "trader": "638f541a29ffd1183d187f57",
+   "level": 35,
+   "stage": 5,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5eab1d11ef8ccb6404a1af",
+   "requires": [
+    "6a5ea590b544112ece0e7c98"
+   ],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6",
+    "5704e4dad2720bb55b8b4567"
+   ],
+   "objectives": [
+    {
+     "id": "6a5eab1d11ef8ccb6404a1af-0",
+     "type": "plantItem",
+     "text": "找到并获取竞技场裁判的黑料",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "664fce7a90294949fe2d81cb"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 182.19,
+       "y": 4,
+       "z": 164.94,
+       "top": 6,
+       "bottom": 2,
+       "outline": [
+        [
+         170.19,
+         152.94
+        ],
+        [
+         170.19,
+         176.94
+        ],
+        [
+         194.19,
+         176.94
+        ],
+        [
+         194.19,
+         152.94
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a5eab1d11ef8ccb6404a1af-1",
+     "type": "giveItem",
+     "text": "上交找到的信息",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Lightkeeper",
+    "mapText": "海关、灯塔",
+    "items": [
+     {
+      "id": "664d4b0103ef2c61246afb56",
+      "name": "公寓管理员钥匙",
+      "count": 1
+     },
+     {
+      "id": "664fce7a90294949fe2d81cb",
+      "name": "裁判的黑料",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a5ea590b544112ece0e7c98",
+   "name": "良心作祟 - 2（PVP 赛季）",
+   "nameEn": "Against the Conscience - Part 2 [Season PvP]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 1,
+   "stage": 4,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5ea590b544112ece0e7c98",
+   "requires": [
+    "6a5ea488b544112ece0e7c82"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a5ea590b544112ece0e7c98-0",
+     "type": "shoot",
+     "text": "在任意地图中击杀 PMC 行动人员 20 名",
+     "count": 20,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "竞技场裁判",
+    "mapText": "不限制地图",
+    "items": []
+   }
+  },
+  {
+   "id": "6a5eaa4c9dd9659e63089ead",
+   "name": "两难抉择（PVP 赛季）",
+   "nameEn": "Decisions, Decisions [Season PvP]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 1,
+   "stage": 5,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5eaa4c9dd9659e63089ead",
+   "requires": [
+    "6a5ea590b544112ece0e7c98"
+   ],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6"
+   ],
+   "objectives": [
+    {
+     "id": "6a5eaa4c9dd9659e63089ead-0",
+     "type": "plantItem",
+     "text": "找到并获取竞技场裁判的黑料",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "664fce7a90294949fe2d81cb"
+     ],
+     "itemTotal": 1,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 182.19,
+       "y": 4,
+       "z": 164.94,
+       "top": 6,
+       "bottom": 2,
+       "outline": [
+        [
+         170.19,
+         152.94
+        ],
+        [
+         170.19,
+         176.94
+        ],
+        [
+         194.19,
+         176.94
+        ],
+        [
+         194.19,
+         152.94
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    },
+    {
+     "id": "6a5eaa4c9dd9659e63089ead-1",
+     "type": "giveItem",
+     "text": "上交找到的信息",
+     "count": 1,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [],
+     "itemTotal": 0,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "竞技场裁判",
+    "mapText": "海关",
+    "items": [
+     {
+      "id": "664d4b0103ef2c61246afb56",
+      "name": "公寓管理员钥匙",
+      "count": 1
+     },
+     {
+      "id": "664fce7a90294949fe2d81cb",
+      "name": "裁判的黑料",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a5ead1011ef8ccb6404a1c3",
+   "name": "迟来的奖励（PVP 赛季）",
+   "nameEn": "Postponed Reward [Season PvP]",
+   "trader": "6617beeaa9cfa777ca915b7c",
+   "level": 35,
+   "stage": 6,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5ead1011ef8ccb6404a1c3",
+   "requires": [
+    "6a5eab1d11ef8ccb6404a1af"
+   ],
+   "maps": [],
+   "objectives": [
+    {
+     "id": "6a5ead1011ef8ccb6404a1c3-0",
+     "type": "giveItem",
+     "text": "上交物品：传奇奖章 5 个",
+     "count": 5,
+     "optional": false,
+     "maps": [],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "6656560053eaaa7a23349c86"
+     ],
+     "itemTotal": 5,
+     "zones": [],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "竞技场裁判",
+    "mapText": "不限制地图",
+    "items": [
+     {
+      "id": "6656560053eaaa7a23349c86",
+      "name": "传奇奖章",
+      "count": 5
+     }
+    ]
+   }
+  },
+  {
+   "id": "6a5e9a5e11ef8ccb6404a18b",
+   "name": "赚点快钱 - 1（PVP 赛季）",
+   "nameEn": "Easy Money - Part 1 [Season PvP]",
+   "trader": "58330581ace78e27b8b10cee",
+   "level": 10,
+   "stage": 0,
+   "kappa": false,
+   "lightkeeper": false,
+   "wiki": "https://www.eftarkov.com/task/6a5e9a5e11ef8ccb6404a18b",
+   "requires": [],
+   "maps": [
+    "56f40101d2720b2a4d8b45d6"
+   ],
+   "objectives": [
+    {
+     "id": "6a5e9a5e11ef8ccb6404a18b-0",
+     "type": "plantItem",
+     "text": "将竞技场广告海报放在海关 Scav 营地",
+     "count": 1,
+     "optional": false,
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "item": null,
+     "requiredKeys": [],
+     "itemIds": [
+      "675a0288c3102563bd01c9c3"
+     ],
+     "itemTotal": 3,
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "x": 206.81,
+       "y": 0,
+       "z": -121.59,
+       "top": 2,
+       "bottom": -2,
+       "outline": [
+        [
+         194.81,
+         -133.59
+        ],
+        [
+         194.81,
+         -109.59
+        ],
+        [
+         218.81,
+         -109.59
+        ],
+        [
+         218.81,
+         -133.59
+        ]
+       ]
+      }
+     ],
+     "spots": []
+    }
+   ],
+   "_eftarkov": {
+    "trader": "Skier",
+    "mapText": "海关",
+    "items": [
+     {
+      "id": "675a0288c3102563bd01c9c3",
+      "name": "竞技场广告海报",
+      "count": 3
+     },
+     {
+      "id": "675a0288c3102563bd01c9c3",
+      "name": "竞技场广告海报",
+      "count": 1
+     }
+    ]
+   }
   }
  ],
  "patches": {
@@ -5229,6 +9037,228 @@
   },
   "68481881f43abfdda2058369": {
    "prestigeStage": 4
+  },
+  "68341b407559f4e6d50bc0ce": {
+   "name": "惊喜（PVE）"
   }
+ },
+ "modesById": {
+  "66058cb5ae4719735349b9e8": [
+   "regular"
+  ],
+  "66058ccbc7f3584787181478": [
+   "regular"
+  ],
+  "66058ccf06ef1d50a60c1f48": [
+   "regular"
+  ],
+  "66058cb7c7f3584787181476": [
+   "regular"
+  ],
+  "66058cb9e8e4f17985230805": [
+   "regular"
+  ],
+  "69788c2bac719606e40b4e77": [
+   "regular"
+  ],
+  "69788db3878a4385d10c0718": [
+   "regular"
+  ],
+  "66058cbb06ef1d50a60c1f46": [
+   "regular"
+  ],
+  "66058cbd9f59e625462acc8e": [
+   "regular"
+  ],
+  "66058cbf2f19c31a5a1337ec": [
+   "regular"
+  ],
+  "697877e0c639962b2e0cf24f": [
+   "regular"
+  ],
+  "66058cc1da30b620a34e6e86": [
+   "regular"
+  ],
+  "66058cc208308761cf390993": [
+   "regular"
+  ],
+  "66058cc5bb83da7ba474aba9": [
+   "regular"
+  ],
+  "66058cc72cee99303f1ba069": [
+   "regular"
+  ],
+  "67e993b1ac26bf29380a320b": [
+   "regular"
+  ],
+  "66058cc9ae4719735349b9ea": [
+   "regular"
+  ],
+  "69789418b2187365e70bb947": [
+   "regular"
+  ],
+  "697895b6c639962b2e0cf268": [
+   "regular"
+  ],
+  "66058ccde8e4f17985230807": [
+   "regular"
+  ],
+  "66058cd19f59e625462acc90": [
+   "regular"
+  ],
+  "67e993f5ed537409f009da75": [
+   "regular"
+  ],
+  "66058cb22cee99303f1ba067": [
+   "regular"
+  ],
+  "67a0975992ad467b1906d468": [
+   "regular",
+   "pvps"
+  ],
+  "6761f28a022f60bb320f3e95": [
+   "regular"
+  ],
+  "6761ff17cdc36bd66102e9d0": [
+   "regular"
+  ],
+  "6848100b00afffa81f09e365": [
+   "regular"
+  ],
+  "68481881f43abfdda2058369": [
+   "regular"
+  ],
+  "68d3eabc22a258476b064851": [
+   "regular"
+  ],
+  "68d3eb2b2712147eab000f21": [
+   "regular"
+  ],
+  "6834158f2f0e2a7eb90b62c8": [
+   "pve"
+  ],
+  "6834233fecd5cf3a440d855b": [
+   "pve"
+  ],
+  "683425dd8f5b18d29a05d9d1": [
+   "pve"
+  ],
+  "68341846186efa3c5b07f989": [
+   "pve"
+  ],
+  "68341a0b2f0e2a7eb90b62d4": [
+   "pve"
+  ],
+  "69788d4e963f08d9140bce19": [
+   "pve"
+  ],
+  "6978907718bd6d7cbd0e8b8e": [
+   "pve"
+  ],
+  "68341b407559f4e6d50bc0ce": [
+   "pve"
+  ],
+  "68341c4babec72d95d0c1260": [
+   "pve"
+  ],
+  "68341d7d7559f4e6d50bc0db": [
+   "pve"
+  ],
+  "697878057aa1273126030fb0": [
+   "pve"
+  ],
+  "68341eb25619c8e2a9031501": [
+   "pve"
+  ],
+  "68341f6fe2e7ef70a3060a0a": [
+   "pve"
+  ],
+  "6834202a186efa3c5b07f9a2": [
+   "pve"
+  ],
+  "683421515619c8e2a9031511": [
+   "pve"
+  ],
+  "683427418f5b18d29a05d9e3": [
+   "pve"
+  ],
+  "68342265a8d674b5740b31f0": [
+   "pve"
+  ],
+  "697895277d31587eab080266": [
+   "pve"
+  ],
+  "69789660b2187365e70bb94a": [
+   "pve"
+  ],
+  "68342446a8d674b5740b31fc": [
+   "pve"
+  ],
+  "6834254f2f0e2a7eb90b62ef": [
+   "pve"
+  ],
+  "6834287b7559f4e6d50bc0fa": [
+   "pve"
+  ],
+  "6834145ebc1f443d7603c8a7": [
+   "pve"
+  ],
+  "67d03be712fb5f8fd2096332": [
+   "pve"
+  ],
+  "6aad73ddedf6e9696e0f60d4": [
+   "pve"
+  ],
+  "6aad73e67a336545ed0657f3": [
+   "pve"
+  ],
+  "6aad74057a336545ed065807": [
+   "pve"
+  ],
+  "6aad740f5e7f204c2d088f42": [
+   "pve"
+  ],
+  "6aad741ff8ee02b31009ca11": [
+   "pve"
+  ],
+  "6a5e9c2d9dd9659e63089e7d": [
+   "pvps"
+  ],
+  "6a5ea488b544112ece0e7c82": [
+   "pvps"
+  ],
+  "6a5ea98f7e1e8250e20dc5bc": [
+   "pvps"
+  ],
+  "6a5e9d8b9dd9659e63089e88": [
+   "pvps"
+  ],
+  "6a5e9e7cb544112ece0e7c74": [
+   "pvps"
+  ],
+  "6a5e9f85afa16442590ef9c6": [
+   "pvps"
+  ],
+  "6a5ea048d1e364bcf9052508": [
+   "pvps"
+  ],
+  "6a5ea1022adb59a1d9068db4": [
+   "pvps"
+  ],
+  "6a5eab1d11ef8ccb6404a1af": [
+   "pvps"
+  ],
+  "6a5ea590b544112ece0e7c98": [
+   "pvps"
+  ],
+  "6a5eaa4c9dd9659e63089ead": [
+   "pvps"
+  ],
+  "6a5ead1011ef8ccb6404a1c3": [
+   "pvps"
+  ],
+  "6a5e9a5e11ef8ccb6404a18b": [
+   "pvps"
+  ]
  }
 }

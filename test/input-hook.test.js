@@ -17,7 +17,7 @@
  *   2. `uIOhook.stop()` 只有 1 处（`before-quit`）；
  *   3. `setInputHook()` 只记账，**绝不许** start/stop；
  *   4. 每个钩子回调都要有前置判断，不能每次输入都做重活（getCursorScreenPoint/getBounds）；
- *   5. 自动截图的"按住 F 暂停"不靠全局键盘钩子。
+ *   5. 全局键盘钩子不跟踪 F 键。
  */
 
 const test = require('node:test');
@@ -119,7 +119,7 @@ test('雷达悬停：进入圆盘才登记理由，离开就撤', () => {
   assert.match(stop, /radarHookOn = false/, '停止时要复位状态，否则下次 start 会以为还挂着');
 });
 
-test('自动截图不再靠全局键盘钩子跟踪 F 键', () => {
+test('收起查价浮窗时不跟踪 F 键', () => {
   // 钩子里的 keydown 只该管收浮窗，不许再管 F
   const bind = slice(main, 'function bindInputHook()', 'function setInputHook(');
   const keydown = slice(bind, "uIOhook.on('keydown'", '});');
@@ -128,9 +128,4 @@ test('自动截图不再靠全局键盘钩子跟踪 F 键', () => {
   // 2026-11-13：从"只认 Tab"改成"任意键都收框"，F1~F24 与 PrintScreen 除外
   assert.match(keydown, /KEEP_KEY\.has\(e\.keycode\)/, '任意键收框的排除集合不见了');
   assert.match(keydown, /hideOcrPriceWin\(\)/, '按键没有收浮窗/识别框');
-
-  // 只读窗口助手不会为了截图查询或模拟 F 键。
-  assert.ok(!/autoShotHelper\.keyDown|HOLD_BLOCK_VK/.test(main));
-  assert.match(main, /press: async \(\) => 'skip:disabled'/);
-  assert.ok(!main.includes('syncAutoShotHold'), 'syncAutoShotHold 应该已经删掉');
 });

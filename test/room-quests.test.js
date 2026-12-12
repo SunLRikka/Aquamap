@@ -208,11 +208,11 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
   assert.ok(mj.includes('ownersOf'), '主窗口要按任务合并勾选人');
   assert.ok(mj.includes('mine: owners.has(') && mj.includes('peers,'), '要把 mine/peers 交给渲染层');
   assert.ok(mj.includes('questsFingerprint'), '队友勾选变了才重算');
-  assert.ok(mj.includes('谁勾选了'), '卡片上要写谁勾选了');
+  assert.ok(mj.includes('已接：<b>'), '卡片上要写谁勾选了');
 
   // 任务列表：筛选 + 角标 + 展开看具体是谁
   assert.ok(html.includes('id="qc-peer"'), '筛选区要有「队友勾」chip');
-  assert.ok(html.includes('>队友勾<'), 'chip 文字要在界面上（文案是「队友勾」，任务栏太窄）');
+  assert.ok(html.includes('>队友已接<') && html.includes('>我已接<'), '已接筛选要区分我和队友');
   assert.ok(mj.includes("chip('#qc-peer', 'peerCheckedOnly')"), 'chip 要接到 peerCheckedOnly');
   assert.ok(mj.includes('peerCheckedOnly: Boolean(quest.ui.peerCheckedOnly)'), '筛选要真的传给 filterTasks');
   assert.ok(mj.includes('peerChecked: peerIdx.ids'), '要把队友勾选的任务集合传进去');
@@ -223,8 +223,8 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
   assert.ok(mj.includes('questShortName') || mj.includes('peerShortName'), '角标名字要截断（长昵称不能撑爆布局）');
   assert.ok(mj.includes('quest-owner'), '展开明细要有一行"谁勾选"');
   assert.ok(mj.includes('questOwnersText(owners)'), '明细要写具体是谁');
-  assert.ok(mj.includes('队友勾选 ${peerIdx.ids.size}'), '统计行要能看出队友勾了多少');
-  assert.ok(mj.includes('还没有看到队友勾选的任务'), '没联机时开启该筛选要给解释');
+  assert.ok(mj.includes('队友已接 ${peerIdx.ids.size}'), '统计行要能看出队友勾了多少');
+  assert.ok(mj.includes('尚未收到队友已接任务'), '没联机时开启该筛选要给解释');
   assert.ok(css.includes('.qbadge.mine') && css.includes('.qbadge.peer'), '两种角标的样式都要有');
   const mm = read('renderer/minimap.js');
   assert.ok(mm.includes('questCfg.peerQuests'), '雷达也要画队友勾选的任务');

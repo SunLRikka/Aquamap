@@ -113,11 +113,11 @@ test('取值规则：勾选 / 滑块 / 整数 / 文本 / 口令', () => {
   })();
 });
 
-test('补丁是嵌套结构（room.sharePos / autoShot.key / quests.opacity）', () => {
+test('补丁是嵌套结构（room.sharePos / room.nick / quests.opacity）', () => {
   return (async () => {
     const { patchFor, setPath } = await import('../renderer/common/settings-live.js');
     assert.deepStrictEqual(patchFor({ path: 'room.sharePos', kind: 'bool' }, { checked: true }), { room: { sharePos: true } });
-    assert.deepStrictEqual(patchFor({ path: 'autoShot.key', kind: 'str' }, { value: 'F12' }), { autoShot: { key: 'F12' } });
+    assert.deepStrictEqual(patchFor({ path: 'room.nick', kind: 'str' }, { value: 'test' }), { room: { nick: 'test' } });
     assert.deepStrictEqual(patchFor({ path: 'quests.opacity', kind: 'num', min: 0, max: 1 }, { value: '0.4' }), { quests: { opacity: 0.4 } });
     assert.deepStrictEqual(patchFor({ path: 'miniSize', kind: 'int', min: 180, max: 560, fallback: 300 }, { value: '420' }), { miniSize: 420 });
     // 不改到传进来的对象（调用方常常复用）
@@ -232,7 +232,7 @@ test('openSettings 引用的每个 #set-* 控件都必须真实存在（缺一�
   const html = read('renderer/map.html');
   const start = js.indexOf('function openSettings() {');
   assert.ok(start > 0, 'map.js 里找不到 openSettings');
-  const body = js.slice(start, js.indexOf('function renderShotKeyHints'));
+  const body = js.slice(start, js.indexOf('function renderHotkeyHint', start));
   const refs = [...new Set([...body.matchAll(/\$\(\s*'#(set-[a-z0-9-]+)'\s*\)/g)].map((m) => m[1]))];
   const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
   const missing = refs.filter((id) => !ids.has(id));

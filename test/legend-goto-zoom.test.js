@@ -77,7 +77,7 @@ test('倍率乘到图标尺寸上（全局「标记大小」× 单类倍率）',
 
 test('markersOfGroup：按距玩家由近到远排（没有玩家时保持原顺序）', () => {
   const mv = read('renderer/common/map-view.js');
-  const at = mv.indexOf('markersOfGroup(groupKey) {');
+  const at = mv.indexOf('markersOfGroup(groupKey, unfiltered = false) {');
   assert.ok(at > 0, '没有 markersOfGroup');
   // 2026-11-15：函数里又加了「任务区域/刷新点从 questItems 取」的分支，窗口放宽到 1600
   const seg = mv.slice(at, at + 1600);

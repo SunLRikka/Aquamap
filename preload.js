@@ -201,7 +201,7 @@ contextBridge.exposeInMainWorld('api', {
   // 转生切点：{mode, at}（at=null 撤销）。只让软件不再读那段时间的通知，不动游戏日志文件。
   questLogCutoff: (msg) => ipcRenderer.invoke('quest:log-cutoff', msg),
   // 清空全部任务状态（勾选 + 完成 + 失败 + 日志事件源），用户 2026-11-28
-  clearAllQuests: () => ipcRenderer.invoke('quest:clear-all'),
+  clearAllQuests: (mode) => ipcRenderer.invoke('quest:clear-all', mode),
   onQuestShotFile: (cb) => {
     const h = (_e, f) => cb(f);
     ipcRenderer.on('quest-shot:file', h);

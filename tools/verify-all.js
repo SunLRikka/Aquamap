@@ -94,11 +94,6 @@ const SUITES = [
   { id: 'mini-quest', title: '雷达与主地图一致（勾选任务点也在雷达上）', script: 'verify-mini-quest.js', kind: 'attach', group: 'ui' },
   { id: 'mini-pan', title: '雷达左键拖窗与平移事件（CDP 合成输入）', script: 'verify-mini-pan.js', kind: 'attach', group: 'ui' },
   { id: 'raid-reset', title: '新一局清场（假日志 + 假截图走完整管线）', script: 'verify-raid-reset.js', kind: 'attach', group: 'ui' },
-  {
-    id: 'autoshot', title: '定时自动截图（干跑，不发真实按键）',
-    script: 'verify-autoshot.js', kind: 'attach', group: 'ui',
-    appArgs: ['--autoshot-dry'], appEnv: { TAKOV_AUTOSHOT_DRY: '1' },
-  },
 
   // ---------------------------------------------------------------- 手动（默认不跑，--list 会列命令）
   {
