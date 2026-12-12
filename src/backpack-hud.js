@@ -1,13 +1,27 @@
 'use strict';
 
-function backpackHudBounds(workArea, size = { width: 544, height: 335 }) {
+const BACKPACK_HUD_MIN_WIDTH = 360;
+const BACKPACK_HUD_MIN_HEIGHT = 180;
+
+function savedBackpackHudBounds(bounds) {
+  if (!bounds) return null;
+  const { x, y, width, height } = bounds;
+  if (![x, y, width, height].every(value => Number.isInteger(value) && Math.abs(value) <= 0x7fffffff)
+      || width <= 0 || height <= 0) return null;
+  return { x, y, width, height };
+}
+
+function backpackHudBounds(workArea, preferred = {}) {
+  const { x, y, width, height } = preferred;
   const margin = 16;
-  const width = Math.min(size.width, workArea.width);
-  const height = Math.min(size.height, workArea.height);
+  const restoredWidth = Math.min(workArea.width, Math.max(BACKPACK_HUD_MIN_WIDTH, width ?? 544));
+  const restoredHeight = Math.min(workArea.height, Math.max(BACKPACK_HUD_MIN_HEIGHT, height ?? 335));
+  const right = workArea.x + workArea.width - restoredWidth;
+  const bottom = workArea.y + workArea.height - restoredHeight;
   return {
-    width, height,
-    x: Math.max(workArea.x, workArea.x + workArea.width - width - margin),
-    y: Math.max(workArea.y, workArea.y + workArea.height - height - margin),
+    width: restoredWidth, height: restoredHeight,
+    x: Math.max(workArea.x, Math.min(right, x ?? right - margin)),
+    y: Math.max(workArea.y, Math.min(bottom, y ?? bottom - margin)),
   };
 }
 
@@ -24,20 +38,33 @@ function backpackDismissKey(code, keys, settings, altKey = false) {
   return code === keys.Escape || (keys.Tab != null && code === keys.Tab && !altKey && settings.backpackCloseOnTab !== false);
 }
 
-function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, gridUrl, channel, log }) {
+function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, gridUrl, channel, log, isGameForeground }) {
   const windows = new Map();
   let current = null;
   let provisional = null;
   let revision = 0;
+  let gridRevision = 0;
+  let gridClearedAt = -Infinity;
 
   function destroy(kind) {
     const window = windows.get(kind);
     windows.delete(kind);
-    if (window && !window.win.isDestroyed()) window.win.destroy();
+    if (!window) return;
+    clearTimeout(window.focusTimer);
+    if (!window.win.isDestroyed()) window.win.destroy();
+  }
+
+  function clearGrid() {
+    gridRevision++;
+    gridClearedAt = Date.now();
+    destroy('grid');
   }
 
   function close({ invalidate = true } = {}) {
-    if (invalidate) revision++;
+    if (invalidate) {
+      revision++;
+      clearGrid();
+    }
     current = null;
     provisional = null;
     for (const kind of windows.keys()) destroy(kind);
@@ -54,6 +81,21 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
       window.shown = true;
       window.win.showInactive();
     }
+  }
+
+  async function watchGridForeground(window) {
+    const foreground = await isGameForeground();
+    if (windows.get('grid') !== window) return;
+    if (foreground === false) {
+      clearGrid();
+      return;
+    }
+    if (!window.ready) {
+      window.ready = true;
+      send(window, 'grid');
+    }
+    window.focusTimer = setTimeout(() => watchGridForeground(window), 100);
+    window.focusTimer.unref();
   }
 
   function update(kind, enabled, create, url) {
@@ -75,6 +117,11 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
       else destroy(kind);
     });
     win.webContents.once('did-finish-load', () => {
+      if (windows.get(kind) !== window) return;
+      if (kind === 'grid' && isGameForeground) {
+        void watchGridForeground(window);
+        return;
+      }
       window.ready = true;
       send(window, kind);
     });
@@ -99,7 +146,10 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   function refresh(display = {}) {
     if (!current) return;
     current = { ...current, payload: { ...current.payload, ...(current.payload.display ? { display } : {}) } };
-    update('grid', display.backpackGridEnabled === true, createGridWindow, gridUrl);
+    // 滚动前已拍摄的图可能在文件监听节流或 OCR 队列里，不能恢复旧格子。
+    const { gridRevision: capturedRevision = 0, fileCreatedAt = Infinity } = current.context;
+    const gridValid = capturedRevision === gridRevision && fileCreatedAt >= gridClearedAt;
+    update('grid', gridValid && display.backpackGridEnabled === true, createGridWindow, gridUrl);
     update('hud', display.backpackHudEnabled !== false, createWindow, pageUrl);
   }
 
@@ -113,7 +163,11 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     if (current && !eligible(current.context)) close();
   }
 
-  return { show, close, dismissFrom, closeIfIneligible, refresh, revision: () => revision };
+  return { show, close, clearGrid, dismissFrom, closeIfIneligible, refresh, revision: () => revision,
+    gridRevision: () => gridRevision };
 }
 
-module.exports = { backpackHudBounds, backpackGridBounds, backpackDismissKey, createBackpackHud };
+module.exports = {
+  BACKPACK_HUD_MIN_WIDTH, BACKPACK_HUD_MIN_HEIGHT, backpackHudBounds, savedBackpackHudBounds,
+  backpackGridBounds, backpackDismissKey, createBackpackHud,
+};

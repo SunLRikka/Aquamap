@@ -131,7 +131,7 @@ class ScreenshotWatcher {
       // 开了"自动删除截图"时 applyPosition 会把原图删掉，顺序反了就没得复制了。
       if (initial) continue;
       const info = { file: name, at: Date.now(), dir, path: full };
-      try { this.onAny?.({ ...info }); } catch {}
+      try { this.onAny?.({ ...info, fileCreatedAt: st.birthtimeMs || st.mtimeMs }); } catch {}
       // 回调可同步切换目录。已发现的这张图仍属于原扫描，剩余旧条目不再处理。
       const parsed = parseScreenshotFilename(name);
       if (parsed) this.onPosition({ ...parsed, ...info });

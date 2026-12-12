@@ -17,6 +17,8 @@ main {
 }
 [hidden] { display: none !important; }
 header {
+  -webkit-app-region: drag;
+  user-select: none;
   display: flex;
   flex: none;
   align-items: flex-start;
@@ -26,6 +28,7 @@ header {
   background: #1b1d19;
   border-bottom: 1px solid #3b3f39;
 }
+#dismiss { -webkit-app-region: no-drag; }
 h1 { margin: 0; font-weight: 650; font-size: 14px; }
 p { margin: 3px 0 0; }
 #summary, #empty, small { color: #a6a898; }

@@ -8,6 +8,8 @@ const vm = require('node:vm');
 
 const script = readFileSync(path.join(__dirname, '../renderer/backpack-value-overlay.js'), 'utf8');
 const css = readFileSync(path.join(__dirname, '../renderer/backpack-value-overlay.css'), 'utf8');
+const gridScript = readFileSync(path.join(__dirname, '../renderer/backpack-value-grid.js'), 'utf8');
+const gridCss = readFileSync(path.join(__dirname, '../renderer/backpack-value-grid.css'), 'utf8');
 
 function element(tagName) {
   return {
@@ -91,8 +93,7 @@ test('独立隐藏价格列、来源和需求详情，应用显示缩放', () =>
   assert.equal(decision.children[0].textContent, '建议保留');
 });
 
-test('格子层只显示有安全坐标的保留和低价标记，清理过期标记', () => {
-  const gridScript = readFileSync(path.join(__dirname, '../renderer/backpack-value-grid.js'), 'utf8');
+test('格子层只显示有安全坐标的标记，清理过期标记', () => {
   const { ids, render } = setup(gridScript);
   const goodBox = { x: 100, y: 100, w: 102, h: 80 };
   render({ status: 'inventory', imageSize: { width: 800, height: 600 }, rows: [
@@ -104,9 +105,8 @@ test('格子层只显示有安全坐标的保留和低价标记，清理过期�
   ] });
   const [keep, low] = ids.marks.children;
   assert.equal(ids.marks.children.length, 2);
-  assert.equal(keep.textContent, '◇');
-  assert.equal(keep.style.left, '25%');
-  assert.equal(low.textContent, '↓');
+  assert.equal(keep.dataset.advice, 'keep');
+  assert.equal(low.dataset.advice, 'low');
   render({ status: 'none' });
   assert.equal(ids.marks.children.length, 0);
 });
@@ -155,8 +155,34 @@ test('HUD 缩放随窗口尺寸更新，新增装备槽来源显示中文名', (
   assert.ok(ids.panel.style.zoom > 1.25 * Math.sqrt(1.25));
 });
 
+test('格子直标按物品边缘绘制内框，保留保护优先级且不写入格内字符', () => {
+  const { ids, render } = setup(gridScript);
+  const bounds = { x: 200, y: 150, w: 100, h: 50 };
+  render({ status: 'inventory', imageSize: { width: 800, height: 500 }, rows: [
+    { itemId: 'low', bounds, advice: 'low' },
+    { itemId: 'keep', bounds, advice: 'keep', conversionHint: { extraPerSlot: 20 } },
+    { itemId: 'high', bounds, advice: 'value' },
+    { itemId: 'conversion', bounds, advice: 'low', conversionHint: { extraPerSlot: 20 } },
+    { itemId: 'review', bounds, advice: 'review' },
+    { itemId: 'offscreen', bounds: { ...bounds, x: 750 }, advice: 'value' },
+  ] });
+  assert.deepEqual(ids.marks.children.map(mark => mark.dataset.advice), ['low', 'keep', 'value', 'conversion']);
+  for (const mark of ids.marks.children) {
+    assert.equal(mark.textContent, '');
+    assert.deepEqual(mark.style, { left: '25%', top: '30%', width: '12.5%', height: '10%' });
+  }
+  assert.match(gridCss, /box-shadow: inset 0 0 0 2px/);
+});
+
+test('数值 HUD 标题栏可拖动，关闭按钮可点击', () => {
+  assert.match(css, /header\s*\{[^}]*-webkit-app-region:\s*drag;/);
+  assert.match(css, /#dismiss\s*\{[^}]*-webkit-app-region:\s*no-drag;/);
+  const { calls, ids } = setup();
+  ids.dismiss.events.click();
+  assert.equal(calls.dismissals, 1);
+});
+
 test('动画帧暂停时两个背包浮层仍应用最终 FIR，迟到帧不覆盖新结果', () => {
-  const gridScript = readFileSync(path.join(__dirname, '../renderer/backpack-value-grid.js'), 'utf8');
   for (const code of [script, gridScript]) {
     const { window, ids, render } = setup(code);
     const frames = [], timeouts = [];

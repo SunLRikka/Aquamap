@@ -34,6 +34,7 @@ test('onAny and onPosition bind to the same screenshot even when the listener sw
     fs.writeFileSync(oldFile, 'fake PNG sufficient for file discovery');
     watch.rescan(false);
     assert.equal(events.length, 2);
+    assert.equal(events[0].fileCreatedAt, fs.statSync(oldFile).birthtimeMs);
     for (const event of events) {
       assert.equal(event.file, screenshot);
       assert.equal(event.dir, oldDir);

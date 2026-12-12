@@ -84,7 +84,8 @@ const { parseScreenshotFilename } = require('./src/parsers');
 const { createBackpackCropReader } = require('./src/backpack-value-crops');
 const { normalizeLocalRoute, normalizeTeamColor, normalizePeerColors } = require('./src/raid-experience-state');
 const { createRaidExtractCapture } = require('./src/raid-extracts-capture');
-const { createBackpackHud, backpackHudBounds, backpackGridBounds, backpackDismissKey } = require('./src/backpack-hud');
+const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds, backpackGridBounds, backpackDismissKey,
+  BACKPACK_HUD_MIN_WIDTH, BACKPACK_HUD_MIN_HEIGHT } = require('./src/backpack-hud');
 const { mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
 const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
 const { detectBackpackRegions, analyzeBackpackImage } = require('./src/backpack-value');
@@ -3225,6 +3226,7 @@ function loadSettings() {
     // （省约 300MB 内存）。
     ocrEnabled: true,
     ...DEFAULT_BACKPACK_SETTINGS,
+    backpackHudBounds: null,
     // 软件缩放倍率（用户 2026-11-26）：1 = 100%。只缩放主窗口，小地图不受影响
     uiScale: 1,
     // 开始匹配自动打开地图、一局结束自动最小化（默认关：会动窗口，交给用户自己决定）
@@ -3520,6 +3522,7 @@ function loadSettings() {
   merged.peerColors = normalizePeerColors(merged.peerColors);
   merged.hotkeyEnabled = mergeHotkeyEnabled({}, merged.hotkeyEnabled);
   Object.assign(merged, normalizeBackpackSettings(merged));
+  merged.backpackHudBounds = savedBackpackHudBounds(merged.backpackHudBounds);
   merged.ritualPresets = normalizeRitualPresets(merged.ritualPresets);
   merged.playerStatusByMode = Object.fromEntries(INVENTORY_MODES.map(mode =>
     [mode, normalizePlayerStatus(merged.playerStatusByMode?.[mode])]));
@@ -4965,6 +4968,7 @@ function bindInputHook() {
     } catch { return false; }
   };
   uIOhook.on('wheel', (e) => {
+    backpackHud.clearGrid();
     // 只在"点击穿透（锁定）"状态下才需要钩子兜底：未锁定时窗口本来就接收滚轮，
     // 若再转发一次会造成缩放两倍。
     if (!settings || !settings.miniClickThrough) return;
@@ -5034,6 +5038,7 @@ function bindInputHook() {
     if (e.keycode === UiohookKey.O) raidExtractHotkey.keydown(e);
     if (backpackDismissKey(e.keycode, UiohookKey, settings, e.altKey)
         && (e.keycode === UiohookKey.Escape || (inRaidNow() && !aquamapFocused()))) backpackHud.close();
+    else if (UiohookKey.Tab != null && e.keycode === UiohookKey.Tab) backpackHud.clearGrid();
     if (isCtrlKey(e.keycode)) ctrlDown = true;
     if (KEEP_KEY.has(e.keycode)) return;
     hideOcrPriceWin();
@@ -6621,7 +6626,6 @@ function hideOcrBox() {
 /** 浮窗高度按内容估算：多出来的透明区域会挡住游戏点击，所以不能一律按最大高度开 */
 const BACKPACK_OVERLAY_URL = 'app://renderer/backpack-value-overlay.html';
 const BACKPACK_GRID_URL = 'app://renderer/backpack-value-grid.html';
-let backpackHudSize;
 let backpackShotRevision = 0;
 function backpackDisplaySettings() {
   return { ...normalizeBackpackSettings(settings), profitableConversionHints: settings.profitableConversionHints !== false };
@@ -6643,18 +6647,27 @@ const backpackHud = createBackpackHud({
   eligible: context => !backpackSkipReason({ ...context, shotRevision: backpackShotRevision }),
   pageUrl: BACKPACK_OVERLAY_URL, gridUrl: BACKPACK_GRID_URL, channel: BACKPACK_RESULT_CHANNEL,
   log: message => appLog(`[backpack] ${message}`),
+  isGameForeground: gameForegroundNow,
   createWindow: () => {
-    const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    const win = new BrowserWindow({ ...backpackHudBounds(workArea, backpackHudSize),
-      minWidth: Math.min(360, workArea.width), minHeight: Math.min(180, workArea.height),
+    const saved = settings.backpackHudBounds;
+    const { workArea } = saved
+      ? screen.getDisplayMatching(saved)
+      : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const win = new BrowserWindow({ ...backpackHudBounds(workArea, saved ?? undefined),
+      minWidth: Math.min(BACKPACK_HUD_MIN_WIDTH, workArea.width),
+      minHeight: Math.min(BACKPACK_HUD_MIN_HEIGHT, workArea.height),
       show: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, frame: false, resizable: true,
       backgroundColor: '#0f1010',
       webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
     });
-    win.on('resize', () => {
-      const [width, height] = win.getSize();
-      backpackHudSize = { width, height };
-    });
+    const rememberBounds = () => {
+      const bounds = savedBackpackHudBounds(win.getBounds());
+      if (!bounds || Object.keys(bounds).every(key => bounds[key] === settings.backpackHudBounds?.[key])) return;
+      settings.backpackHudBounds = bounds;
+      saveSettings();
+    };
+    win.on('move', rememberBounds);
+    win.on('resize', rememberBounds);
     return win;
   },
   createGridWindow: ({ imageSize }) => {
@@ -7867,6 +7880,7 @@ function setupIpc() {
       peerColors: normalizePeerColors(Object.hasOwn(patch || {}, 'peerColors') ? patch.peerColors : settings.peerColors),
       hotkeyEnabled: mergeHotkeyEnabled(settings.hotkeyEnabled, hotkeyEnabledPatch(patch, settings)),
       ...normalizeBackpackSettings(patch, settings),
+      backpackHudBounds: settings.backpackHudBounds,
       // 转生切点由 quest:log-cutoff 管理，普通任务进度保存不能覆盖它。
       quests: { ...settings.quests, ...((patch && patch.quests) || {}), logCutoff: settings.quests && settings.quests.logCutoff || {} },
       room: { ...settings.room, ...((patch && patch.room) || {}) },
@@ -8523,6 +8537,7 @@ function startWatchers() {
     if (!collecting) raidExtractCapture.queueScreenshot(info);
     const context = { mode: currentGameMode(), map: state.mapId, session: raidSession, startedAt: raidSeenAt,
       directory: info.dir, threshold: settings.backpackValueThreshold, hudRevision: backpackHud.revision(),
+      gridRevision: backpackHud.gridRevision(), fileCreatedAt: info.fileCreatedAt,
       excludedEquipment: settings.excludedEquipment,
       protectFirNeeds: settings.protectFirNeeds, protectNonFirNeeds: settings.protectNonFirNeeds,
       shotRevision: backpackShotRevision };
@@ -9630,7 +9645,10 @@ app.whenReady().then(async () => {
   applyHotkey('bigMapHotkey', settings.bigMapHotkey, 'F7', (o) => { toggleBigMap(true, o); });
   // 系统热键在桌面和 Aquamap 的 DOM 派发间切换。
   syncSystemHotkeysForForeground();
-  app.on('browser-window-focus', () => foregroundHotkeyGate?.releaseAll());
+  app.on('browser-window-focus', () => {
+    foregroundHotkeyGate?.releaseAll();
+    backpackHud.clearGrid();
+  });
   app.on('browser-window-blur', syncSystemHotkeysForForeground);
   // 雷达大小快捷调节（用户 2026-11-23/24）：统一走 applyMiniSizeHotkeys（含开关）
   applyMiniSizeHotkeys();

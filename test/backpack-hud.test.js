@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createBackpackHud, backpackHudBounds } = require('../src/backpack-hud');
+const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds } = require('../src/backpack-hud');
 
 const url = 'app://renderer/backpack-value-overlay.html';
 
@@ -35,6 +35,21 @@ test('HUD 在包含负坐标的显示器右下工作区且不溢出小屏', () =
   assert.deepEqual(backpackHudBounds({ x: 0, y: 40, width: 500, height: 200 }), {
     x: 0, y: 40, width: 500, height: 200,
   });
+});
+
+test('HUD 恢复四项窗口坐标，并将拔掉副屏后的窗口约束到当前工作区', () => {
+  const saved = { x: -1340, y: 30, width: 680, height: 420 };
+  const secondary = { x: -1920, y: 0, width: 1920, height: 1040 };
+  const primary = { x: 0, y: 20, width: 1280, height: 700 };
+  assert.deepEqual(backpackHudBounds(secondary, savedBackpackHudBounds(saved)), saved);
+  assert.deepEqual(backpackHudBounds(primary, savedBackpackHudBounds(saved)), { ...saved, x: 0 });
+  assert.deepEqual(backpackHudBounds(primary, { x: 1200, y: 690, width: 3000, height: 200 }),
+    { x: 0, y: 520, width: 1280, height: 200 });
+  assert.equal(savedBackpackHudBounds({ width: 600, height: 350 }), null);
+  assert.equal(savedBackpackHudBounds({ ...saved, x: Infinity }), null);
+  assert.equal(savedBackpackHudBounds({ ...saved, height: -350 }), null);
+  assert.deepEqual(backpackHudBounds(primary, savedBackpackHudBounds(null) ?? undefined),
+    { x: 720, y: 369, width: 544, height: 335 });
 });
 
 test('HUD 始终非激活显示，失焦和无关 IPC 不收起，手动关闭只接受 HUD 主 frame', () => {
@@ -88,7 +103,7 @@ test('格子层需要全屏截图大小与 DPI 一致', () => {
   });
 });
 
-test('两种显示独立启用，格子层穿透，首屏加载较慢时仍按顺序交付两个阶段', () => {
+function gridFixture(isGameForeground) {
   const windows = [];
   const create = kind => () => {
     const win = new EventEmitter();
@@ -105,8 +120,13 @@ test('两种显示独立启用，格子层穿透，首屏加载较慢时仍按�
     return win;
   };
   const hud = createBackpackHud({ createWindow: create('hud'), createGridWindow: create('grid'),
-    eligible: () => true, pageUrl: url, gridUrl: 'app://renderer/backpack-value-grid.html', channel: 'bag' });
-  const context = {};
+    eligible: () => true, pageUrl: url, gridUrl: 'app://renderer/backpack-value-grid.html', channel: 'bag', isGameForeground });
+  return { windows, hud };
+}
+
+test('两种显示独立启用，格子层穿透，首屏加载较慢时仍按顺序交付两个阶段', () => {
+  const { windows, hud } = gridFixture();
+  const context = { gridRevision: hud.gridRevision() };
   const display = { backpackHudEnabled: false, backpackGridEnabled: true };
   hud.show({ context, payload: { phase: 'provisional', display } });
   hud.show({ context, payload: { phase: 'final', display } });
@@ -121,4 +141,67 @@ test('两种显示独立启用，格子层穿透，首屏加载较慢时仍按�
   hud.refresh({ backpackHudEnabled: true, backpackGridEnabled: true });
   hud.close();
   assert.equal(windows.every(({ win }) => win.destroyed), true);
+});
+
+test('滚动只清除格子，旧图的 OCR 和延迟发现的文件都不能重绘，新截图可恢复', () => {
+  const { windows, hud } = gridFixture();
+  const display = { backpackHudEnabled: true, backpackGridEnabled: true };
+  const previous = { gridRevision: hud.gridRevision() };
+  const show = (context, phase) => hud.show({ context, payload: { display, phase } });
+  show(previous, 'provisional');
+  const [grid, hudWindow] = windows.map(({ win }) => win);
+  hudWindow.webContents.emit('did-finish-load');
+
+  hud.clearGrid();
+  assert.equal(grid.destroyed, true);
+  grid.webContents.emit('did-finish-load');
+  assert.deepEqual(grid.sent, []);
+  assert.equal(hudWindow.destroyed, undefined);
+  show(previous, 'final');
+  hud.refresh(display);
+  assert.deepEqual(hudWindow.sent.slice(0, 2), ['provisional', 'final']);
+  assert.equal(windows.length, 2);
+
+  show({ gridRevision: hud.gridRevision(), fileCreatedAt: 0 }, 'final');
+  assert.equal(windows.length, 2);
+  show({ gridRevision: hud.gridRevision(), fileCreatedAt: Date.now() }, 'final');
+  const replacement = windows[2].win;
+  replacement.webContents.emit('did-finish-load');
+  assert.deepEqual(replacement.sent, ['final']);
+  assert.equal(hudWindow.destroyed, undefined);
+  hud.close();
+});
+
+test('前台切换后清除已显示的格子，迟到的前台检查不能关闭后续截图的格子', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const reads = [];
+  const { windows, hud } = gridFixture(() => new Promise(resolve => reads.push(resolve)));
+  const display = { backpackGridEnabled: true };
+  const show = () => hud.show({ context: { gridRevision: hud.gridRevision() }, payload: { display, phase: 'final' } });
+  show();
+  const [firstGrid, hudWindow] = windows.map(({ win }) => win);
+  firstGrid.webContents.emit('did-finish-load');
+  reads.shift()(true);
+  await Promise.resolve();
+  assert.deepEqual(firstGrid.sent, ['final']);
+
+  t.mock.timers.tick(100);
+  reads.shift()(false);
+  await Promise.resolve();
+  assert.equal(firstGrid.destroyed, true);
+  assert.equal(hudWindow.destroyed, undefined);
+
+  show();
+  const oldGrid = windows[2].win;
+  oldGrid.webContents.emit('did-finish-load');
+  hud.clearGrid();
+  show();
+  const newGrid = windows[3].win;
+  newGrid.webContents.emit('did-finish-load');
+  reads.shift()(false);
+  reads.shift()(true);
+  await Promise.resolve();
+  assert.equal(newGrid.destroyed, undefined);
+  assert.deepEqual(newGrid.sent, ['final']);
+  hud.close();
 });

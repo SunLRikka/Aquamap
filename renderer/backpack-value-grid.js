@@ -9,18 +9,19 @@
     const fragment = document.createDocumentFragment();
     const { width, height } = payload?.imageSize || {};
     if (payload?.status === 'inventory' && width > 0 && height > 0) {
-      for (const { bounds, advice, itemId, firPending, conversionHint } of payload.rows || []) {
+      for (const { bounds, advice, itemId, conversionHint } of payload.rows || []) {
         const markType = payload.display?.profitableConversionHints !== false && advice !== 'keep' && conversionHint?.extraPerSlot > 0 ? 'conversion' : advice;
-        if (!itemId || !bounds || !['keep', 'low', 'conversion'].includes(markType)) continue;
+        if (!itemId || !bounds || !['keep', 'low', 'value', 'conversion'].includes(markType)) continue;
         const { x, y, w, h } = bounds;
         if (![x, y, w, h].every(Number.isFinite) || x < 0 || y < 0 || w <= 0 || h <= 0
             || x + w > width || y + h > height) continue;
         const mark = document.createElement('span');
         mark.className = 'mark';
         mark.dataset.advice = markType;
-        mark.textContent = markType === 'conversion' ? '↗' : markType === 'low' ? '↓' : firPending ? '◇' : '◆';
-        mark.style.left = `${(x + w - 2) / width * 100}%`;
-        mark.style.top = `${(y + 2) / height * 100}%`;
+        mark.style.left = `${x / width * 100}%`;
+        mark.style.top = `${y / height * 100}%`;
+        mark.style.width = `${w / width * 100}%`;
+        mark.style.height = `${h / height * 100}%`;
         fragment.append(mark);
       }
     }
