@@ -142,3 +142,42 @@ test('独立健康提示到时消失，新截图替换旧计时器，清屏后�
   assert.equal(grids.length, 3);
   hud.close();
 });
+
+test('健康页仅在送达时轮换，加载取消、设置刷新和超时都不多消耗一次截图', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const { grids, hud } = hudFixture();
+  const healthTargets = [{ id: 'chest', urgency: 8 }, { id: 'water', urgency: 7 }, { id: 'leftArm', urgency: 6 }];
+  const display = { mascotHealth: true };
+  function shot(enabled = true) {
+    hud.show({ context: { valid: true, fileCreatedAt: Date.now() },
+      payload: { status: 'health', healthTargets, display: { mascotHealth: enabled } } });
+    return grids.at(-1);
+  }
+  function deliver(grid, id) {
+    grid.webContents.emit('did-finish-load');
+    assert.ok(grid.visible);
+    assert.equal(grid.payload.healthTargets, undefined);
+    assert.deepEqual(grid.payload.alerts.map(a => a.id), [id]);
+  }
+  shot(false);
+  assert.equal(grids.length, 0);
+  const canceled = shot();
+  const first = shot();
+  canceled.webContents.emit('did-finish-load');
+  assert.ok(canceled.destroyed && !canceled.visible);
+  deliver(first, 'chest');
+  hud.refresh(display);
+  assert.equal(first.payload.alerts[0].id, 'chest');
+  t.mock.timers.tick(5500);
+  assert.ok(first.destroyed);
+  deliver(shot(), 'water');
+  t.mock.timers.tick(1000);
+  deliver(shot(), 'leftArm');
+  t.mock.timers.tick(15000);
+  deliver(shot(), 'chest');
+  hud.show({ context: { valid: true }, payload: { status: 'health', alerts: [{ art: 'arms' }], display } });
+  deliver(shot(), 'chest');
+  hud.close({ invalidate: false });
+  deliver(shot(), 'chest');
+  hud.close();
+});

@@ -1,6 +1,7 @@
 'use strict';
 
 const { treasureMarks } = require('./raid-mascots');
+const { createHealthCycle } = require('./health-page');
 
 const { centeredCanvas } = require('./ocr-frame');
 
@@ -50,6 +51,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   let revision = 0;
   let gridRevision = 0;
   let gridClearedAt = -Infinity;
+  const cycle = createHealthCycle();
   let mascotTimer;
   let mascotUntil = 0;
 
@@ -69,7 +71,8 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     destroy('grid');
   }
 
-  function close({ invalidate = true } = {}) {
+  function close({ invalidate = true, keepCycle = false } = {}) {
+    if (!keepCycle) cycle.reset();
     clearTimeout(mascotTimer);
     mascotUntil = 0;
     if (invalidate) {
@@ -86,6 +89,12 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     if (!window.shown && provisional?.context === current.context && provisional !== current
         && current.payload.phase === 'final') {
       window.win.webContents.send(channel, forDisplay(provisional.payload));
+    }
+    // 首次真正送达可见浮层时再选下一项。加载时被替换的截图、显示设置刷新均不消耗轮次。
+    if (kind === 'grid' && current.payload.healthTargets) {
+      const { healthTargets, ...payload } = current.payload;
+      const alert = cycle.next(healthTargets, current.context);
+      current.payload = { ...payload, alerts: alert ? [alert] : [] };
     }
     window.win.webContents.send(channel, forDisplay(current.payload));
     if (!window.shown) {
@@ -158,6 +167,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
       destroy('grid');
       provisional = null;
     }
+    if (!result.payload.healthTargets) cycle.reset();
     if (result.payload.phase === 'provisional') provisional = result;
     clearTimeout(mascotTimer);
     mascotUntil = 0;
@@ -166,7 +176,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
       mascotTimer = setTimeout(() => {
         if (current?.context !== result.context) return;
         mascotUntil = 0;
-        if (current.payload.status === 'health') close({ invalidate: false });
+        if (current.payload.status === 'health') close({ invalidate: false, keepCycle: true });
         else refresh(current.payload.display);
       }, 5500);
       mascotTimer.unref?.();

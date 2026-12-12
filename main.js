@@ -90,6 +90,8 @@ const { mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./s
 const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
 const { detectBackpackRegions, analyzeBackpackImage } = require('./src/backpack-value');
 const { canValue, detectHealth } = require('./src/raid-mascots');
+const { readHealthPage } = require('./src/health-page-reader');
+const { healthReactions } = require('./src/health-page');
 const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_SETTINGS, normalizeBackpackSettings } = require('./src/backpack-value-contract');
 const { stripRetiredSettings } = require('./src/settings-migration');
 const { createRaidAlerts, MIN_LEAD_SEC, MAX_LEAD_SEC } = require('./src/raid-alerts');
@@ -6490,11 +6492,15 @@ async function runBackpackAnalysis(bytes, context) {
   const { width, height } = source.getSize();
   const pixels = source.toBitmap();
   if (settings.mascotHealth === true) {
-    const alerts = detectHealth({ width, height, pixels });
+    const frame = { width, height, pixels };
+    const page = readHealthPage(frame);
+    const alerts = page ? healthReactions(page) : detectHealth(frame);
+    if (page && !alerts.length) return { reason: '健康页没有可确认的提示', nonBackpack: true };
     if (alerts.length) {
       const gridLayout = await locateBackpackGrid(original.getSize(), context, true);
       if (!gridLayout) return { reason: '无法确定状态提示位置', nonBackpack: true };
-      return { context, payload: { status: 'health', alerts, imageSize: { width, height }, gridLayout,
+      return { context, payload: { status: 'health', ...(page ? { healthTargets: alerts } : { alerts }),
+        imageSize: { width, height }, gridLayout,
         display: backpackDisplaySettings() } };
     }
   }
