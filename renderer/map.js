@@ -1567,7 +1567,10 @@ const UPDATE_ERROR_TEXT = {
   'download-failed': '下载失败，请检查网络后重试',
   'sha256-mismatch': '下载的文件校验不通过（可能被网络设备改过），已丢弃，请重试',
   'nothing-to-download': '还没有查到可下载的新版本，先点「检查更新」',
-  'not-downloaded': '更新包还没下载好',
+  'not-downloaded': '找不到已下载的更新包，请重新下载',
+  'extract-failed': '解压更新包失败，请检查磁盘空间和目录写入权限，再点「重启并安装」',
+  'plan-failed': '无法准备替换文件，请点「打开发布页」下载完整包，解压到新目录',
+  'runner-failed': '更新器未能启动，请检查目录写入权限，或点「打开发布页」手动下载',
   'dev-mode': '开发模式下不能自动替换，请用打包版验证',
   busy: '正在忙（上一个更新操作还没结束），稍等一下',
   'apply-failed': '自动替换失败，请点「打开发布页」手动下载',
@@ -1623,8 +1626,8 @@ function renderUpdateState(u) {
     else if (u.error && u.latest && !u.ready) {
       text = UPDATE_ERROR_TEXT[u.error] || `下载失败：${u.error}`;
       cls = 'hint warn';
-    } else if (u.error && UPDATE_ERROR_TEXT[u.error]) {
-      text = UPDATE_ERROR_TEXT[u.error];
+    } else if (u.error && (u.ready || UPDATE_ERROR_TEXT[u.error])) {
+      text = UPDATE_ERROR_TEXT[u.error] || UPDATE_ERROR_TEXT['apply-failed'];
       cls = 'hint warn';
     } else if (u.applying) {
       text = '正在替换文件，程序会自动重启…';
@@ -1678,7 +1681,13 @@ async function onUpdateDownloadClick() {
     // 装之前再说一次：程序会关掉再起来，游戏里正在用的定位会中断
     const ok = confirm('现在重启并安装更新？\n程序会关闭并自动重新打开，正在显示的地图会重新加载。');
     if (!ok) return;
-    try { await api.applyUpdate(); } catch (e) { alert(`安装失败：${(e && e.message) || e}`); }
+    try {
+      const result = await api.applyUpdate();
+      if (result?.state) renderUpdateState(result.state);
+      if (!result?.ok) alert(UPDATE_ERROR_TEXT[result?.error] || UPDATE_ERROR_TEXT['apply-failed']);
+    } catch {
+      alert(UPDATE_ERROR_TEXT['apply-failed']);
+    }
     return;
   }
   try {

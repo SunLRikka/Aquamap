@@ -32,7 +32,8 @@
  * - 解包和计划失败都返回 `{ok:false}`。切换后的故障处理取决于运行计划的更新器版本。
  */
 
-const fs = require('fs');
+// 安装器处理的是归档的原始字节。Electron 的 fs 会把 app.asar 当作虚拟目录。
+const fs = process.versions.electron ? require('original-fs') : require('node:fs');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const runFile = promisify(execFile);

@@ -7397,8 +7397,14 @@ async function downloadUpdate() {
 async function applyUpdateAndRestart() {
   if (update.applying || update.downloading || update.checking) return { ok: false, error: 'busy', state: updateState() };
   const zip = update.ready;
-  if (!zip || !fs.existsSync(zip)) return { ok: false, error: 'not-downloaded', state: updateState() };
+  if (!zip || !fs.existsSync(zip)) {
+    update.ready = null;
+    update.error = 'not-downloaded';
+    pushUpdateState();
+    return { ok: false, error: update.error, state: updateState() };
+  }
 
+  let failure = 'apply-failed';
   update.applying = true;
   update.error = '';
   pushUpdateState();
@@ -7417,15 +7423,19 @@ async function applyUpdateAndRestart() {
 
     if (await require('./src/update-delta').hashFile(zip) !== update.release?.sha256) {
       update.ready = null;
-      throw new Error('sha256-mismatch');
+      failure = 'sha256-mismatch';
+      throw new Error(failure);
     }
+    failure = 'extract-failed';
     const ex = updateApply.extractTo(zip, stagingDir);
     if (!ex.ok) throw new Error('解压失败：' + ex.error);
     appLog(`[update] 已解压 ${ex.files.length} 个文件到暂存目录`);
 
+    failure = 'plan-failed';
     const built = updateApply.buildPlan(stagingDir, targetDir);
     if (!built.ok) throw new Error('生成替换计划失败：' + built.error);
 
+    failure = 'runner-failed';
     // 更新器本体：electron-builder 把它放在 `resources/updater/sunmap-updater.exe`
     // （见 package.json extraResources）。它不能就地运行 —— 替换时要覆盖程序目录里的 exe，
     // 自己也在那个目录里 ，运行中的文件删不掉/换不掉，所以先复制到用户数据目录再启动它。
@@ -7453,21 +7463,25 @@ async function applyUpdateAndRestart() {
     const child = spawn(runner, ['--plan', planPath], {
       detached: true, stdio: 'ignore', windowsHide: true, cwd: runnerDir,
     });
+    // spawn() 返回 ChildProcess 不代表系统已启动它。异步报错时保留主程序供重试。
+    await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('spawn', resolve);
+    });
     child.unref();
     appLog(`[update] 已启动更新器 pid=${child.pid}，本进程即将退出`);
 
     // 给渲染层一点时间显示"正在重启"，然后硬退出（不要走 quit 的清理流程，
     // 那会写配置和日志，和更新器抢文件句柄）
-    update.applying = false;
-    pushUpdateState();
+    // 直至退出都保持安装锁，避免重复启动更新器。
     setTimeout(() => {
       try { app.exit(0); } catch { process.exit(0); }
     }, 350);
     return { ok: true, state: updateState() };
   } catch (e) {
     update.applying = false;
-    update.error = (e && e.message) || 'apply-failed';
-    appLog('[update] 应用失败：' + update.error);
+    update.error = failure;
+    appLog('[update] 应用失败：' + (e?.message || failure));
     pushUpdateState();
     return { ok: false, error: update.error, state: updateState() };
   }

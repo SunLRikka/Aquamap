@@ -105,17 +105,29 @@ jobs:
           TARGET="${{ steps.ver.outputs.version }}"
           TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$TAG" == "v$TARGET" ]]; then exit 0; fi
-          if ! git diff --quiet "$TAG" HEAD -- updater ocr-helper; then exit 0; fi
-          git show "$TAG:package-lock.json" > previous-lock.json
-          node -e "if (require('./previous-lock.json').packages['node_modules/electron'].version !== require('./package-lock.json').packages['node_modules/electron'].version) process.exit(1)" || exit 0
-          ZIP="SunMap-${TAG#v}-win-x64.zip"
-          if ! gh api "repos/${{ github.repository }}/releases/tags/$TAG" > previous-release.json; then exit 0; fi
-          HASH=$(node -e "console.log(require('./previous-release.json').assets.find(a=>a.name===process.argv[1])?.digest?.replace(/^sha256:/,'')||'')" "$ZIP")
-          if [[ ! "$HASH" =~ ^[a-f0-9]{64}$ ]]; then exit 0; fi
-          gh release download "$TAG" -p "$ZIP"
-          echo "$HASH  $ZIP" | sha256sum -c -
-          node -e "const r=require('./src/update-apply').extractTo(process.argv[1],'previous');if(!r.ok)throw Error(r.error)" "$ZIP"
+          verify_base() {
+            local TAG="$1" DIR="$2" ZIP HASH
+            if ! git diff --quiet "$TAG" HEAD -- updater ocr-helper; then return 1; fi
+            git show "$TAG:package-lock.json" > previous-lock.json || return 1
+            node -e "if (require('./previous-lock.json').packages['node_modules/electron'].version !== require('./package-lock.json').packages['node_modules/electron'].version) process.exit(1)" || return 1
+            ZIP="SunMap-${TAG#v}-win-x64.zip"
+            if ! gh api "repos/${{ github.repository }}/releases/tags/$TAG" > previous-release.json; then return 1; fi
+            HASH=$(node -e "console.log(require('./previous-release.json').assets.find(a=>a.name===process.argv[1])?.digest?.replace(/^sha256:/,'')||'')" "$ZIP")
+            if [[ ! "$HASH" =~ ^[a-f0-9]{64}$ ]]; then return 1; fi
+            gh release download "$TAG" -p "$ZIP" || return 1
+            echo "$HASH  $ZIP" | sha256sum -c - || return 1
+            node -e "const r=require('./src/update-apply').extractTo(process.argv[1],process.argv[2]);if(!r.ok)throw Error(r.error)" "$ZIP" "$DIR" || return 1
+            # 模拟已运行的安装目录，增量始终读取实际的 app.asar。
+            if [[ -f "$DIR/resources/app.pak" ]]; then
+              test ! -e "$DIR/resources/app.asar" && mv "$DIR/resources/app.pak" "$DIR/resources/app.asar" || return 1
+            fi
+          }
+          verify_base "$TAG" previous || exit 0
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          # 3.0.0 无法安装 3.1.0，给这批用户也提供直达修复版的增量。
+          if [[ "$TARGET" == 3.1.1 && "$TAG" == v3.1.0 ]] && verify_base v3.0.0 legacy; then
+            echo "legacy=3.0.0" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build updater (sunmap-updater.exe)
         shell: bash
@@ -155,6 +167,7 @@ jobs:
         run: |
           set -e
           BASE="https://github.com/${{ github.repository }}/releases/download/${{ steps.ver.outputs.tag }}"
+          node tools/prepare-update-bridge.js
           node tools/make-release-zip.js --version "${{ steps.ver.outputs.version }}" --base-url "$BASE"
           python tools/verify-release-zip.py "dist/SunMap-${{ steps.ver.outputs.version }}-win-x64.zip" dist/win-unpacked dist/files.json
           mkdir -p release
@@ -162,6 +175,9 @@ jobs:
           cp dist/latest.json dist/files.json release/
           if [[ -n "${{ steps.base.outputs.version }}" ]]; then
             node tools/make-release-delta.js previous "${{ steps.base.outputs.version }}" "${{ steps.ver.outputs.version }}"
+            if [[ -n "${{ steps.base.outputs.legacy }}" ]]; then
+              node tools/make-release-delta.js legacy "${{ steps.base.outputs.legacy }}" "${{ steps.ver.outputs.version }}"
+            fi
             for f in dist/*.delta; do if [[ -f "$f" ]]; then cp "$f" release/; fi; done
           fi
           cd release
@@ -203,9 +219,9 @@ jobs:
             grep -F ".delta" release/SHA256SUMS.txt || true
             echo '```'
             echo
-            echo "**怎么用**：解压到一个固定目录（例如 \`D:\\SunMap\`），双击里面的 \`SunMap.exe\`。"
-            echo "以后有新版本时，在设置里点「检查更新 → 下载并安装」即可，**不要换目录**——"
-            echo "自动更新是按「解压出来的那个文件夹」就地替换的。"
+            echo "**第一次安装**请完整解压到可写的空目录（例如 \`D:\\SunMap\`），双击里面的 \`SunMap.exe\`。"
+            echo "已在使用 3.x 时，请在设置里点「检查更新 → 下载并安装 → 重启并安装」。"
+            echo "自动更新会在原目录替换程序。手动升级时请解压到新目录，切勿覆盖旧版。"
             echo "你的配置、标注、任务进度都在 \`SunMap_data\` 子目录里，更新不会动它。"
             echo
             echo "- 首次安装或从 2.8.0 及更早版本升级请手动解压完整 ZIP，首次启动前按 README 复制旧数据目录。增量文件由支持该格式的客户端自动选择，无需手动解压。"

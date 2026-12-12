@@ -46,17 +46,20 @@ function buildDelta(root, zip, from, to, dest) {
   for (const entry of entries) {
     const { name } = entry;
     if (isProtected(name)) throw new Error('protected path');
-    const file = path.join(root, name);
+    // manifest 记录本机已启动后的来源名。目标 ZIP 的文件名由原 ZIP 头保留。
+    const sourceName = name === 'resources/app.pak' ? 'resources/app.asar' : name;
+    const file = path.join(root, sourceName);
     const src = fs.existsSync(file) ? fs.readFileSync(file) : null;
     const target = extractEntry(bytes, entry);
     const before = src && digest(src), after = digest(target);
-    const index = files.push({ name, before, after }) - 1;
+    const index = files.push({ name: sourceName, before, after }) - 1;
     // Only the version-stamped launcher and application layer may differ.
-    if (before !== after && !/^resources\/app\.asar(?:\.unpacked\/.*)?$/i.test(name) && !/^[^/]+\.exe$/i.test(name)) return null;
+    const appFile = /^resources\/app(?:\.asar(?:\.unpacked\/.*)?|\/(?:boot\.cjs|package\.json))$/i.test(sourceName);
+    if (before !== after && !appFile && !/^[^/]+\.exe$/i.test(name)) return null;
     if (entry.method !== 0 || !src) continue;
     const pos = target.byteOffset - bytes.byteOffset;
     if (before === after) copy(pos, index, 0, src.length);
-    else if (name === 'resources/app.asar') {
+    else if (sourceName === 'resources/app.asar') {
       const previous = new Map(asarRanges(src).map(r => [r.sha, r.offset]));
       for (const r of asarRanges(target)) {
         if (previous.has(r.sha)) copy(pos + r.offset, index, previous.get(r.sha), r.count);

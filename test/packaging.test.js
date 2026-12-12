@@ -61,7 +61,7 @@ test('本地和 CI 在构建目录版前校验 OCR，CI 在生成 ZIP 前验 ASA
     assert.equal(pkg.scripts[`pre${name}`], 'npm run verify:ocr');
   }
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/build.yml'), 'utf-8');
-  const steps = ['npm run prepare:ocr', 'npm run dist', 'node tools/verify-asar.js', 'node tools/make-release-zip.js'];
+  const steps = ['npm run prepare:ocr', 'npm run dist', 'node tools/verify-asar.js', 'node tools/prepare-update-bridge.js', 'node tools/make-release-zip.js'];
   const offsets = steps.map(step => ci.indexOf(step));
   assert.ok(offsets.every((offset, i) => offset >= 0 && (i === 0 || offset > offsets[i - 1])));
 });

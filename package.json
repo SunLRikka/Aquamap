@@ -1,7 +1,7 @@
 {
   "name": "sunmap",
   "productName": "林瞳阳地图",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "林瞳阳地图 - SunMap，《逃离塔科夫》地图、任务规划、离线识别与小队协作工具",
   "main": "main.js",
   "private": true,
@@ -49,7 +49,7 @@
     "dist": "electron-builder --win dir --publish never",
     "dist:dir": "electron-builder --win dir --publish never",
     "dist:ci": "electron-builder --win dir --publish never",
-    "dist:zip": "node tools/make-release-zip.js",
+    "dist:zip": "node tools/prepare-update-bridge.js && node tools/make-release-zip.js",
     "dist:server": "node tools/make-server-exe.js",
     "dist:server:ci": "node tools/make-server-exe.js",
     "fetch:upstream": "node tools/fetch-upstream.js",
