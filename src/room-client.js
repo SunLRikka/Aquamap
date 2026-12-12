@@ -258,6 +258,10 @@ class RoomClient {
     if (!incoming.peerId && this.cfg && this.cfg.peerId) incoming.peerId = this.cfg.peerId;
     const next = normalizeConfig(incoming);
     const prev = this.cfg;
+    if (prev?.shareQuests && !next.shareQuests && this.state.caps.includes('quests')) {
+      this.send({ t: 'quests', ids: [] });
+      this.lastQuestsSent = null;
+    }
     this.cfg = next;
     this.state.enabled = next.enabled;
     if (!next.enabled) {
@@ -270,6 +274,7 @@ class RoomClient {
     //   于是开关打开却一直不连（GUI 里走"加入房间"按钮能兜住，走"保存"就哑了）。
     const wasEnabled = !!(prev && prev.enabled);
     const changed = !prev || !sameTarget(prev, next) || !wasEnabled;
+    if (!changed && !prev?.shareQuests && next.shareQuests) this.flushQuests();
     if (changed) {
       this.fatal = null; // 重新开启时清掉上一次的致命错误（房间满/版本不符），给用户一次重试机会
       this.onLog(`房间配置变化 -> ${next.server.host}:${next.server.port} 昵称=${next.nick}`);
@@ -456,9 +461,10 @@ class RoomClient {
    * 勾选是"整份状态"而不是增量，所以不做 add/del —— 每次变更直接发全量，简单且自愈。
    * 服务端没声明 quests 能力（老服务端）时静默跳过，不影响位置与标注。
    */
-  sendQuests(ids) {
+  sendQuests(ids, plan) {
+    this.myPlan = P.sanitizeQuestPlan(plan);
     const list = sanitizeQuestIds(ids) || [];
-    const key = list.join(',');
+    const key = JSON.stringify([list, this.myPlan]);
     this.myQuests = list;
     // 内容没变就什么都不做：勾选是集合（顺序已规范化），"我又点了一下"不该产生一次广播
     if (key === this.lastQuestsSent) return false;
@@ -472,10 +478,11 @@ class RoomClient {
     if (!Array.isArray(this.state.caps) || !this.state.caps.includes('quests')) return false;
     if (!this.ws || this.ws.readyState !== 1) return false;
     const list = sanitizeQuestIds(this.myQuests) || [];
-    const key = list.join(',');
+    const key = JSON.stringify([list, this.myPlan]);
     if (key === this.lastQuestsSent) return false;
     this.lastQuestsSent = key;
-    return this.send({ t: 'quests', ids: list });
+    const plan = this.state.caps.includes('quest-plan') && this.myPlan;
+    return this.send({ t: 'quests', ids: list, ...(plan ? { plan } : {}) });
   }
 
   setRaidContext(context) {
@@ -603,6 +610,7 @@ class RoomClient {
     if (this.myMap) this.send({ t: 'map', map: this.myMap });
     this.flushRaidContext();
     // 刚进房：把"我勾选的任务"整份发一遍（caps 里没有 quests 的服务端会自动跳过）
+    this.lastQuestsSent = null;
     this.flushQuests();
     if (this.onOnline) this.onOnline();
   }
@@ -681,6 +689,13 @@ class RoomClient {
       }
       case 'peer-quests': {
         // 队友改了勾选：整份覆盖（含空数组 = 他全取消了）
+        this.state.peers = this.state.peers.map(p => {
+          if (p.id !== m.id) return p;
+          const { plan: old, ...peer } = p;
+          const plan = P.sanitizeQuestPlan(m.plan);
+          if (plan) peer.plan = plan;
+          return peer;
+        });
         if (m.id) this.state.quests = { ...this.state.quests, [m.id]: sanitizeQuestIds(m.ids) || [] };
         this.emit();
         return;
@@ -838,6 +853,8 @@ function sameTarget(a, b) {
 
 function normalizePeer(p, at) {
   const peer = { id: p.id, nick: p.nick, map: p.map || null, pos: p.pos || null, at, quests: sanitizeQuestIds(p.quests) || [] };
+  const plan = P.sanitizeQuestPlan(p.plan);
+  if (plan) peer.plan = plan;
   const patch = P.sanitizeRaidContext(p);
   if (!peer.map) delete patch.extracts;
   return patchRaidContext(peer, patch, at);

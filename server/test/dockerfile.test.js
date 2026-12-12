@@ -78,7 +78,7 @@ test('.dockerignore：别把测试/源码仓库/落盘目录塞进镜像', () =>
 test('docker-compose：镜像标签与版本一致、端口与默认值合理', () => {
   const compose = read('docker-compose.yml');
   const pkg = JSON.parse(read('package.json'));
-  const tag = `ghcr.io/watermiao1/aquamap-server:${pkg.version}`;
+  const tag = `ghcr.io/sunlrikka/aquamap-server:${pkg.version}`;
   assert.ok(compose.includes(tag), `compose 里应该指向当前版本的镜像 ${tag}（改版本号时一起改，免得 compose 指着一个不存在的 tag）`);
   assert.match(compose, /"8787:8787"/, '默认映射 8787 端口');
   assert.match(compose, /restart: unless-stopped/);

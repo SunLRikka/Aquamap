@@ -18,6 +18,8 @@
 export const LIVE_KINDS = ['bool', 'num', 'int', 'str', 'raw'];
 
 export const LIVE_FIELDS = [
+  { sel: '#set-update-proxy', path: 'updateProxyMode', kind: 'str' },
+  { sel: '#set-update-address', path: 'updateProxyAddress', kind: 'str' },
   // ---- 目录（文本：失焦/回车生效）----
   { sel: '#set-logs', path: 'logsPath', kind: 'str' },
   { sel: '#set-shots', path: 'screenshotsPath', kind: 'str' },
@@ -145,7 +147,7 @@ export const LIVE_ACTIONS = [
   // 更新卡片的三个按钮（用户 2026-12-01）：检查/下载安装/开发布页，都只做事不写配置。
   // 注意不放进 LIVE_FIELDS：它们不是配置项，值应该由主进程的 update 状态推回来，
   // 而不是从界面上"读"一个值再存进 settings。
-  '#upd-check', '#upd-download', '#upd-page',
+  '#upd-check', '#upd-download', '#upd-cancel', '#upd-page',
   // 「目录」卡片里的日志识别控件（用户 2026-12-01）：开关 / 重新读取 / 我转生了。
   // 开关本身写的是 quest.ui.logSync（任务栏那份的同一份状态），不是 settings 里的字段，
   // 所以只能登记成 action，不能进 LIVE_FIELDS。

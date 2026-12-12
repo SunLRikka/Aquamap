@@ -1,7 +1,7 @@
 'use strict';
 
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature } from './common/map-view.js';
-import { filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
+import { questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
@@ -380,6 +380,7 @@ $('#btn-library').addEventListener('click', () => api.openLibrary({}));
       if (st) { st.textContent = `检查失败：${(e && e.message) || e}`; st.className = 'hint warn'; }
     }
   });
+  $('#upd-cancel')?.addEventListener('click', () => api.cancelUpdate());
   $('#upd-download')?.addEventListener('click', onUpdateDownloadClick);
   $('#upd-page')?.addEventListener('click', () => { api.openUpdatePage().catch(() => {}); });
   // 主进程推更新状态（检查完 / 下载进度 / 安装中）：只在设置页开着时更新 DOM，
@@ -868,6 +869,9 @@ function applyMiniSettingsDisabled() {
 
 function openSettings() {
   const c = state.cfg;
+  $('#set-update-proxy').value = c.updateProxyMode || 'system';
+  $('#set-update-address').hidden = c.updateProxyMode !== 'manual';
+  $('#set-update-address').value = c.updateProxyAddress || '';
   $('#set-logs').value = c.logsPath || '';
   // 首次进入且所有候选日志目录都不存在时，logsPath 是空的 —— 明确告诉用户要手动设
   const needLogs = $('#set-logs-need');
@@ -1515,6 +1519,17 @@ function applyControlNow(sel) {
   const el = $(sel);
   if (!field || !el) return null;
   const value = readLiveValue(field, el);
+  if (sel === '#set-update-proxy') $('#set-update-address').hidden = value !== 'manual';
+  if (sel === '#set-update-address' && value) {
+    try {
+      const url = new URL(value);
+      if (!['http:', 'https:', 'socks5:'].includes(url.protocol) || url.username || url.password ||
+          !/:\d+\/?$/.test(value) || url.search || url.hash || (url.pathname && url.pathname !== '/')) throw new Error();
+    } catch {
+      $('#upd-status').textContent = '代理地址无效，请填写协议、主机和端口，不含账号密码';
+      return null;
+    }
+  }
   // 任务那一组是"整份写回"（quest.ui 里还有勾选/筛选状态），不走 config:set 的增量补丁
   if (field.path.startsWith('quests.')) {
     const key = field.path.slice('quests.'.length);
@@ -1768,6 +1783,11 @@ function renderUpdateState(u) {
   const cur = $('#upd-current');
   if (cur) cur.textContent = u.current ? `当前版本 v${u.current}` : '当前版本 -';
 
+  $('#upd-cancel').hidden = !u.downloading;
+  const progress = $('#upd-progress');
+  progress.hidden = !u.downloading;
+  if (u.progress?.total) { progress.max = u.progress.total; progress.value = u.progress.got || 0; }
+  else progress.removeAttribute('value');
   const btnCheck = $('#upd-check');
   const btnDl = $('#upd-download');
   const btnPage = $('#upd-page');
@@ -1788,7 +1808,7 @@ function renderUpdateState(u) {
       const p = u.progress && u.progress.total ? Math.floor((u.progress.got / u.progress.total) * 100) : null;
       btnDl.textContent = p == null ? '下载中…' : `下载中 ${p}%`;
     } else if (u.ready) btnDl.textContent = '重启并安装';
-    else btnDl.textContent = '下载并安装';
+    else btnDl.textContent = u.error ? '重试下载' : '下载并安装';
   }
   if (btnPage) btnPage.disabled = false;
 
@@ -1796,7 +1816,12 @@ function renderUpdateState(u) {
   if (st) {
     let text = '';
     let cls = 'hint';
-    if (u.error && UPDATE_ERROR_TEXT[u.error]) {
+    if (u.error === 'cancelled') text = '已取消下载';
+    else if (u.error === 'invalid-proxy') text = '请检查手动代理地址与端口';
+    else if (u.error && u.latest && !u.ready) {
+      text = UPDATE_ERROR_TEXT[u.error] || `下载失败：${u.error}`;
+      cls = 'hint warn';
+    } else if (u.error && UPDATE_ERROR_TEXT[u.error]) {
       text = UPDATE_ERROR_TEXT[u.error];
       cls = 'hint warn';
     } else if (u.applying) {
@@ -1804,9 +1829,8 @@ function renderUpdateState(u) {
       cls = 'hint ok';
     } else if (u.downloading) {
       const p = u.progress || {};
-      text = p.total
-        ? `正在下载 ${fmtMB(p.got)} / ${fmtMB(p.total)}`
-        : `正在下载 ${fmtMB(p.got)}`;
+      text = p.layer === 'verify' ? '校验本地文件并重建更新包…'
+        : `${p.layer === 'delta' ? '增量' : '完整包'} ${fmtMB(p.got)}${p.total ? ' / ' + fmtMB(p.total) : ''} · ${fmtMB(p.speed || 0)}/s`;
     } else if (u.ready) {
       text = '更新包已下载并校验通过，点「重启并安装」即可';
       cls = 'hint ok';
@@ -1986,11 +2010,22 @@ async function applyMainState(s) {
   // 先按"此刻谁在房间里"过滤共享内容：离场队友的标注/勾选不再画到图上，
   // 也一起从任务面板的「谁勾选」与图例统计里消失（他回来时同一份数据立刻又能显示）。
   // 不做这一步的后果就是用户报的那条："人退出房间了，标注还挂在图上，右边却没他的图例"。
+  if (s.questEpoch !== state.questEpoch) {
+    state.questEpoch = s.questEpoch;
+    quest.hiddenObjectives.clear();
+    quest.carried.clear();
+    state.roomQuestsSig = null;
+    if (quest.dump) refreshQuestCardForMap(true);
+  }
   state.room = pruneRoomToOnline(s.room);
   state.roomStatusPrev = statusNow;
   renderRoomStatus(state.room);
   applyRoomView(state.room);
-  $('#reset-raid-extracts').hidden = !state.raidExtracts;
+  const resetExtracts = $('#reset-raid-extracts');
+  resetExtracts.hidden = !state.raidExtracts;
+  const transits = state.detail?.transits?.filter(t => state.raidExtracts?.mapId === state.detail.id &&
+    state.raidExtracts.transitIds?.includes(t.id)) || [];
+  resetExtracts.title = ['清除本局识别结果', ...transits.map(t => `转移点 · ${t.description}`)].join('\n');
   const extractSig = JSON.stringify(state.raidExtracts);
   if (extractSig !== state.raidExtractsSig) {
     state.raidExtractsSig = extractSig;
@@ -3354,7 +3389,7 @@ const anno = {
   store: {},                 // { mapId: [stroke] }（世界坐标）
   active: false,
   style: { ...ANNO_DEFAULT },
-  saveTimer: null,
+
   sent: null,                // 房间同步基准 { mapId, byId: Map(id -> stroke) }
 };
 window.__anno = anno; // 可视化自检用（tools/verify-annotations.js）
@@ -3436,19 +3471,10 @@ async function initAnnos() {
 }
 
 function scheduleAnnoSave() {
-  clearTimeout(anno.saveTimer);
-  anno.saveTimer = setTimeout(() => {
-    api.setAnnotations(anno.store).catch(() => {});
-  }, 600);
+  // The main process owns the only debounce and flushes pending strokes on exit.
+  api.setAnnotations(anno.store).catch(() => {});
 }
 
-/**
- * 刚进房（含重连 / 渲染层重载）时，把**当前这张图上我画过的标注**补发一遍，
- * 上限 100 笔 —— 一次性糊 400 笔过去会把队友的图例顶爆，也没必要。
- *
- * 为什么放在渲染层：这里的 anno.store 才是实时的那份；主进程那份要等 600ms 防抖才收到，
- * 用户"画完立刻进房"就会漏。
- */
 function pushMyAnnosToRoom() {
   const id = currentMapId();
   if (!id) return;
@@ -3531,7 +3557,8 @@ const quest = {
   progressMode: null,    // 当前这套进度属于哪个模式（'regular' | 'pve' | 'pvps'）
   completedObjectives: new Set(),
   objectiveSubmittedCounts: new Map(),
-  hiddenObjectives: new Set(), // 被用户"取消勾选"的目标 id（这些目标的地点不画到图上）
+  hiddenObjectives: new Set(),
+  carried: new Set(),
   ui: { ...QUEST_UI_DEFAULT },
   peerIdx: { ids: new Set(), byTask: new Map(), byPeer: new Map() }, // 队友勾选的任务（房间共享）
   expanded: new Set(),
@@ -3597,7 +3624,11 @@ function applyQuestProgress(mode) {
   const p = quest.byMode[m];
   quest.progressMode = m;
   quest.checked = p.checked;
-  quest.hiddenObjectives = p.hiddenObjectives;
+  if (quest.sessionMode !== m) {
+    quest.sessionMode = m;
+    quest.hiddenObjectives.clear();
+    quest.carried.clear();
+  }
   quest.completedObjectives = p.completedObjectives;
   quest.objectiveSubmittedCounts = p.objectiveSubmittedCounts;
   questLine.done = p.done;
@@ -4044,6 +4075,40 @@ function initQuests() {
   // 「本图要带」标题栏：点一下收起/展开（清单长的时候给它腾地方，状态记在本机）
   $('#qcarry-member').addEventListener('click', event => event.stopPropagation());
   $('#qcarry-member').addEventListener('pointerdown', event => event.stopPropagation());
+  const grip = $('#quest-grip');
+  let desired = 310;
+  try { desired = Number(localStorage.getItem('quest-width')) || 310; } catch {}
+  const resize = () => {
+    const width = questPanelWidth(desired, innerWidth);
+    document.documentElement.style.setProperty('--quest-width', `${width}px`);
+    grip.setAttribute('aria-valuenow', width);
+  };
+  const remember = () => { try { localStorage.setItem('quest-width', String(desired)); } catch {} };
+  grip.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    grip.setPointerCapture(event.pointerId);
+  });
+  grip.addEventListener('pointermove', event => {
+    if (!grip.hasPointerCapture(event.pointerId)) return;
+    desired = questPanelWidth(event.clientX - panel.getBoundingClientRect().left, innerWidth);
+    resize();
+  });
+  grip.addEventListener('lostpointercapture', remember);
+  grip.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    desired = questPanelWidth(panel.offsetWidth + (event.key === 'ArrowRight' ? 16 : -16), innerWidth);
+    resize(); remember();
+  });
+  window.addEventListener('resize', resize);
+  resize();
+  $('#quest-restore').addEventListener('click', () => {
+    quest.hiddenObjectives.clear(); publishQuestPlan(); refreshQuests(); refreshQuestCardForMap(true);
+  });
+  $('#qcarry-reset').addEventListener('click', e => {
+    e.stopPropagation(); quest.carried.clear(); publishQuestPlan(); renderQuestCarry();
+  });
   $('#qcarry-member').addEventListener('change', renderQuestCarry);
   const carryHead = $('#qcarry-head');
   if (carryHead) {
@@ -7351,6 +7416,7 @@ function saveQuestCfg(immediate = false) {
     // **必须三份都带上** —— 主进程 config:set 对 quests 是整体替换（浅合并），
     // 只传当前模式会把另外两个模式的存档抹掉。
     const byMode = serializeByMode(quest.byMode);
+    for (const slice of Object.values(byMode)) slice.hiddenObjectives = [];
     return api.setConfig({
       quests: {
         byMode,
@@ -7617,38 +7683,31 @@ function syncQuestLayer() {
   }
 
   const items = [];
+  const suppressed = new Map([['', questSuppressedObjectives()]]);
+  for (const p of state.room?.peers || []) suppressed.set(p.id, new Set(p.plan?.hidden));
+  const drawn = new Set();
   for (const task of quest.dump.tasks || []) {
-    const owners = ownersOf.get(task.id);
-    if (!owners) continue;
-    const loc = taskLocation(task, mapId, { showKill: quest.ui.showKill, hiddenObjectives: questSuppressedObjectives() });
-    if (!loc.zones.length && !loc.spots.length) continue;
+    const participants = ownersOf.get(task.id);
+    if (!participants) continue;
     const tr = quest.tradersById.get(task.trader);
-    const peers = [...owners].filter(Boolean);
-    items.push({
-      id: task.id,
-      label: `${task.name}${tr ? ` · ${tr.name}` : ''}`,
-      zones: loc.zones,
-      spots: loc.spots,
-      mine: owners.has(''),
-      peers,
-      ownersText: questOwnersText(owners),
-    });
-    if (items.length >= MAX_DRAWN_TASKS) break;
+    for (const { owners, zones, spots } of questLocationGroups(task, mapId, participants, suppressed, quest.ui.showKill)) {
+      drawn.add(task.id);
+      const peers = [...owners].filter(Boolean);
+      items.push({ id: task.id, label: `${task.name}${tr ? ` · ${tr.name}` : ''}`, zones, spots,
+        mine: owners.has(''), peers, ownersText: questOwnersText(owners) });
+    }
+    if (drawn.size >= MAX_DRAWN_TASKS) break;
   }
-  // 同一张图有 2 个以上已勾选、有地点的任务才分色；只有一个就保持原来的橙色，
-  // 免得用户看到"只有一个任务却突然变色"。
   quest.taskColors = new Map();
-  quest.colorCoded = quest.ui.taskColors === true && items.length >= 2;
+  quest.colorCoded = quest.ui.taskColors === true && drawn.size >= 2;
   if (quest.colorCoded) {
-    items.forEach((it, i) => {
-      it.color = QUEST_TASK_COLORS[i % QUEST_TASK_COLORS.length];
-      quest.taskColors.set(it.id, it.color);
-    });
+    for (const id of drawn) quest.taskColors.set(id, QUEST_TASK_COLORS[quest.taskColors.size % QUEST_TASK_COLORS.length]);
+    for (const item of items) item.color = quest.taskColors.get(item.id);
   }
   view.setQuests(items);
   renderTaskRoute();
   syncQuestColorStrips();
-  return items.length;
+  return drawn.size;
 }
 
 /** 把颜色同步到已经画出来的任务行右侧条带（勾选后不整表重画也要立刻变色） */
@@ -7750,7 +7809,8 @@ function refreshQuests({ listOnly = false } = {}) {
   const tasks = quest.dump.tasks || [];
   const mapId = currentMapId();
   // 队友勾选的任务（房间共享）：筛选「队友勾选」用 ids，列表角标/展开明细用 byTask
-  const peerIdx = peerQuestIndex(state.room && state.room.quests);
+  quest.visiblePeerQuests = visiblePeerQuests();
+  const peerIdx = peerQuestIndex(quest.visiblePeerQuests);
   quest.peerIdx = peerIdx;
   const filterOpts = {
     query: quest.ui.query,
@@ -8011,11 +8071,18 @@ function questRow(task, mapId, opts = {}) {
   name.title = `${name.textContent}\n${zhWikiUrl(task.id)}${task.wiki ? `\n${task.wiki}` : ''}`;
   const sub = document.createElement('div');
   sub.className = 'quest-row-sub';
-  sub.textContent = taskSummary(task, mapId, quest.dump.maps, { showKill: quest.ui.showKill });
+  const masks = [];
+  if (quest.checked.has(task.id)) masks.push(questSuppressedObjectives());
+  for (const peer of state.room?.peers || []) {
+    if (state.room.quests?.[peer.id]?.includes(task.id)) masks.push(new Set(peer.plan?.hidden));
+  }
+  const hiddenObjectives = masks.length ? new Set([...masks[0]].filter(id => masks.every(mask => mask.has(id)))) : questSuppressedObjectives();
+  const rowOptions = { showKill: quest.ui.showKill, hiddenObjectives };
+  sub.textContent = taskSummary(task, mapId, quest.dump.maps, rowOptions);
   const badges = document.createElement('div');
   badges.className = 'quest-row-badges';
   // 本图有没有可画的东西：没有就说清楚位置在别的图（或者公开数据里压根没坐标）
-  const loc = taskLocation(task, mapId, { showKill: quest.ui.showKill });
+  const loc = taskLocation(task, mapId, rowOptions);
   let locBadge = '';
   if (!loc.zones.length && !loc.spots.length) {
     const names = otherMapsWithLocation(task, mapId, { showKill: quest.ui.showKill })
@@ -8028,7 +8095,7 @@ function questRow(task, mapId, opts = {}) {
     row.classList.add('no-loc');
   }
   // 「进图要带」的角标：要钥匙 / 要带物品的任务在折叠状态下也能一眼看出来（黄色）
-  const bring = questCarryForTask(task, mapId);
+  const bring = questCarryForTask(task, mapId, hiddenObjectives);
   const bringBadge = bring.empty
     ? ''
     : `<span class="qbadge bring" title="展开看「进图要带」：${escapeHtml([formatBringKeys(bring.keys.map(k => k.names)), bring.items.map((i) => i.name).join('、')].filter(Boolean).join(' · '))}">${bring.keys.length ? '🔑' : '📦'}${bring.keys.length + bring.items.length}</span>`;
@@ -8267,32 +8334,21 @@ function questObjectives(task, mapId, focus = null) {
     content.className = 'quest-obj-content';
     const actions = document.createElement('div');
     actions.className = 'quest-obj-actions';
-    // 原有隐藏勾选语义：目标全局标记开关，跨图时也保留设置。
-    if (target && o.id) {
-      const box = document.createElement('input');
-      box.type = 'checkbox';
-      box.className = 'quest-obj-box';
-      box.dataset.objectiveId = o.id;
-      box.checked = !quest.hiddenObjectives.has(o.id);
-      box.title = '取消勾选后，这个目标的地点不再显示在地图上';
-      box.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (box.checked) quest.hiddenObjectives.delete(o.id);
-        else quest.hiddenObjectives.add(o.id);
-        for (const other of document.querySelectorAll('.quest-obj-box')) {
-          if (other.dataset.objectiveId !== o.id) continue;
-          other.checked = box.checked;
-          other.closest('.quest-obj')?.classList.toggle('obj-hidden', !box.checked || complete(entry));
-        }
-        syncQuestLayer();
-        renderQuestCarry();
-        saveQuestCfg();
-        for (const objectives of document.querySelectorAll('.quest-objectives')) {
-          objectives.refreshGroups?.();
-        }
+    if (o.id && !questLine.done?.has(task.id)) {
+      const skip = document.createElement('button');
+      skip.type = 'button';
+      skip.className = 'quest-skip';
+      skip.textContent = quest.hiddenObjectives.has(o.id) ? '恢复本次' : '本次不去';
+      skip.disabled = Boolean(complete(entry));
+      skip.title = '仅从本次地图和要带清单中隐藏，切图或新局自动恢复';
+      skip.addEventListener('click', event => {
+        event.stopPropagation();
+        if (!quest.hiddenObjectives.delete(o.id)) quest.hiddenObjectives.add(o.id);
+        publishQuestPlan();
+        refreshQuests();
         refreshQuestCardForMap(true);
       });
-      line.appendChild(box);
+      actions.append(skip);
     }
     const tag = document.createElement('span');
     tag.className = 'quest-obj-type';
@@ -8312,16 +8368,16 @@ function questObjectives(task, mapId, focus = null) {
       filter.addEventListener('click', event => { event.stopPropagation(); setDollCategory(category); });
       actions.append(filter);
     }
-    if (['giveItem', 'giveQuestItem'].includes(o.type) && o.id && !questLine.done?.has(task.id)) {
+    if (o.id && !questLine.done?.has(task.id)) {
       const doneBox = document.createElement('input');
       doneBox.type = 'checkbox';
       doneBox.className = 'quest-obj-complete';
       doneBox.checked = quest.completedObjectives?.has(o.id) || false;
-      doneBox.title = '已提交物品（影响剩余收集需求）';
+      doneBox.title = '保存到当前模式的任务进度，可取消';
       const label = document.createElement('label');
       label.className = 'quest-obj-complete-label';
       const completeText = document.createElement('span');
-      completeText.textContent = '已提交';
+      completeText.textContent = '已完成';
       label.append(doneBox, completeText);
       doneBox.addEventListener('click', e => {
         e.stopPropagation();
@@ -8331,6 +8387,7 @@ function questObjectives(task, mapId, focus = null) {
         if (doneBox.checked) progress.add(o.id);
         else progress.delete(o.id);
         saveQuestCfg(true).then(() => {
+          if (doneBox.checked && quest.hiddenObjectives.delete(o.id)) publishQuestPlan();
           refreshQuests();
           refreshQuestCardForMap(true);
         }).catch(() => {
@@ -8684,9 +8741,9 @@ function questItemLink(id, name = questItemName(id)) {
   return `<button type="button" class="quest-item-link" data-quest-item="${escapeHtml(id)}" title="在物品资料库打开">${escapeHtml(name)}</button>`;
 }
 
-function questCarryForTask(task, mapId) {
+function questCarryForTask(task, mapId, hiddenObjectives = questSuppressedObjectives()) {
   return taskCarryForMap(task, mapId, {
-    hiddenObjectives: questSuppressedObjectives(), doneIds: questLine.done, itemName: questItemName,
+    hiddenObjectives, doneIds: questLine.done, itemName: questItemName,
   });
 }
 
@@ -8759,6 +8816,37 @@ function wireCarryChip(chip, ids, itemIds) {
   }
 }
 
+function publishQuestPlan() {
+  api.roomQuestPlan({ epoch: state.questEpoch, map: currentMapId(),
+    hidden: [...quest.hiddenObjectives], carried: [...quest.carried] }).catch(() => showQuestNotice('本局状态同步失败'));
+}
+
+function carryControl(chip, key, mapId) {
+  const row = document.createElement('div');
+  row.className = 'carry-choice';
+  const label = document.createElement('label');
+  const check = document.createElement('input');
+  check.type = 'checkbox';
+  check.checked = quest.carried.has(key);
+  check.setAttribute('aria-label', `我已带 ${chip.textContent}`);
+  check.addEventListener('change', () => {
+    if (check.checked) quest.carried.add(key);
+    else quest.carried.delete(key);
+    publishQuestPlan();
+    renderQuestCarry();
+  });
+  label.append(check, '我已带');
+  row.append(chip, label);
+  const names = sortPeers(state.room?.peers).filter(p => p.plan?.map === mapId && p.plan.carried.includes(key))
+    .map(p => peerNameOf(p.id));
+  if (names.length) {
+    const who = document.createElement('span');
+    who.textContent = `${names.join('、')} 已带`;
+    row.append(who);
+  }
+  return row;
+}
+
 function renderQuestCarry() {
   const box = $('#quest-carry');
   const body = $('#qcarry-body');
@@ -8767,13 +8855,15 @@ function renderQuestCarry() {
 
   const mapId = currentMapId();
   const picker = $('#qcarry-member');
+  $('#quest-restore').hidden = !quest.hiddenObjectives.size;
+  $('#qcarry-reset').hidden = !quest.carried.size;
   const sharedQuests = state.room?.quests || {};
   const members = [{ id: 'self', name: '我', color: memberColorValue(state.cfg?.memberColor) || SELF_MEMBER_COLOR,
     options: { checked: quest.checked, doneIds: questLine.done, hiddenObjectives: questSuppressedObjectives() } }];
   for (const peer of sortPeers(state.room?.peers)) {
     if (!Array.isArray(sharedQuests[peer.id])) continue;
     members.push({ id: `peer:${peer.id}`, name: peerNameOf(peer.id), color: effectiveMemberColor(peer),
-      options: { checked: new Set(sharedQuests[peer.id]) } });
+      options: { checked: new Set(sharedQuests[peer.id]), hiddenObjectives: new Set(peer.plan?.hidden) } });
   }
   const team = members.length > 1;
   const options = team ? [['team', '全队'], ...members.map(member => [member.id, member.name])] : [['self', '我']];
@@ -8820,7 +8910,7 @@ function renderQuestCarry() {
       chip.textContent = k.names.join(' 或 ');
       wireCarryChip(chip, k.taskIds, k.ids);
       if (k.tasks.length) chip.title = `用于：${k.tasks.join('、')}`;
-      return chip;
+      return carryControl(chip, 'k:' + [...k.ids].sort().join('|'), mapId);
     });
     frag.appendChild(chipsRow(team ? '共享钥匙' : '钥匙', chips));
   }
@@ -8848,7 +8938,7 @@ function renderQuestCarry() {
       if (it.alt > 1) tip.push(`${it.alt} 种同类物品任意一种都行`);
       if (tip.length) chip.title = tip.join('\n');
       wireCarryChip(chip, it.taskIds, [it.id]);
-      return chip;
+      return carryControl(chip, 'i:' + it.id, mapId);
     });
     frag.appendChild(chipsRow(team ? `${member.name}的消耗品` : '消耗品', chips, team ? member.color : null));
   }
@@ -8886,10 +8976,23 @@ function applyCarryCollapsed() {
 }
 
 /** 这个任务被谁勾选了：'' = 我，其余是队友 peerId（合并显示时全都列出来） */
+function visiblePeerQuests() {
+  const plans = new Map((state.room?.peers || []).map(p => [p.id, new Set(p.plan?.hidden)]));
+  const map = currentMapId();
+  return Object.fromEntries(Object.entries(state.room?.quests || {}).map(([pid, ids]) => [pid, ids.filter(id => {
+    const task = quest.tasksById?.get(id);
+    const hidden = plans.get(pid);
+    if (!task || !hidden?.size) return true;
+    const local = (task.objectives || []).filter(o => o.maps?.includes(map) ||
+      [...(o.zones || []), ...(o.spots || [])].some(z => z.map === map));
+    return (local.length ? local : task.objectives || []).some(o => !hidden.has(o.id));
+  })]));
+}
+
 function questOwnersOf(taskId) {
   const owners = new Set();
   if (quest.checked.has(taskId)) owners.add('');
-  const peerQuests = (state.room && state.room.quests) || {};
+  const peerQuests = quest.visiblePeerQuests || {};
   for (const [pid, ids] of Object.entries(peerQuests)) {
     if (Array.isArray(ids) && ids.includes(taskId)) owners.add(pid);
   }
@@ -8975,7 +9078,7 @@ function applyRoomView(roomState) {
   state.roomMembersSig = memberSig;
   // 队友的勾选任务变了：任务图层要重算（合并显示 + 图例里的「XX勾选的任务」）
   const quests = (roomState && roomState.quests) || {};
-  const qSig = questsFingerprint(quests);
+  const qSig = questsFingerprint(quests) + JSON.stringify(peers.map(p => [p.id, p.plan]));
   const questsChanged = qSig !== state.roomQuestsSig;
   if (questsChanged || membersChanged) {
     state.roomQuestsSig = qSig;

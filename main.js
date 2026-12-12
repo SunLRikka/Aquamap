@@ -8,7 +8,7 @@
  *  - 协议：app:// 提供本地数据（renderer 同源 fetch SVG/JSON）
  *  - 纯离线：无任何网络请求
  */
-const { app, BrowserWindow, ipcMain, dialog, protocol, net, Menu, screen, shell, globalShortcut, nativeImage, Tray } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, net, session, Menu, screen, shell, globalShortcut, nativeImage, Tray } = require('electron');
 const path = require('path');
 
 /* ---------------------------------------------------------------------------
@@ -1053,6 +1053,12 @@ const QUEST_SHOT_TMP_ROOT = (() => {
   return /^[\x00-\x7F]+$/.test(candidate) ? candidate : 'C:\\AquaMapCache\\quest-shot';
 })();
 let annoSaveTimer = null;
+function flushAnnotations() {
+  if (!annoSaveTimer) return;
+  clearTimeout(annoSaveTimer);
+  annoSaveTimer = null;
+  annotations.save(ANNOTATIONS_FILE);
+}
 
 // ---------------------------------------------------------------------------
 // OCR 查价（F3）：截取鼠标上方一块小区域 → ONNX Runtime 识别文字 →
@@ -3216,6 +3222,8 @@ function loadSettings() {
     // 自动更新（用户 2026-12-01）：启动后台查一次 GitHub Release，有新版本就提示。
     // 这是本项目**唯一**的联网行为，所以必须能关 —— 关了就连检查请求都不发。
     autoUpdateCheck: true,
+    updateProxyMode: 'system',
+    updateProxyAddress: '',
     // 是否接收预发布版本（版本号带 -beta / 测试版 这类后缀）。
     // 默认关：普通用户只该收到正式版；作者自己调试时可在设置里打开。
     autoUpdatePrerelease: false,
@@ -3607,6 +3615,7 @@ let settings = null;
 // 应用状态（广播给所有窗口）
 // ---------------------------------------------------------------------------
 const state = {
+  questEpoch: 0,
   mapId: null,        // detail.id
   raidExtracts: null,
   raidMapId: null,
@@ -3819,6 +3828,7 @@ function refreshGameMode() {
   if (r.mode !== prev || r.source !== prevSrc || JSON.stringify(state.gameModeDetail || null) !== prevDetail) {
     const d = state.gameModeDetail;
     appLog(`[gamemode] ${r.mode}（来源 ${r.source || '默认'}${d ? `；日志 Session mode=${d.sessionMode || '?'} 网关=${d.gateway || '?'}` : ''}）`);
+    if (r.mode !== prev) resetQuestPlan();
     broadcast({ gameMode: r.mode, gameModeSource: r.source, gameModeDetail: state.gameModeDetail });
     // 换了模式 = 换了一套进度：房间那边队友看到的勾选也要跟着换
     if (room) pushQuests();
@@ -3860,14 +3870,14 @@ function envFields() {
 
 function broadcast(patch) {
   const mapChanged = Object.hasOwn(patch, 'mapId') && patch.mapId !== state.mapId;
-  if (mapChanged) patch = { ...patch, localRoute: null };
+  if (mapChanged) { resetQuestPlan(); patch = { ...patch, localRoute: null }; }
   Object.assign(state, patch);
   // 记住最后看的那张图：下次启动直接恢复到它（见 whenReady 里的"启动地图"）。
   // 放在这里是因为换图的所有入口（日志识别 / 手动选图 / 资料库跳转）最后都走 broadcast，
   // 只写一处就不会漏。settings 还没加载时（极早期）跳过。
   if (patch && patch.mapId && settings && settings.lastMapId !== patch.mapId) {
     settings.lastMapId = patch.mapId;
-    scheduleSettingsSave();
+    saveSettings();
   }
   // 换图（日志识别 / 手动选图 / 楼层）顺手上报给房间：队友能看到"他在哪张图"
   if (room && Object.prototype.hasOwnProperty.call(patch, 'mapId')) room.setMap(state.mapId);
@@ -4488,6 +4498,8 @@ function applyLogEvent(ev) {
   if (ev.type === 'game-spawned' && !countdownSeen) {
     countdownSeen = true;
     raidSeenAt = Date.now();
+    resetQuestPlan();
+    broadcast({ questEpoch: state.questEpoch });
     resetRaidExtracts();
     enteredMap = false;  // 还在倒计时，加载画面不许截图
     // 真正进场了：把上一局 / 加载画面里攒的「连续没效果」清零。
@@ -6349,6 +6361,7 @@ function createMiniWindow(reason = 'startup') {
 // 独立窗口而不是主窗口的一个页签：资料库是"查表"，和地图抢屏幕没有意义，
 // 而且它要加载十来兆 JSON，塞进地图窗口会让首屏变慢。
 let libraryWin = null;
+let pendingLibraryGoto = null;
 function verifyLibrarySender(event) {
   if (!libraryWin || libraryWin.isDestroyed() || event.sender !== libraryWin.webContents ||
       !event.senderFrame || event.senderFrame !== event.sender.mainFrame ||
@@ -6464,7 +6477,8 @@ function openLibrary(opts) {
     if (libraryWin.isMinimized()) libraryWin.restore();
     libraryWin.show();
     if (!VERIFY_QUIET) libraryWin.focus();
-    if (goto) libraryWin.webContents.send('library:goto', goto);
+    if (goto && libraryWin.webContents.isLoading()) pendingLibraryGoto = goto;
+    else if (goto) libraryWin.webContents.send('library:goto', goto);
     return libraryWin;
   }
   libraryWin = new BrowserWindow({
@@ -6473,9 +6487,17 @@ function openLibrary(opts) {
     title: '塔科夫资料库',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
+  pendingLibraryGoto = goto;
+  const win = libraryWin;
+  win.on('closed', () => {
+    if (libraryWin === win) { libraryWin = null; pendingLibraryGoto = null; }
+  });
+  win.webContents.once('did-finish-load', () => {
+    if (win !== libraryWin || !pendingLibraryGoto) return;
+    win.webContents.send('library:goto', pendingLibraryGoto);
+    pendingLibraryGoto = null;
+  });
   safeLoad(libraryWin, 'app://renderer/library.html', '资料库');
-  libraryWin.on('closed', () => { libraryWin = null; });
-  libraryWin.webContents.once('did-finish-load', () => { if (goto) libraryWin.webContents.send('library:goto', goto); });
   return libraryWin;
 }
 
@@ -6790,6 +6812,7 @@ const raidExtractCapture = createRaidExtractCapture({
     mapId: state.raidMapId, startedAt: raidSeenAt, session: raidSession, directory: settings.screenshotsPath,
   } : null,
   getExtracts: mapId => mapsData.getById(mapId)?.extracts,
+  getTransits: mapId => mapsData.getById(mapId)?.transits,
   isForeground: gameForegroundNow,
   ensureReady: async () => {
     if (!paddleReady && (!paddleInitTried || Date.now() >= paddleRetryAt)) await initPaddleOcr();
@@ -7516,6 +7539,16 @@ function pushUpdateState(win) {
  *
  * @param {{force?:boolean, manual?:boolean}} [opts] force 忽略"6 小时内查过"
  */
+// Keep update routing separate from rooms and data refreshes. The redirect
+// fallback must use the same session as fetch or it can bypass a manual proxy.
+async function updateTransport() {
+  const isolated = session.fromPartition('aquamap-update', { cache: false });
+  await isolated.setProxy(updateCheck.proxyConfig(settings.updateProxyMode, settings.updateProxyAddress));
+  await isolated.closeAllConnections();
+  return { netFetch: isolated.fetch.bind(isolated),
+    netRequest: options => net.request({ ...options, session: isolated }) };
+}
+
 async function checkForUpdates(opts = {}) {
   if (update.checking || update.downloading || update.applying) return updateState();
   // 用户关了自动检查：**手动点按钮**也允许（那是他明确要求联网），但后台定时任务不允许
@@ -7535,8 +7568,7 @@ async function checkForUpdates(opts = {}) {
   pushUpdateState();
   try {
     const res = await updateCheck.checkLatest({
-      netFetch: net.fetch.bind(net),
-      netRequest: net.request.bind(net),
+      ...await updateTransport(),
       currentVersion: app.getVersion(),
       allowPrerelease: !!settings.autoUpdatePrerelease,
     });
@@ -7547,10 +7579,11 @@ async function checkForUpdates(opts = {}) {
       update.error = res.error || 'check-failed';
       appLog('[update] 检查失败：' + update.error);
     } else {
+      if (update.release?.sha256 !== res.sha256 || update.release?.latest !== res.latest) update.ready = null;
       update.release = res;
       update.lastResult = res.hasUpdate ? 'available' : 'no-update';
       settings.lastUpdateCheckAt = new Date().toISOString();
-      scheduleSettingsSave();
+      saveSettings();
       appLog(`[update] 当前 ${res.current} / 最新 ${res.latest}`
         + (res.hasUpdate ? `（有更新，资产 ${res.asset ? res.asset.name : '无'}）` : '（已是最新）'));
       if (res.hasUpdate && !res.asset) {
@@ -7579,9 +7612,11 @@ async function downloadUpdate() {
   if (!r || !r.hasUpdate || !r.asset) {
     return { ok: false, error: 'nothing-to-download', state: updateState() };
   }
-  if (update.downloading || update.applying) return { ok: false, error: 'busy', state: updateState() };
+  if (update.checking || update.downloading || update.applying) return { ok: false, error: 'busy', state: updateState() };
 
   update.downloading = true;
+  update.ready = null;
+  update.controller = new AbortController();
   update.error = '';
   update.progress = { got: 0, total: r.asset.size || 0 };
   pushUpdateState();
@@ -7598,14 +7633,15 @@ async function downloadUpdate() {
 
     const dest = path.join(UPDATE_DIR, `update-${r.latest}.zip`);
     let lastPush = 0;
-    const res = await updateCheck.downloadAsset(r.asset.browser_download_url, dest, {
-      netFetch: net.fetch.bind(net),
-      netRequest: net.request.bind(net),
-      expectedSha256: r.sha256 || null,
-      onProgress: ({ got, total }) => {
-        update.progress = { got, total: total || r.asset.size || 0 };
+    const res = await updateCheck.downloadRelease(r, dest, app.isPackaged ? path.dirname(process.execPath) : null, {
+      ...await updateTransport(),
+      signal: update.controller.signal,
+      onFallback: reason => appLog(`[update] 增量不可用，切换完整包：${reason}`),
+      onProgress: progress => {
+        const changed = progress.layer !== update.progress?.layer;
+        update.progress = progress;
         const now = Date.now();
-        if (now - lastPush > 400) { lastPush = now; pushUpdateState(); }   // 别把 IPC 刷爆
+        if (changed || now - lastPush > 400) { lastPush = now; pushUpdateState(); }
       },
     });
     update.downloading = false;
@@ -7627,7 +7663,7 @@ async function downloadUpdate() {
     appLog('[update] 下载异常：' + update.error);
     pushUpdateState();
     return { ok: false, error: update.error, state: updateState() };
-  }
+  } finally { update.controller = null; }
 }
 
 /**
@@ -7641,7 +7677,7 @@ async function downloadUpdate() {
  *   4. 启动更新器后，本进程退出（不要自己走 quit 流程，用 app.exit 直接结束）
  */
 async function applyUpdateAndRestart() {
-  if (update.applying) return { ok: false, error: 'busy', state: updateState() };
+  if (update.applying || update.downloading || update.checking) return { ok: false, error: 'busy', state: updateState() };
   const zip = update.ready;
   if (!zip || !fs.existsSync(zip)) return { ok: false, error: 'not-downloaded', state: updateState() };
 
@@ -7661,6 +7697,10 @@ async function applyUpdateAndRestart() {
     const targetDir = path.dirname(process.execPath);
     const stagingDir = path.join(UPDATE_DIR, 'staging');
 
+    if (await require('./src/update-delta').hashFile(zip) !== update.release?.sha256) {
+      update.ready = null;
+      throw new Error('sha256-mismatch');
+    }
     const ex = updateApply.extractTo(zip, stagingDir);
     if (!ex.ok) throw new Error('解压失败：' + ex.error);
     appLog(`[update] 已解压 ${ex.files.length} 个文件到暂存目录`);
@@ -7806,6 +7846,9 @@ function setupIpc() {
     try { appLog(String(msg).slice(0, 400)); } catch {}
   });
   ipcMain.handle('config:set', (_e, patch) => {
+    if (Object.hasOwn(patch || {}, 'updateProxyAddress') && patch.updateProxyAddress) {
+      updateCheck.proxyConfig('manual', patch.updateProxyAddress);
+    }
     const tStart = Date.now();
     // 识物开关要**立即**生效（用户 2026-11-26）：关掉就杀进程，打开就重新启动。
     // 小地图换屏（用户 2026-11-26）：选完立刻把窗口挪到目标显示器的默认位置
@@ -7880,6 +7923,8 @@ function setupIpc() {
     }
     const previousQuests = settings.quests;
     const inventoryMode = currentGameMode();
+    if (patch?.room && ['roomId', 'url', 'port', 'pass', 'enabled'].some(key =>
+      Object.hasOwn(patch.room, key) && settings.room?.[key] !== patch.room[key])) resetQuestPlan();
     settings = {
       ...settings,
       ...patch,
@@ -8036,6 +8081,13 @@ function setupIpc() {
     appLog(`[room] 测试连接 ${roomTargetText(target)} -> ${res.ok ? `OK ver=${res.ver} proto=${res.proto}` : `失败 ${res.error}`}`);
     return res;
   });
+  ipcMain.handle('room:quest-plan', (event, plan) => {
+    if (event.sender !== mainWin?.webContents || plan?.epoch !== state.questEpoch || plan.map !== state.mapId) return false;
+    questPlan = require('./server/protocol').sanitizeQuestPlan(plan);
+    broadcast({ questSkipped: questPlan?.hidden || [] });
+    pushQuests();
+    return true;
+  });
   ipcMain.handle('room:status', () => (room ? room.snapshot() : null));
   ipcMain.handle('room:reconnect', () => {
     // 已经在连/已连上就不要重来一遍（"加入房间"会先写配置触发连接，再调这里兜底）
@@ -8050,6 +8102,7 @@ function setupIpc() {
   });
   ipcMain.handle('room:leave', () => {
     appLog('[room] 手动离开房间');
+    resetQuestPlan();
     settings = { ...settings, room: { ...settings.room, enabled: false } };
     saveSettings();
     if (room) room.applyConfig({ ...settings.room, ver: app.getVersion() });
@@ -8190,7 +8243,6 @@ function setupIpc() {
   // Ctrl + 拖动：平移圆盘里的地图（不动窗口）；返回按下时的光标位置作为换算基准
   ipcMain.handle('mini:drag-start', () => startMiniDrag());
   ipcMain.handle('mini:drag-end', () => { stopMiniDrag('release'); return settings.miniPos || null; });
-  ipcMain.handle('mini:pan-start', () => startMiniPan());
   ipcMain.handle('mini:pan-end', () => { stopMiniPan('release'); return true; });
   // 渲染层诊断（写进 userData/mini.log）：记按下时看到的修饰键状态，
   // 万一"Ctrl 拖不动"能一眼看出是 ctrlKey 没送到、还是平移本身没生效
@@ -8418,6 +8470,7 @@ function setupIpc() {
     const force = !!(opts && opts.force);
     return checkForUpdates({ force, manual: true });
   });
+  ipcMain.handle('update:cancel', () => { update.controller?.abort(); });
   ipcMain.handle('update:download', async () => downloadUpdate());
   ipcMain.handle('update:apply', async () => applyUpdateAndRestart());
   ipcMain.handle('update:status', () => updateState());
@@ -8431,11 +8484,7 @@ function setupIpc() {
   ipcMain.handle('annotations:set', (_e, data) => {
     const next = annotations.set(data);
     clearTimeout(annoSaveTimer);
-    annoSaveTimer = setTimeout(() => {
-      annotations.save(ANNOTATIONS_FILE);
-      const st = annotations.stats();
-      appLog(`annotations saved: ${st.maps} 图 / ${st.strokes} 笔 / ${st.points} 点`);
-    }, 500);
+    annoSaveTimer = setTimeout(flushAnnotations, 500);
     // 标注变了要让小地图知道：雷达只在收到这个时间戳变化时才去重取（不做每秒 IPC）
     broadcast({ annosAt: Date.now() });
     return next;
@@ -8695,6 +8744,13 @@ function stopAutoShot() {
 // 房间联机（v2.0，默认关）
 // ---------------------------------------------------------------------------
 let room = null;
+let questPlan = null;
+function resetQuestPlan() {
+  state.questEpoch++;
+  state.questSkipped = [];
+  questPlan = null;
+  pushQuests();
+}
 
 /** 房间配置变了才动手：没开就不连；开了且地址/房间号/昵称变了才重连 */
 function syncRoom() {
@@ -8704,8 +8760,7 @@ function syncRoom() {
       onLog: (msg) => appLog(`[room] ${msg}`),
       onOnline: () => {
         // 刚进房（含重连）：把"我在哪张图"和最近一次定位补一遍，队友不用等下一次换图/截图。
-        // 标注的补发在渲染层做（见 renderer/map.js 的 pushMyAnnosToRoom）：主进程手里那份
-        // 要等渲染层 600ms 防抖，正好在这窗口里进房就会漏掉最新那一笔。
+        // 标注的补发在渲染层做（见 renderer/map.js 的 pushMyAnnosToRoom）：以渲染层的最新笔画为准。
         room.setMap(state.mapId);
         pushPosition();
         // 勾选任务也补一遍（整份覆盖，几 KB；服务端没有这个能力时会自己跳过）
@@ -8778,7 +8833,17 @@ function pushPosition() {
  */
 function pushQuests() {
   if (!room || !settings) return;
-  room.sendQuests(customQuestProgress.sharedChecked(questSlice(settings, currentGameMode()).checked));
+  const progress = questSlice(settings, currentGameMode());
+  const ids = customQuestProgress.sharedChecked(progress.checked);
+  const selected = new Set(ids);
+  const suppressed = new Set([...(questPlan?.hidden || []), ...progress.completedObjectives]);
+  // Do not publish progress on unchecked tasks or personal custom objectives.
+  const hidden = [];
+  if (selected.size && suppressed.size) for (const task of ensureQuestTasks()) {
+    if (!selected.has(task.id)) continue;
+    for (const o of task.objectives || []) if (suppressed.has(o.id)) hidden.push(o.id);
+  }
+  room.sendQuests(ids, { map: state.mapId, hidden, carried: questPlan?.carried });
 }
 
 // ---------------------------------------------------------------------------
@@ -9746,12 +9811,15 @@ app.on('before-quit', () => {
   // 同时删掉"首帧已显示"标记：正常退出 = 下次不需要安全模式
   try { fs.rmSync(SHOWN_FLAG, { force: true }); } catch {}
   try { fs.rmSync(CACHE_CLEARED_FLAG, { force: true }); } catch {} // 健康退出后下次独立故障重新计级
+  flushAnnotations();
   flushSettingsSync(); // 配置是合并+异步写的，退出前把最后那点改动同步补上
   // 日志也是异步缓冲的：退出前把队列里最后那点同步落盘，否则最近 200ms 的诊断信息会丢
   try {
     if (appLogQueue.length) { fs.appendFileSync(path.join(app.getPath('userData'), 'app.log'), appLogQueue.join('')); appLogQueue = []; }
     if (miniLogQueue.length) { fs.appendFileSync(path.join(app.getPath('userData'), 'mini.log'), miniLogQueue.join('')); miniLogQueue = []; }
   } catch {}
+  if (priceUpdateTimer) { clearInterval(priceUpdateTimer); priceUpdateTimer = null; }
+  update.controller?.abort();
   if (lagWatchdog) { clearInterval(lagWatchdog); lagWatchdog = null; }
   if (miniWatchdog) { clearInterval(miniWatchdog); miniWatchdog = null; }
   questShotCleanup(); // 截图添加任务的临时目录别留在 %TEMP% 里

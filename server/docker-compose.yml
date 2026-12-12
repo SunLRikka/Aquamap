@@ -14,7 +14,7 @@
 services:
   room:
     # 官方镜像（也可以自己 build：把 image 换成 tarkov-room:local 并打开下面 build 那行）
-    image: ghcr.io/watermiao1/aquamap-server:2.4.3
+    image: ghcr.io/sunlrikka/aquamap-server:2.5.0
     # build: .
     container_name: tarkov-map-room
     restart: unless-stopped
@@ -30,7 +30,7 @@ services:
     # volumes:
     #   - room-data:/data
     # 资源占用：空载 40–80MB 内存（基本是 Node 自身的开销）；1 核 1G 的小机器挂几百人没问题。
-    # 注意：服务端只转发「位置点 / 标注 / 昵称」，不碰你的游戏日志与截图。
+    # 注意：服务端同步位置、标注、昵称、报点、撤离状态和共享任务计划，不碰你的游戏日志与截图。
 
 # volumes:
 #   room-data:

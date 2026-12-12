@@ -21,7 +21,7 @@ const PROTO = 2; // 协议大版本：不一致直接拒（客户端会提示"�
  * 新客户端连老服务端 = 该功能静默关闭，老客户端连新服务端 = 忽略不认识的字段。
  * quests = 允许客户端共享"我勾选的任务"（整份任务 id 列表，服务端只做校验与转发）。
  */
-const CAPS = ['quests', 'raid-context', 'callouts'];
+const CAPS = ['quests', 'raid-context', 'callouts', 'quest-plan'];
 const CALLOUT_MAX = 48;
 const CALLOUT_NAME_MAX = 32;
 const CALLOUT_COORD_MAX = 100000;
@@ -217,6 +217,18 @@ function sanitizeAnno(msg) {
  * 免得哪天数据源换 id 规则就得改协议）；服务端**不认识任务内容**，只负责转发。
  * @returns {string[]|null} 非法输入返回 null（调用方忽略这一帧）
  */
+// Full snapshots keep unchecking and late joins idempotent. Only opaque IDs go on the wire.
+// With 200 task IDs the maximum serialized frame stays below FRAME_MAX (64 KiB).
+function sanitizeQuestPlan(plan) {
+  if (!plan || typeof plan !== 'object') return null;
+  const unique = (values, max, re) => Array.isArray(values)
+    ? [...new Set(values.slice(0, max).filter(id => typeof id === 'string' && re.test(id)))].sort() : [];
+  const map = normMap(plan.map);
+  const hidden = unique(plan.hidden, 640, /^[\w-]{1,48}$/);
+  const carried = map ? unique(plan.carried, 96, /^(?:k|i):[\w|-]{1,180}$/) : [];
+  return hidden.length || carried.length ? { map, hidden, carried } : null;
+}
+
 function sanitizeQuests(msg) {
   if (!msg || typeof msg !== 'object') return null;
   if (!Array.isArray(msg.ids)) return null;
@@ -299,6 +311,7 @@ module.exports = {
   sanitizeRaidContext,
   sanitizeAnno,
   sanitizeQuests,
+  sanitizeQuestPlan,
   sanitizeStoredAnno,
   clampWidth,
 };

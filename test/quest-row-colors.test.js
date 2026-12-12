@@ -34,8 +34,8 @@ test('定位与显示里有任务颜色开关，默认关，勾选行不换行',
 test('多个有地点的勾选任务才分色，并给行加彩条', () => {
   const js = read('renderer/map.js');
   assert.match(js, /const QUEST_TASK_COLORS = \[/, '没有任务颜色盘');
-  assert.match(js, /quest\.colorCoded = quest\.ui\.taskColors === true && items\.length >= 2/, '没有按“多个任务 + 开关”启用分色');
-  assert.match(js, /it\.color = QUEST_TASK_COLORS\[/, '地图任务项没拿到颜色');
+  assert.match(js, /quest\.colorCoded = quest\.ui\.taskColors === true && drawn\.size >= 2/, '没有按“多个任务 + 开关”启用分色');
+  assert.match(js, /item\.color = quest\.taskColors\.get\(item\.id\)/, '地图任务项没拿到颜色');
   assert.match(js, /function syncQuestColorStrips\(\)/, '没有同步行右侧彩条');
   assert.match(js, /colorStrip\.className = 'quest-row-color'/, '任务行没建彩条元素');
   assert.match(js, /main\.append\(checkHit, text, colorStrip, actions\)/, '彩条没放在详情/完成左边');

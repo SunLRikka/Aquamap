@@ -113,7 +113,7 @@ test('接线：雷达画"主窗口勾选的任务点"，并用同一份配置（
   assert.ok(!mv.includes('dropStages'), '旧的"分级整类丢弃"必须删掉');
 
   // 雷达侧接线
-  assert.match(mm, /import \{[^}]*taskLocation[^}]*\} from '\.\/common\/quest-filter\.js'/, '雷达要用主窗口同一套任务定位算法');
+  assert.match(mm, /import \{[^}]*questLocationGroups[^}]*\} from '\.\/common\/quest-filter\.js'/, '雷达要用主窗口同一套任务定位算法');
   assert.ok(mm.includes('view.setQuests(items)'), '雷达要把任务点交给图层');
   assert.ok(mm.includes("fetch('app://data/quests-dump.json')"), '任务数据要和主窗口读同一份离线快照');
   assert.ok(mm.includes('questCfg.checked') && mm.includes('checkedOf(q, s.gameMode)'), '勾选状态要来自配置（并按当前模式取）');

@@ -75,6 +75,26 @@ function objectiveHasLocation(o, mapId) {
  * 注意：zones/spots 都带 map 字段，一张图可能有多份（ground-zero 的 PVE/PVP 变体等）。
  * opts.hiddenObjectives：被用户"取消勾选"的目标 id 集合（这些目标的地点不画到图上）。
  */
+// Group by the exact participants of each objective. Per-peer legend toggles can
+// then use the same visibility rule as a whole task, including overlapping plans.
+export function questLocationGroups(task, mapId, owners, hiddenByOwner, showKill) {
+  const groups = new Map();
+  for (const objective of task.objectives || []) {
+    const active = [...owners].filter(id => !hiddenByOwner.get(id)?.has(objective.id));
+    if (!active.length) continue;
+    const key = JSON.stringify(active);
+    if (!groups.has(key)) groups.set(key, { owners: new Set(active), objectives: [] });
+    groups.get(key).objectives.push(objective);
+  }
+  return [...groups.values()].map(({ owners, objectives }) => ({ owners,
+    ...taskLocation({ objectives }, mapId, { showKill }) })).filter(g => g.zones.length || g.spots.length);
+}
+
+export function questPanelWidth(value, viewport) {
+  const max = Math.min(720, Math.floor(viewport * .65));
+  return Math.min(Math.max(260, max), Math.max(260, Math.round(Number(value) || 310)));
+}
+
 export function taskLocation(task, mapId, opts = {}) {
   const showKill = Boolean(opts.showKill);
   const hidden = opts.hiddenObjectives instanceof Set ? opts.hiddenObjectives : null;

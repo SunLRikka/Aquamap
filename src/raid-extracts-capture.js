@@ -18,7 +18,7 @@ async function readCompleteRaidPng(file) {
   return null;
 }
 
-function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensureReady, request, decodeImage,
+function createRaidExtractCapture({ getContext, getExtracts, getTransits, isForeground, ensureReady, request, decodeImage,
   tempRoot, publish, log = () => {}, now = Date.now, read = readCompleteRaidPng,
   schedule = setTimeout, cancel = clearTimeout }) {
   // On December 12, 2026, the game PNG reached the watcher about 2.4 s
@@ -81,6 +81,12 @@ function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensur
     try {
       if (!canDispatch()) return;
       const extracts = getExtracts(job.mapId);
+      let transitIds;
+      const recognize = (image, result) => {
+        transitIds = undefined;
+        return recognizeRaidExtracts({ ...image, extracts, origin: { x: 0, y: 0 }, ocrBox: () => result,
+          transits: getTransits?.(job.mapId), onTransits: ids => { transitIds = ids; } });
+      };
       if (!extracts?.length) return;
       // The watcher only forwards new local game PNGs. The foreground check applies to live pixels.
       if (live && await isForeground() !== true) return;
@@ -108,8 +114,7 @@ function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensur
           if (!result || !canPublish()) return;
           try {
             image = await decodeImage(await fs.readFile(file));
-            if (image) entries = await recognizeRaidExtracts({ ...image, extracts,
-              origin: { x: 0, y: 0 }, ocrBox: () => result });
+            if (image) entries = await recognize(image, result);
           } finally {
             await fs.unlink(file).catch(() => {});
           }
@@ -122,13 +127,12 @@ function createRaidExtractCapture({ getContext, getExtracts, isForeground, ensur
         result = await call({ raidHud: RAID_EXTRACT_SIZE, file: inputFile, captureFile: file });
         if (!result || !canPublish()) return;
         image = await decodeImage(await fs.readFile(file));
-        if (image) entries = await recognizeRaidExtracts({ ...image, extracts,
-          origin: { x: 0, y: 0 }, ocrBox: () => result });
+        if (image) entries = await recognize(image, result);
       }
       if (!image || !canPublish()) return;
       if (entries.length) {
         if (!live) job.filePublished = true;
-        publish({ mapId: job.mapId, entries });
+        publish({ mapId: job.mapId, entries, ...(transitIds?.length ? { transitIds } : {}) });
       }
       const lines = Array.isArray(result?.lines) ? result.lines.length : 0;
       const duration = now() - job.at;

@@ -5,10 +5,7 @@
  * 背景：平移/拖动现在都由**主进程轮询真实光标**驱动（透明窗口上渲染层 pointermove 不可靠），
  * 所以 CDP 合成事件没法真正推动地图 —— 这个工具改为验收"判定与生命周期"这类真正会出错的地方：
  *
- *   1) Ctrl 按下 -> 进入平移态（body.panning），主进程记 `pan start`，且**不能**触发窗口拖动
- *   2) 松手      -> 主进程记 `pan end (release)`（回归防线：曾经漏掉收尾，一直拖到 15s 超时）
- *   3) Ctrl 双击 -> 触发 `pan-reset`（不依赖会被 preventDefault 掐掉的 dblclick 事件）
- *   4) 源码防线 -> pointerup 处理里必须同时收尾"平移"和"窗口拖动"
+ *   左键只拖动窗口。平移由主进程鼠标钩子发起，CDP 只验证渲染层收发和收尾。
  *
  * 用法:
  *   npx electron . --remote-debugging-port=9222
@@ -115,47 +112,21 @@ function check(name, ok, detail) {
 
   const cx = 150, cy = 150;
   try {
-    // ---- 1) Ctrl 按下 + 松手：平移生命周期 ----
-    let since = logLines().length;
+    const since = logLines().length;
     await mouse('mousePressed', cx, cy, CTRL);
     await sleep(150);
     const during = await miniEval('document.body.className');
-    await mouse('mouseMoved', cx + 40, cy + 25, CTRL);
-    await sleep(150);
-    await mouse('mouseReleased', cx + 40, cy + 25, CTRL);
+    await mouse('mouseReleased', cx, cy, CTRL);
     await sleep(600);
     const after = await miniEval('document.body.className');
-    let lines = logLines();
-
-    check('Ctrl 按下进入平移态（body.panning），不是拖窗口',
-      /\bpanning\b/.test(during) && !/\bdragging\b/.test(during), `body="${during}"`);
-    check('主进程记到 pan start', countIn(lines, 'pan start', since) >= 1, `${countIn(lines, 'pan start', since)} 条`);
-    check('Ctrl 手势不会触发窗口拖动', countIn(lines, 'drag start', since) === 0, `${countIn(lines, 'drag start', since)} 条 drag start`);
-    check('松手后退出平移态', !/\bpanning\b/.test(after), `body="${after}"`);
-    check('松手立刻收尾（pan end release，而不是 15s 超时）',
-      countIn(lines, 'pan end (release)', since) >= 1 && countIn(lines, 'pan end (timeout)', since) === 0,
-      lines.slice(since).filter((l) => l.includes('pan end')).join(' | ') || '(无)');
-
-    // ---- 2) Ctrl 双击：偏移归零（不靠 dblclick 事件） ----
-    since = logLines().length;
-    await mouse('mousePressed', cx, cy, CTRL, 1);
-    await mouse('mouseReleased', cx, cy, CTRL, 1);
-    await sleep(90);
-    await mouse('mousePressed', cx, cy, CTRL, 2);
-    await mouse('mouseReleased', cx, cy, CTRL, 2);
-    await sleep(800);
-    lines = logLines();
-    check('Ctrl + 双击触发 pan-reset（自己判定双击）', countIn(lines, 'pan-reset', since) >= 1,
-      `${countIn(lines, 'pan-reset', since)} 条`);
-    check('双击期间不会误开窗口拖动', countIn(lines, 'drag start', since) === 0,
-      `${countIn(lines, 'drag start', since)} 条 drag start`);
-
-    // ---- 3) 源码防线：松手时必须两种手势都收尾 ----
+    const lines = logLines();
+    check('左键只拖动窗口', /\bdragging\b/.test(during) && !/\bpanning\b/.test(during), during);
+    check('松手后退出拖动态', !/\bdragging\b/.test(after), after);
+    check('主进程收到拖动并及时结束', countIn(lines, 'drag start', since) >= 1 &&
+      countIn(lines, 'drag end (release)', since) >= 1 && countIn(lines, 'drag end (timeout)', since) === 0);
     const src = await miniEval("fetch('app://renderer/minimap.js').then((r) => r.text())");
-    const ok = typeof src === 'string' &&
-      /pointerup',\s*\(e\)\s*=>\s*\{[^}]*endMapPan\(e\)[^}]*endWindowDrag\(\)/.test(src);
-    check('pointerup 处理同时收尾"平移"与"窗口拖动"（防回归）', ok,
-      ok ? '' : '源码里没找到 pointerup -> endMapPan + endWindowDrag');
+    check('平移开始、移动和结束都来自主进程', typeof src === 'string' &&
+      ['onMiniPanBegin', 'onMiniPan', 'onMiniPanEnd'].every(name => src.includes('api.' + name + '(')));
   } finally {
     await mapEval(`window.api.setConfig({ miniClickThrough: ${ct0} })`).catch(() => {});
     if (!miniWasOn) await mapEval('window.api.setConfig({ miniVisible: false })').catch(() => {});

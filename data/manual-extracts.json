@@ -206,6 +206,27 @@
           "note": "Scav 撤离点。上游缺失。"
         }
       ]
+    },
+    "65cc8f81a9aac3e77d0cfd3e": {
+      "_mapName": "码头",
+      "extracts": [
+        {
+          "id": "manual-terminal-6abd1b3ea0ab1040ed5aec01",
+          "name": "野牛登陆艇",
+          "faction": "pmc",
+          "switches": [],
+          "position": {
+            "x": -302.97,
+            "y": -59.25,
+            "z": 78.7
+          },
+          "outline": [],
+          "pointOnly": true,
+          "sourceName": "逃离塔科夫中文 Wiki",
+          "sourceUrl": "https://www.eftarkov.com/map/65cc8f81a9aac3e77d0cfd3e",
+          "note": "2026-12-12 地图锚点换算的参考位置，尚无实测撤离范围。"
+        }
+      ]
     }
   }
 }

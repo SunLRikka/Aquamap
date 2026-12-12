@@ -80,7 +80,7 @@ function isProtected(rel) {
  *                  localOffset:number, crc:number}>}
  */
 function readZipEntries(zipPath) {
-  const buf = fs.readFileSync(zipPath);
+  const buf = Buffer.isBuffer(zipPath) ? zipPath : fs.readFileSync(zipPath);
   // 从尾部找 EOCD（签名 0x06054b50），最多回退 64KB（zip 注释最长 65535）
   let eocd = -1;
   const minPos = Math.max(0, buf.length - 65557);
@@ -150,7 +150,7 @@ function extractTo(zipPath, stagingDir) {
     fs.rmSync(stagingDir, { recursive: true, force: true });
     fs.mkdirSync(stagingDir, { recursive: true });
     const buf = fs.readFileSync(zipPath);
-    const entries = readZipEntries(zipPath);
+    const entries = readZipEntries(buf);
     const files = [];
     const seen = new Set();
     for (const ent of entries) {

@@ -122,9 +122,9 @@ jobs:
         run: |
           set -e
           TAG="${GITHUB_REF_NAME}"
-          for i in $(seq 1 60); do
+          for i in $(seq 1 180); do
             if gh release view "$TAG" >/dev/null 2>&1; then break; fi
-            echo "等 build.yml 建 Release（$i/60）…"
+            echo "等 build.yml 建 Release（$i/180）…"
             sleep 5
           done
           gh release upload "$TAG" release/* --clobber
@@ -157,6 +157,8 @@ jobs:
         shell: bash
         run: |
           OWNER_LC=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')
+          SERVER_VERSION=$(node -p "require('./server/package.json').version")
+          echo "server_version=$SERVER_VERSION" >> "$GITHUB_OUTPUT"
           echo "name=ghcr.io/${OWNER_LC}/aquamap-server" >> "$GITHUB_OUTPUT"
           echo "镜像名: ghcr.io/${OWNER_LC}/aquamap-server"
 
@@ -166,6 +168,7 @@ jobs:
         with:
           images: ${{ steps.img.outputs.name }}
           tags: |
+            type=raw,value=${{ steps.img.outputs.server_version }},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' }}

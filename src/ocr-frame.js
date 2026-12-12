@@ -2,7 +2,7 @@
 
 const OCR_HEIGHT = 1080;
 const OCR_CANVAS_WIDTH = OCR_HEIGHT * 16 / 9;
-const RAID_EXTRACT_SIZE = [615, 561, OCR_HEIGHT];
+const RAID_EXTRACT_SIZE = [615, 720, OCR_HEIGHT];
 
 function centeredCanvas(width, height) {
   const referenceWidth = height * 16 / 9;

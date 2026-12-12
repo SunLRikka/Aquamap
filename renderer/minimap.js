@@ -6,7 +6,7 @@
 import { isEditableKeyEvent, wireLocalHotkeys } from './common/keyboard-input.js';
 wireLocalHotkeys(window, key => window.api.localHotkey(key));
 import { MapView, metersToScreen, panCenterAfterDrag, filterAnnosForMini, isNewLocation, rightPinSignature } from './common/map-view.js';
-import { taskLocation, questsFingerprint } from './common/quest-filter.js';
+import { questLocationGroups, questsFingerprint } from './common/quest-filter.js';
 import { checkedOf, progressOf, suppressedObjectives } from './common/quest-progress.js';
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
@@ -212,22 +212,15 @@ async function syncQuestLayer(mapId, key, cfg) {
       for (const id of ids) addOwner(id, pid);
     }
     const traders = new Map((dump.traders || []).map((t) => [t.id, t]));
+    const suppressed = new Map([['', cfg.hiddenObjectives], ...(cfg.peerPlans || []).map(([id, ids]) => [id, new Set(ids)])]);
     for (const task of dump.tasks || []) {
-      const owners = ownersOf.get(task.id);
-      if (!owners) continue;
-      const loc = taskLocation(task, mapId, { showKill: cfg.showKill, hiddenObjectives: cfg.hiddenObjectives });
-      if (!loc.zones.length && !loc.spots.length) continue;
+      const participants = ownersOf.get(task.id);
+      if (!participants) continue;
       const tr = traders.get(task.trader);
-      const peers = [...owners].filter(Boolean);
-      items.push({
-        id: task.id,
-        label: `${task.name}${tr ? ` · ${tr.name}` : ''}`,
-        zones: loc.zones,
-        spots: loc.spots,
-        mine: owners.has(''),
-        peers,
-        ownersText: owners.has('') ? '我勾选的' : '队友勾选的',
-      });
+      for (const { owners, zones, spots } of questLocationGroups(task, mapId, participants, suppressed, cfg.showKill)) {
+        items.push({ id: task.id, label: `${task.name}${tr ? ` · ${tr.name}` : ''}`, zones, spots,
+          mine: owners.has(''), peers: [...owners].filter(Boolean), ownersText: owners.has('') ? '我勾选的' : '队友勾选的' });
+      }
       if (items.length >= MAX_MINI_QUESTS) break;
     }
   } catch (e) {
@@ -247,7 +240,7 @@ async function syncQuestLayer(mapId, key, cfg) {
  */
 async function maybeSyncQuests(mapId) {
   const hidden = questCfg.hiddenObjectives ? [...questCfg.hiddenObjectives].sort().join(',') : '';
-  const want = `${mapId}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}`;
+  const want = `${mapId}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}|${JSON.stringify(questCfg.peerPlans)}`;
   if (want === questKey) return;
   questKey = want; // 先记下：同一张图/同一份勾选的并发推送只算一次
   await syncQuestLayer(mapId, want, questCfg);
@@ -366,7 +359,8 @@ async function applyState(s, superseded) {
     questCfg = {
       checked: checkedOf(q, s.gameMode),
       showKill: !!q.showKill,
-      hiddenObjectives: suppressedObjectives(progressOf(q, s.gameMode)),
+      hiddenObjectives: suppressedObjectives({ ...progressOf(q, s.gameMode), hiddenObjectives: s.questSkipped || [] }),
+      peerPlans: (room?.peers || []).map(p => [p.id, p.plan?.hidden]),
       peerQuests: (room && room.quests) || {},
     };
     view.setQuestOpacity(q.opacity ?? 0.25);
@@ -556,11 +550,10 @@ api.onViewportSync((vp) => {
 // 窗口拖动：圆盘任意位置按下即可拖动悬浮窗位置
 // 真正的移动在主进程完成（按真实光标位置 setBounds），所以指针移出小窗口
 // 甚至移出屏幕都不会中断拖动；松手后位置会记忆到配置里。
-// Ctrl + 拖动 = 拖动圆盘里面的地图（平移视野），窗口不动，见下面 beginMapPan。
+// 右键平移由主进程的输入钩子发起。
 // ---------------------------------------------------------------------------
 let windowDragging = false;
 let mapPanning = false;
-let panPointerId = null;
 let panStart = null; // {x, y, ox, oy, rot, scale}
 
 function beginWindowDrag() {
@@ -576,29 +569,6 @@ function endWindowDrag() {
   windowDragging = false;
   document.body.classList.remove('dragging');
   api.miniDragEnd();
-}
-
-/** Ctrl + 按下：开始平移"圆盘里的地图"（窗口本身不动） */
-function beginMapPan(e) {
-  if (mapPanning) return;
-  if (windowDragging) endWindowDrag(); // 两种手势互斥
-  mapPanning = true;
-  panPointerId = e.pointerId;
-  panStart = {
-    x: e.clientX, y: e.clientY,
-    cx: view.view.cx, cy: view.view.cy, // 记的是"当前视野中心"，两种居中模式下都对
-    // 拖动过程中朝向可能变（随朝向旋转模式），按"按下那一刻"的角度换算，手感才稳
-    rot: view.view.rot || 0,
-    scale: view.view.scale || 1,
-  };
-  panBase = null;
-  panMoved = false;
-  document.body.classList.add('panning');
-  api.miniPing();
-  api.miniProbe({ ev: 'pan-begin', ctrl: e.ctrlKey, meta: e.metaKey, scale: panStart.scale, rot: panStart.rot });
-  // 位置由主进程轮询真实光标后推送（见 main.js startMiniPan）：
-  // 透明窗口上 setPointerCapture 不可靠，光标一离开 300px 圆盘事件就断，表现为"地图只动一点点"
-  api.miniPanStart().then((base) => { panBase = base || null; }).catch(() => {});
 }
 
 /**
@@ -670,23 +640,13 @@ function endMapPan(e) {
   // 免得因为 pointerId 对不上而卡在平移状态
   if (!mapPanning) return;
   mapPanning = false;
-  panPointerId = null;
+  panStart = null;
   panBase = null;
   document.body.classList.remove('panning');
   api.miniPanEnd();
   api.miniProbe({ ev: 'pan-end', moved: panMoved });
   panMoved = false;
   if (e && e.pointerId != null) { try { document.getElementById('mini-root').releasePointerCapture(e.pointerId); } catch {} }
-}
-
-/** 视野偏移归零（Ctrl + 双击） */
-function resetPanOffset() {
-  panOffset.x = 0;
-  panOffset.y = 0;
-  pendingCenter = null;
-  api.miniProbe({ ev: 'pan-reset' });
-  if (view.player) centerOnPlayer(false);
-  else centerOnMap(savedMiniScale());
 }
 
 document.body.addEventListener('pointerdown', (e) => {

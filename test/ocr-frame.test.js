@@ -5,12 +5,12 @@ const assert = require('node:assert/strict');
 const { getOcrFrameLayout, getRaidExtractBox, prepareOcrFrame, centerOcrFrame, prepareTraderOcrFrame, mapOcrBox } = require('../src/ocr-frame');
 
 const resolutions = [
-  { width: 1920, height: 1080, scaledWidth: 1920, canvas: 1920, offsetX: 0, hud: [1305, 0, 615, 561] },
-  { width: 2560, height: 1440, scaledWidth: 1920, canvas: 1920, offsetX: 0, hud: [1740, 0, 820, 748] },
-  { width: 3840, height: 2160, scaledWidth: 1920, canvas: 1920, offsetX: 0, hud: [2610, 0, 1230, 1122] },
-  { width: 2560, height: 1080, scaledWidth: 2560, canvas: 1920, offsetX: 320, hud: [1945, 0, 615, 561] },
-  { width: 3440, height: 1440, scaledWidth: 2580, canvas: 1920, offsetX: 330, hud: [2620, 0, 820, 748] },
-  { width: 1920, height: 1200, scaledWidth: 1728, canvas: 1728, offsetX: 0, hud: [1237, 0, 683, 623] },
+  { width: 1920, height: 1080, scaledWidth: 1920, canvas: 1920, offsetX: 0, hud: [1305, 0, 615, 720] },
+  { width: 2560, height: 1440, scaledWidth: 1920, canvas: 1920, offsetX: 0, hud: [1740, 0, 820, 960] },
+  { width: 3840, height: 2160, scaledWidth: 1920, canvas: 1920, offsetX: 0, hud: [2610, 0, 1230, 1440] },
+  { width: 2560, height: 1080, scaledWidth: 2560, canvas: 1920, offsetX: 320, hud: [1945, 0, 615, 720] },
+  { width: 3440, height: 1440, scaledWidth: 2580, canvas: 1920, offsetX: 330, hud: [2620, 0, 820, 960] },
+  { width: 1920, height: 1200, scaledWidth: 1728, canvas: 1728, offsetX: 0, hud: [1237, 0, 683, 800] },
 ];
 
 function createImage(width, height, operations) {
@@ -34,7 +34,7 @@ for (const { width, height, scaledWidth, canvas, offsetX, hud } of resolutions) 
     assert.deepEqual(getRaidExtractBox(width, height), { x, y, w, h });
     assert.equal(x + w, width);
     assert.deepEqual(getRaidExtractBox(layout.scaledWidth, layout.height), {
-      x: scaledWidth - 615, y: 0, w: 615, h: 561,
+      x: scaledWidth - 615, y: 0, w: 615, h: 720,
     });
     const operations = [];
     const source = createImage(width, height, operations);

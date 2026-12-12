@@ -159,7 +159,7 @@ function pickWindowsAsset(assets) {
     return s;
   };
   list.sort((a, b) => score(b.name) - score(a.name));
-  return score(list[0].name) > 0 ? list[0] : list[0];
+  return list[0];
 }
 
 /**
@@ -216,12 +216,16 @@ function normalizeRelease(release, currentVersion, opts) {
   }
 
   const asset = pickWindowsAsset(release.assets);
+  const deltaName = `AquaMap-${current}-to-${latest}-win-x64.delta`;
+  const delta = Array.isArray(release.assets) && release.assets.find(a => a?.name === deltaName && a.size > 0 && a.size < asset?.size);
+  const deltaHash = delta && findSha256(String(release.body || '').split('\n').filter(l => l.includes(deltaName)).join('\n'), deltaName);
   return {
     ok: true,
     latest,
     current,
     hasUpdate: compareVersions(latest, current) > 0,
     asset: asset || null,
+    ...(deltaHash ? { delta: { ...delta, sha256: deltaHash } } : {}),
     // CI 以后会单独上传 latest.json；拿不到就从正文里找
     sha256: findSha256(release.body, asset && asset.name),
     notes: String(release.body || ''),
@@ -239,9 +243,9 @@ function validateUpdateUrl(target, base) {
   return url;
 }
 
-function requestNode(url, headers, timeoutMs) {
+function requestNode(url, headers, timeoutMs, signal) {
   return new Promise((resolve, reject) => {
-    const req = https.request(url, { method: 'GET', headers, rejectUnauthorized: true }, res => {
+    const req = https.request(url, { method: 'GET', headers, signal, rejectUnauthorized: true }, res => {
       clearTimeout(timer);
       resolve({ statusCode: res.statusCode, headers: res.headers, body: res });
     });
@@ -253,14 +257,14 @@ function requestNode(url, headers, timeoutMs) {
   });
 }
 
-async function requestElectron(netFetch, url, headers, timeoutMs) {
+async function requestElectron(netFetch, url, headers, timeoutMs, signal) {
   const controller = new AbortController();
   const resetTimeout = () => setTimeout(() => controller.abort(), timeoutMs);
   let timer = resetTimeout();
   let response;
   try {
     response = await netFetch(url.href, { method: 'GET', headers, redirect: 'manual',
-      credentials: 'omit', cache: 'no-store', bypassCustomProtocolHandlers: true, signal: controller.signal });
+      credentials: 'omit', cache: 'no-store', bypassCustomProtocolHandlers: true, signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal });
     if (!response.status) throw new Error('opaque-response');
   } catch (error) {
     clearTimeout(timer);
@@ -292,12 +296,21 @@ async function requestElectron(netFetch, url, headers, timeoutMs) {
 /** 每一跳都验证白名单。传入 Electron net.fetch 时优先走 Chromium 系统代理及证书链。 */
 // Electron 33 的 fetch 无法取得部分 manual 重定向响应。ClientRequest 的 redirect
 // 事件能在发送下一跳之前拿到 Location，仍使用 Windows 信任链与代理。
-function requestElectronRedirect(netRequest, url, headers, timeoutMs) {
+function requestElectronRedirect(netRequest, url, headers, timeoutMs, signal) {
   return new Promise((resolve, reject) => {
     const req = netRequest({ url: url.href, method: 'GET', redirect: 'manual',
       credentials: 'omit', useSessionCookies: false, headers });
     let timer;
     let reply;
+    const abort = () => {
+      clearTimeout(timer);
+      const error = new Error('cancelled');
+      if (reply) reply.destroy(error);
+      else reject(error);
+      req.abort();
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    req.once('close', () => signal?.removeEventListener('abort', abort));
     const expire = () => {
       const error = new Error('timeout');
       if (reply) reply.destroy(error);
@@ -335,22 +348,23 @@ function requestElectronRedirect(netRequest, url, headers, timeoutMs) {
   });
 }
 
-async function request(target, { netFetch, netRequest, timeoutMs = 15000 } = {}) {
+async function request(target, { netFetch, netRequest, signal, timeoutMs = 15000 } = {}) {
   let url = validateUpdateUrl(target);
   const headers = {
     'User-Agent': USER_AGENT,
     Accept: 'application/vnd.github+json, application/octet-stream',
   };
   for (let hops = 0; ; hops++) {
+    signal?.throwIfAborted();
     let response;
     if (netFetch) {
-      try { response = await requestElectron(netFetch, url, headers, timeoutMs); }
+      try { response = await requestElectron(netFetch, url, headers, timeoutMs, signal); }
       catch (error) {
-        if (!netRequest) throw error;
-        response = await requestElectronRedirect(netRequest, url, headers, timeoutMs);
+        if (!netRequest || signal?.aborted) throw error;
+        response = await requestElectronRedirect(netRequest, url, headers, timeoutMs, signal);
       }
     }
-    response ??= await requestNode(url, headers, timeoutMs);
+    response ??= await requestNode(url, headers, timeoutMs, signal);
     const { statusCode, body } = response;
     if (statusCode < 300 || statusCode >= 400 || !response.headers.location) return response;
     body.destroy();
@@ -412,7 +426,7 @@ async function downloadAsset(url, dest, opts = {}) {
   try { fs.rmSync(part, { force: true }); } catch {}
   let fh = null;
   try {
-    const res = await request(url, { timeoutMs: opts.timeoutMs || 30000, netFetch: opts.netFetch, netRequest: opts.netRequest });
+    const res = await request(url, { timeoutMs: opts.timeoutMs || 30000, signal: opts.signal, netFetch: opts.netFetch, netRequest: opts.netRequest });
     if (res.statusCode !== 200) {
       res.body.destroy();
       return { ok: false, error: 'http-' + res.statusCode };
@@ -420,12 +434,22 @@ async function downloadAsset(url, dest, opts = {}) {
     const total = res.headers['content-encoding'] && res.headers['content-encoding'] !== 'identity'
       ? 0 : Number(res.headers['content-length']) || 0;
     const hash = crypto.createHash('sha256');
-    let got = 0;
+    let got = 0, lastGot = 0, lastAt = Date.now(), speed = 0;
+    const cancel = () => res.body.destroy(new Error('cancelled'));
+    opts.signal?.addEventListener('abort', cancel, { once: true });
     try {
+      opts.signal?.throwIfAborted();
       fh = fs.openSync(part, 'w');
       for await (const chunk of res.body) {
+        opts.signal?.throwIfAborted();
         got += chunk.length;
-        if (total && got > total * 1.05 + 1024) throw new Error('size-mismatch');
+        const now = Date.now();
+        if (now - lastAt >= 350 || got === total) {
+          speed = Math.round((got - lastGot) * 1000 / Math.max(1, now - lastAt));
+          lastGot = got;
+          lastAt = now;
+        }
+        if ((opts.expectedSize && got > opts.expectedSize) || (total && got > total * 1.05 + 1024)) throw new Error('size-mismatch');
         hash.update(chunk);
         let offset = 0;
         while (offset < chunk.length) {
@@ -434,13 +458,15 @@ async function downloadAsset(url, dest, opts = {}) {
           offset += written;
         }
         if (onProgress) {
-          try { onProgress({ got, total }); } catch {}
+          try { onProgress({ got, total, speed }); } catch {}
         }
       }
     } finally {
+      opts.signal?.removeEventListener('abort', cancel);
       res.body.destroy();
     }
-    if (total && got !== total) throw new Error('size-mismatch');
+    opts.signal?.throwIfAborted();
+    if ((total && got !== total) || (opts.expectedSize && got !== opts.expectedSize)) throw new Error('size-mismatch');
     fs.closeSync(fh);
     fh = null;
     const sha256 = hash.digest('hex');
@@ -454,7 +480,7 @@ async function downloadAsset(url, dest, opts = {}) {
   } catch (e) {
     if (fh !== null) { try { fs.closeSync(fh); } catch {} }
     try { fs.rmSync(part, { force: true }); } catch {}
-    return { ok: false, error: (e && e.message) || 'download-failed' };
+    return { ok: false, error: opts.signal?.aborted ? 'cancelled' : (e && e.message) || 'download-failed' };
   }
 }
 
@@ -472,7 +498,43 @@ function verifyFile(file) {
   } catch { return null; }
 }
 
+function proxyConfig(mode = 'system', address = '') {
+  if (mode === 'system' || mode === 'direct') return { mode };
+  const text = String(address).trim();
+  if (mode !== 'manual' || !/^(?:https?|socks5):\/\/(?:\[[\da-f:]+\]|[\w.-]+):\d{1,5}\/?$/i.test(text)) throw new Error('invalid-proxy');
+  let url;
+  try { url = new URL(text); } catch { throw new Error('invalid-proxy'); }
+  const port = Number(text.match(/:(\d+)\/?$/)[1]);
+  if (!port || port > 65535) throw new Error('invalid-proxy');
+  return { mode: 'fixed_servers', proxyRules: `${url.protocol}//${url.hostname}:${port}` };
+}
+
+async function downloadRelease(release, dest, root, opts) {
+  const { restoreZip } = require('./update-delta');
+  const { delta, asset, sha256, current: from, latest: to } = release;
+  if (!sha256) return { ok: false, error: 'missing-hash' };
+  const get = (file, expectedSha256, layer, target) => downloadAsset(file.browser_download_url, target, {
+    ...opts, expectedSha256, expectedSize: file.size, onProgress: p => opts.onProgress?.({ ...p, total: p.total || file.size, layer }),
+  });
+  if (delta && root) {
+    const patch = dest + '.delta';
+    try {
+      const result = await get(delta, delta.sha256, 'delta', patch);
+      if (!result.ok) throw new Error(result.error);
+      opts.onProgress?.({ layer: 'verify' });
+      await restoreZip({ delta: patch, dest, root, from, to, sha256, size: asset.size, signal: opts.signal });
+      return { ok: true, path: dest, sha256, size: asset.size, incremental: true };
+    } catch (error) {
+      if (opts.signal?.aborted) return { ok: false, error: 'cancelled' };
+      opts.onFallback?.(error.message);
+    } finally { await fs.promises.unlink(patch).catch(() => {}); }
+  }
+  opts.onProgress?.({ got: 0, total: asset.size, layer: 'full' });
+  return get(asset, sha256, 'full', dest);
+}
+
 module.exports = {
+  proxyConfig, downloadRelease,
   OWNER, REPO, API_LATEST, RELEASES_PAGE,
   parseVersion, compareVersions, pickWindowsAsset, findSha256,
   normalizeRelease, checkLatest, downloadAsset, verifyFile,

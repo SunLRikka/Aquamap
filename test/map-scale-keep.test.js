@@ -99,6 +99,6 @@ test('雷达切图/回退视野时恢复该图的倍率，而不是永远回标�
   assert.match(mini, /centerOnMap\(miniScales\.get\(detail\.id\)\)/, '雷达换图后没恢复该图倍率');
   assert.match(mini, /function savedMiniScale\(\)/, '缺少 savedMiniScale');
   // "没有玩家"的几个回退路径也要用记录，否则切图后一推送就被打回标准视野
-  const hits = mini.match(/centerOnMap\(savedMiniScale\(\)\)/g) || [];
-  assert.ok(hits.length >= 3, `只有 ${hits.length} 处回退用了记录，应该至少 3 处`);
+  assert.match(mini, /view\.clearPlayer\(\);[\s\S]{0,240}centerOnMap\(savedMiniScale\(\)\)/, '新局清除角色后必须恢复倍率');
+  assert.match(mini, /if \(!view\.player\) \{ centerOnMap\(savedMiniScale\(\)\); return; \}/, '窗口缩放后必须恢复倍率');
 });

@@ -163,3 +163,26 @@ test('服务端：脏数据被过滤，连接照常（不崩、不断）', async
     await new Promise((r) => srv.close(r));
   }
 });
+
+
+test('任务计划支持迟到加入、取消目标和携带状态，清空后不残留', async () => {
+  const { srv, url } = await start();
+  const { p: a, w } = await join(url, { nick: 'A', pid: 'peerAAAA' });
+  let b;
+  try {
+    assert.ok(w.caps.includes('quest-plan'));
+    const plan = { map: 'shoreline', hidden: ['obj-1'], carried: ['k:key01|key02'] };
+    a.send({ t: 'quests', ids: [T1], plan });
+    await a.none('peer-quests');
+    const late = await join(url, { nick: 'B', pid: 'peerBBBB' });
+    b = late.p;
+    assert.deepEqual(late.w.peers[0].plan, plan);
+    a.send({ t: 'quests', ids: [T1], plan: { ...plan, hidden: ['obj-2', 'obj-2', '<bad>'], carried: [] } });
+    assert.deepEqual((await b.next('peer-quests')).plan, { ...plan, hidden: ['obj-2'], carried: [] });
+    a.send({ t: 'quests', ids: [T1] });
+    assert.equal((await b.next('peer-quests')).plan, undefined);
+  } finally {
+    a.close(); b?.close();
+    await new Promise(r => srv.close(r));
+  }
+});

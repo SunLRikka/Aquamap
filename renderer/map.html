@@ -169,6 +169,8 @@
     </main>
 
     <aside id="quest-panel" class="quest-panel">
+      <div id="quest-grip" role="separator" aria-orientation="vertical" aria-label="调整任务栏宽度" tabindex="0"></div>
+      <button id="quest-restore" type="button" hidden>恢复本次跳过的所有目标</button>
       <div class="quest-head">
         <span class="quest-title">任务</span>
         <button id="quest-log-sync" class="quest-log-sync active" title="日志识别任务：默认开启。自动读游戏日志里的任务通知，按当前模式同步任务栏和任务线；点一下可暂停/恢复">日志识别任务</button>
@@ -213,6 +215,7 @@
           <span class="qcarry-title">本图要带</span>
           <span id="qcarry-count" class="qcarry-count"></span>
           <select id="qcarry-member" aria-label="本图要带视角" hidden></select>
+          <button id="qcarry-reset" type="button" hidden>重置我已带</button>
           <span id="qcarry-caret" class="qcarry-caret">▾</span>
         </div>
         <div id="qcarry-body" class="qcarry-body"></div>
@@ -562,11 +565,18 @@
            主进程照旧读它们，手改配置文件仍然生效。
            「下载并安装」平时 hidden，只有真发现新版本时才出现 —— 它不是常驻控件。
            更新说明（#upd-notes）留在下面单独一块：它只在有新版时出现，塞进这一排会把行撑高。 -->
+      <div class="upd-row" data-sec="update">
+        <label for="set-update-proxy">更新网络</label>
+        <select id="set-update-proxy"><option value="system">跟随系统代理</option><option value="manual">手动代理</option><option value="direct">直连</option></select>
+        <input type="text" id="set-update-address" aria-label="更新代理地址" placeholder="http://127.0.0.1:7897 或 socks5://主机:端口" hidden>
+      </div>
       <div class="settings-update-bar" data-sec="update">
         <span id="upd-current" class="upd-current">当前版本 -</span>
         <span id="upd-status" class="hint" role="status"></span>
         <button type="button" id="upd-check" title="立刻检查一次（会联网）">检查更新</button>
         <button type="button" id="upd-download" hidden>下载并安装</button>
+        <progress id="upd-progress" hidden aria-label="更新下载进度"></progress>
+        <button type="button" id="upd-cancel" hidden>取消</button>
         <button type="button" id="upd-page" title="在浏览器里打开发布页，自己下载">打开发布页</button>
       </div>
       <div id="upd-notes" class="upd-notes" hidden></div>

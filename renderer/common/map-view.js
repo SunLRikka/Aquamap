@@ -2111,8 +2111,12 @@ export class MapView {
     this.questItems = Array.isArray(items) ? items : [];
     // 队友勾选任务的图例项：每人一个开关（id = quest:peer:<peerId>）
     const byPeer = new Map();
+    const counted = new Set();
     for (const it of this.questItems) {
       for (const pid of it.peers || []) {
+        const key = `${pid}:${it.id}`;
+        if (counted.has(key)) continue;
+        counted.add(key);
         if (!pid) continue;
         const cur = byPeer.get(pid) || { id: pid, count: 0 };
         cur.count += 1;

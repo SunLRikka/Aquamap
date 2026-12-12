@@ -56,6 +56,11 @@ test('overlay 文件存在且结构合法', () => {
         for (const e of list) {
           assert.ok(['pmc', 'scav', 'shared', 'pmc/scav'].includes(e.faction), `${e.id} faction 非法: ${e.faction}`);
           assert.ok(Number.isFinite(e.position.x) && Number.isFinite(e.position.z), `${e.id} 缺坐标`);
+          if (e.pointOnly) {
+            assert.deepEqual(e.outline, []);
+            assert.ok(e.note && Number.isFinite(e.position.y));
+            continue;
+          }
           assert.strictEqual(e.outline.length, 4, `${e.id} 轮廓应该是 4 个角`);
           for (const c of e.outline) assert.ok(Number.isFinite(c.x) && Number.isFinite(c.z), `${e.id} 轮廓坐标非法`);
           assert.ok(Number.isFinite(e.top) && Number.isFinite(e.bottom), `${e.id} 缺 top/bottom`);
@@ -76,7 +81,10 @@ test('加载后灯塔撤离点包含载具撤离点（上游缺失的点位被�
   const stat = md.manualStats();
   // 上游会不定时自己补齐（补齐时用的是它自己的 id），所以不能写死 "+5"，
   // 只要求：合进来的条数 == 实际 applied，且没被重复插
-  assert.strictEqual(lh.extracts.length, before + stat.applied, `合并后应为 ${before}+${stat.applied} 条`);
+  const added = lh.extracts.filter(e => !raw.extracts.some(orig => orig.id === e.id)).length;
+  assert.strictEqual(lh.extracts.length, before + added);
+  assert.ok(stat.applied >= added);
+  assert.ok(md.getByKey('terminal').extracts.some(e => e.name === '野牛登陆艇'));
   assert.strictEqual(lh.transits.length, raw.transits.length, '转移点不该被动到');
 
   const vex = lh.extracts.find((e) => /载具撤离点/.test(e.name));

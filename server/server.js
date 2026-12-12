@@ -255,6 +255,7 @@ function createRoomServer(opts = {}) {
     if (peer.memberColor != null) out.memberColor = peer.memberColor;
     // 勾选的任务：随成员信息一起发（新加入的人立刻就能看到，不用等下一次变更）
     if (peer.quests && peer.quests.length) out.quests = peer.quests;
+    if (peer.plan) out.plan = peer.plan;
     return out;
   }
 
@@ -480,8 +481,9 @@ function createRoomServer(opts = {}) {
     const ids = P.sanitizeQuests(m);
     if (!ids) return;
     peer.quests = ids.length ? ids : null;
+    peer.plan = P.sanitizeQuestPlan(m.plan);
     // 不回给发送者本人：他自己就有这份勾选
-    broadcast(peer.room, { t: 'peer-quests', id: peer.id, ids }, peer.id);
+    broadcast(peer.room, { t: 'peer-quests', id: peer.id, ids, ...(peer.plan ? { plan: peer.plan } : {}) }, peer.id);
   }
 
   function onMessage(ws, raw) {

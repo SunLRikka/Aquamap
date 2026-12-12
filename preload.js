@@ -37,7 +37,6 @@ contextBridge.exposeInMainWorld('api', {
   // pointermove/指针捕获不可靠，光标一离开圆盘就断）
   miniDragStart: () => ipcRenderer.invoke('mini:drag-start'),
   miniDragEnd: () => ipcRenderer.invoke('mini:drag-end'),
-  miniPanStart: () => ipcRenderer.invoke('mini:pan-start'),
   miniPanEnd: () => ipcRenderer.invoke('mini:pan-end'),
   onMiniPanBegin: (cb) => {
     const h = (_e, p) => cb(p);
@@ -99,6 +98,7 @@ contextBridge.exposeInMainWorld('api', {
   // ---- 自动更新（用户 2026-12-01）----
   // 查：force=true 忽略"6 小时内查过"的限制（用户手动点按钮时用）
   checkUpdate: (opts) => ipcRenderer.invoke('update:check', opts),
+  cancelUpdate: () => ipcRenderer.invoke('update:cancel'),
   downloadUpdate: () => ipcRenderer.invoke('update:download'),
   applyUpdate: () => ipcRenderer.invoke('update:apply'),
   getUpdateState: () => ipcRenderer.invoke('update:status'),
@@ -214,6 +214,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   // 房间联机（v2.0，默认关）
   roomTest: (cfg) => ipcRenderer.invoke('room:test', cfg),
+  roomQuestPlan: plan => ipcRenderer.invoke('room:quest-plan', plan),
   roomStatus: () => ipcRenderer.invoke('room:status'),
   roomReconnect: () => ipcRenderer.invoke('room:reconnect'),
   roomLeave: () => ipcRenderer.invoke('room:leave'),

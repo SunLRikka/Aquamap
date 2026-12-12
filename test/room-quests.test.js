@@ -185,7 +185,7 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
 
   // 客户端（主进程侧）
   const rc = read('src/room-client.js');
-  assert.ok(rc.includes('sendQuests(ids)') && rc.includes('flushQuests()'), '要有整份发送');
+  assert.ok(rc.includes('sendQuests(ids, plan)') && rc.includes('flushQuests()'), '要有整份发送');
   assert.ok(rc.includes("case 'peer-quests'"), '要收队友的勾选');
   assert.ok(rc.includes('this.flushQuests();'), '欢迎回来要补发一次');
   assert.ok(rc.includes('shareQuests'), '设置项要接上');
@@ -229,4 +229,39 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
   const mm = read('renderer/minimap.js');
   assert.ok(mm.includes('questCfg.peerQuests'), '雷达也要画队友勾选的任务');
   assert.ok(html.includes('id="set-room-quests"'), '设置页要有"共享勾选任务"开关');
+});
+
+test('队友只更新计划也要广播，旧服务端仅发送任务，清空计划覆盖旧状态', () => {
+  const { RoomClient } = require('../src/room-client');
+  const client = new RoomClient({ onLog() {} });
+  const sent = [];
+  client.ws = { readyState: 1, send: data => sent.push(JSON.parse(data)) };
+  client.cfg = { shareQuests: true };
+  client.state.caps = ['quests'];
+  const plan = { map: 'shoreline', hidden: ['second'], carried: ['i:water'] };
+  client.sendQuests([T1], plan);
+  assert.equal(sent.at(-1).plan, undefined);
+  client.state.caps.push('quest-plan');
+  client.sendQuests([T1], { ...plan, hidden: [] });
+  client.sendQuests([T1], plan);
+  assert.deepEqual(sent.at(-1).plan, plan);
+  client.state.peers = [{ id: 'friend', nick: 'B' }];
+  const receive = data => client.onMessage(JSON.stringify({ t: 'peer-quests', id: 'friend', ids: [T1], ...data }));
+  receive({ plan });
+  assert.deepEqual(client.snapshot().peers[0].plan, plan);
+  receive({});
+  assert.equal(client.snapshot().peers[0].plan, undefined);
+});
+
+test('同一任务逐目标合并，取消仅隐藏本人地点，宽度受视口限制', async () => {
+  const { questLocationGroups, questPanelWidth } = await import('../renderer/common/quest-filter.js');
+  const task = { objectives: ['a','b','c'].map((id, x) => ({ id, type: 'visit', zones: [{ map: 'shore', x, z: 0 }] })) };
+  const hidden = new Map([['', new Set(['b'])], ['friend', new Set(['a'])]]);
+  const groups = () => questLocationGroups(task, 'shore', ['', 'friend'], hidden, true);
+  assert.deepEqual(groups().map(g => [...g.owners]), [[''], ['friend'], ['', 'friend']]);
+  hidden.get('friend').add('b');
+  assert.deepEqual(groups().flatMap(g => g.zones.map(z => z.x)), [0,2]);
+  assert.equal(questPanelWidth(900, 800), 520);
+  assert.equal(questPanelWidth(-5, 1920), 260);
+  assert.equal(questPanelWidth(900, 1920), 720);
 });

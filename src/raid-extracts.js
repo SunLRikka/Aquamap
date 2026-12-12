@@ -5,8 +5,8 @@
 const { getRaidExtractBox } = require('./ocr-frame');
 
 const TITLE = /^(?:(?:找到|寻找|查看|前往|定位)?撤离点(?:列表)?|(?:find\s+the\s+|find\s+|available\s+)?(?:extraction|exfil)\s+(?:points?|zones?))\s*[:：]?$/i;
-const SLOT = /^(?:exfil|exit|撤离点?)\s*#?\s*(?:\d{2}|\d(?=\D|$))\s*[:：.\-]?\s*/i;
-const TRANSIT = /^(?:(?:转移点?|转场点?)\s*#?\s*\d+|transit\b)/i;
+const SLOT = /^(?:exfil|exit|撤离点?)\s*#?\s*(?:[0-9OD]\d|\d(?=\D|$))\s*[:：.\-]?\s*/i;
+const TRANSIT = /^(?:(?:转移点?|转场点?)\s*#?\s*[DO]?\d+|transit\b)/i;
 const TIMER = /\s+[\d?]{1,2}:[\d?]{2}:[\d?]{2}$/;
 const HUD_BY_EXTRACT = require('../data/raid-extract-hud.json');
 const LABELS = [
@@ -14,9 +14,27 @@ const LABELS = [
   ['conditional', /(?:[?？]{2,}|[?]{1,2}:[?]{2}:[?]{2}|条件未满足|需要条件|有条件|conditional|requirements?)$/i],
   ['available', /(?:可通行|可撤离|已开放|已激活|available|open|active)$/i],
 ];
-const NAME_ANNOTATION = /\s*[（(](?:合作撤离点?|信号弹|载具撤离点?|交互撤离点?)[）)]\s*$/;
+const NAME_ANNOTATION = /\s*[（(](?:合作(?:撤离点?)?|联合撤离点?|信号弹|载具(?:撤离点?)?|车辆撤离点?|交互撤离点?)[）)]\s*$/;
 const trimSeparators = text => text.trim().replace(/[\s:：|\[\]【】]+$/g, '');
 const nameKey = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[\s‐‑–—·]+/g, '').replace(/-/g, '');
+
+// Generate aliases only from destinations present on this map. Keep numeric bunker codes exact.
+function hudAliases(value) {
+  const bare = value.replace(NAME_ANNOTATION, '').trim();
+  const aliases = new Set([value, bare]);
+  if (/^EMERCOM\s*检查站$/i.test(bare)) aliases.add('Emercom 检查点');
+  if (bare === '医疗区电梯') aliases.add('医疗电梯');
+  if (bare === '库房密闭门') aliases.add('仓库密闭门');
+  if (bare.startsWith('走私者地堡')) aliases.add(bare.replace('走私者地堡', '走私者的地堡'));
+  if (bare === '通往军事基地的载具撤离点') aliases.add('通往军事基地的路');
+  if (/载具撤离点$/.test(bare)) aliases.add(bare.replace(/载具撤离点$/, ''));
+  const road = /^(?:(?:通往|前往)(.+?)的路|(.+?)之路)$/.exec(bare);
+  if (road) {
+    const target = road[1] || road[2];
+    for (const v of [`通往${target}的路`, `前往${target}的路`, `${target}之路`]) aliases.add(v);
+  }
+  return aliases;
+}
 
 function nameIndex(extracts, faction) {
   const names = new Map();
@@ -24,9 +42,10 @@ function nameIndex(extracts, faction) {
     if (typeof extract?.id !== 'string' || !extract.id) continue;
     const aliases = Array.isArray(extract.aliases) ? extract.aliases : [];
     const hud = Object.hasOwn(HUD_BY_EXTRACT, extract.id) ? HUD_BY_EXTRACT[extract.id] : null;
-    for (const value of [extract.name, extract.nameEn, ...aliases, ...(hud?.aliases || [])]) {
+    for (const value of [extract.name, extract.nameEn, extract.enName, ...aliases, ...(hud?.aliases || [])]) {
       if (typeof value !== 'string') continue;
-      for (const key of [nameKey(value), nameKey(value.replace(NAME_ANNOTATION, ''))]) {
+      for (const alias of hudAliases(value)) {
+        const key = nameKey(alias);
         if (!key) continue;
         if (!names.has(key)) names.set(key, new Map());
         names.get(key).set(extract.id, { extract, hud });
@@ -39,6 +58,11 @@ function nameIndex(extracts, faction) {
     if (matches.length === 1) return [key, matches[0].extract];
     const preferred = matches.filter(({ extract, hud }) => side === 'pmc' || side === 'scav'
       ? extract.faction === side : hud?.preferWhenFactionUnknown);
+    // Some maps have two IDs for the same localized name. Do not resolve arbitrary collisions.
+    if (!preferred.length && !['pmc', 'scav'].includes(side) && matches.length === 2 &&
+        matches.some(m => m.extract.faction === 'scav') && matches[0].extract.name === matches[1].extract.name) {
+      preferred.push(...matches.filter(m => m.extract.faction === 'pmc'));
+    }
     return [key, preferred.length === 1 ? preferred[0].extract : null];
   }));
 }
@@ -60,8 +84,25 @@ function lineBox(line, roi) {
   return { left, right, top, bottom, cy: (top + bottom) / 2 };
 }
 
-function matchName(text, names) {
-  const lookup = value => names.get(nameKey(value)) || names.get(nameKey(value.replace(NAME_ANNOTATION, '')));
+// Only anchored HUD rows can lose one Han character or contain a lookalike.
+// Multiple candidates, changed digits and ambiguous exact aliases stay unresolved.
+function nearName(text, names) {
+  const key = nameKey(text.replace(NAME_ANNOTATION, ''));
+  if (names.has(key) || key.length < 3 || !/^[\p{Script=Han}]+$/u.test(key)) return null;
+  const same = (a, b) => ['往住任', '关美', '路略', '站战', '桥侨', '撤澈', '门们', '离高', '通道', '隧遂', '私和', '塔搭', '岸崖', '车东', '林休'].some(group => group.includes(a) && group.includes(b));
+  const found = new Set();
+  for (const [candidate, extract] of names) {
+    if (candidate.length < key.length || candidate.length > key.length + 1 || !/^[\p{Script=Han}]+$/u.test(candidate)) continue;
+    let i = 0;
+    while (i < key.length && key[i] === candidate[i]) i++;
+    if (candidate.length === key.length && !same(candidate[i], key[i])) continue;
+    if (candidate.slice(i + 1) === key.slice(i + (candidate.length === key.length ? 1 : 0))) found.add(extract);
+  }
+  return found.size === 1 ? [...found][0] : null;
+}
+
+function matchName(text, names, fuzzy = false) {
+  const lookup = value => names.get(nameKey(value)) || names.get(nameKey(value.replace(NAME_ANNOTATION, ''))) || (fuzzy && nearName(value, names));
   const exact = lookup(text);
   if (exact) return { extract: exact };
   for (const [status, pattern] of LABELS) {
@@ -75,6 +116,25 @@ function matchName(text, names) {
   }
   const withoutTimer = lookup(text.replace(TIMER, ''));
   return withoutTimer ? { extract: withoutTimer } : null;
+}
+
+// Transit destinations have their own namespace. A matching place name must never
+// make an exit available, even when the prefix and name arrive as separate boxes.
+function recognizeTransits(lines, transits = []) {
+  const aliases = transits.map(t => {
+    const target = (t.description || '').replace(/^(?:前往|通往)/, '').replace(/[?？]$/, '');
+    return { ...t, name: t.description, aliases: target ? [target, '通往' + target, '前往' + target] : [] };
+  });
+  const names = nameIndex(aliases);
+  const ids = new Set();
+  for (const prefix of lines.filter(l => TRANSIT.test(l.text))) {
+    const rest = prefix.text.replace(TRANSIT, '').replace(/^\s*[:：]?\s*/, '');
+    const text = rest || lines.find(l => l.left >= prefix.right - (prefix.bottom - prefix.top) * .8 && nearbyRow(l, prefix) && !TRANSIT.test(l.text))?.text;
+    if (!text) continue;
+    const hit = matchName(text.replace(/^\d(?=前往|通往)/, '').replace(/[?？]$/, ''), names, true);
+    if (hit) ids.add(hit.extract.id);
+  }
+  return [...ids];
 }
 
 function colorStatus(box, pixels, width) {
@@ -105,7 +165,7 @@ function nearbyRow(a, b) {
  * and both its boxes and BGRA pixels use crop-local coordinates.
  * [] means there was no trustworthy result. The caller keeps the last good list.
  */
-async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, faction, ocrBox } = {}) {
+async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, faction, ocrBox, transits, onTransits } = {}) {
   const fullRoi = getRaidExtractBox(width, height);
   if (!fullRoi || !Array.isArray(extracts) || typeof ocrBox !== 'function') return [];
   if (origin != null && (!Number.isFinite(origin.x) || !Number.isFinite(origin.y))) return [];
@@ -125,6 +185,7 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
   }
   const titles = lines.filter(line => TITLE.test(line.text));
   const transitRows = lines.filter(line => TRANSIT.test(line.text));
+  if (transitRows.length) onTransits?.(recognizeTransits(lines, transits));
   const transitTop = Math.min(Infinity, ...transitRows.map(line => line.cy - (line.bottom - line.top) / 2));
   const slots = lines.filter(line => SLOT.test(line.text) && !line.text.replace(SLOT, '').trim());
   const matches = [];
@@ -139,7 +200,7 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
     const text = trimSeparators(line.text.replace(SLOT, ''));
     // A separately detected prefix can overlap the name and leave its last
     // digit at the start of the name crop.
-    const match = matchName(text, names) || (prefix && matchName(text.replace(/^\d\s*(?=\p{Script=Han})/u, ''), names));
+    const match = matchName(text, names, slot && line.confidence >= 0.86) || (prefix && matchName(text.replace(/^\d\s*(?=\p{Script=Han}|ZB-)/u, ''), names));
     if (!match) continue;
     const heading = titles.some(title => title.cy < line.cy && line.cy - title.cy <= roi.h * 0.93);
     const statusColumns = lines.flatMap(other => {
@@ -161,7 +222,22 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
     const knownRequirement = (slot || heading) && annotated;
     const status = explicit || (color === 'neutral' ? (conditional ? 'conditional' : 'available') : color)
       || (knownRequirement ? 'conditional' : null);
-    matches.push({ ...line, id: extract.id, status, anchored: slot || heading });
+    matches.push({ ...line, id: extract.id, status, conditional, numbered: slot, anchored: slot || heading });
+  }
+  // Clouds can fill the entire glyph box with white. Require a numbered row,
+  // two independently colored rows and bright pixels before accepting white-on-white.
+  if (hasPixels && titles.length && matches.filter(m => m.status && m.numbered).length >= 2) {
+    for (const m of matches) {
+      if (m.status || !m.numbered || m.confidence < 0.92) continue;
+      let white = 0, shadow = 0;
+      for (let y = m.top; y < m.bottom; y++) for (let x = m.left; x < m.right; x++) {
+        const i = (y * width + x) * 4;
+        if (Math.min(pixels[i], pixels[i+1], pixels[i+2]) >= 175) white++;
+        if (Math.max(pixels[i], pixels[i+1], pixels[i+2]) < 150) shadow++;
+      }
+      const area = (m.bottom - m.top) * (m.right - m.left);
+      if (white > area * .70 && shadow > area * .015) m.status = m.conditional ? 'conditional' : 'available';
+    }
   }
   const statusById = new Map();
   for (const match of matches) {
@@ -177,4 +253,4 @@ async function recognizeRaidExtracts({ width, height, origin, pixels, extracts, 
   return [...statusById].flatMap(([id, status]) => status ? [{ id, status }] : []);
 }
 
-module.exports = { getRaidExtractBox, recognizeRaidExtracts };
+module.exports = { getRaidExtractBox, recognizeRaidExtracts, nameIndex, matchName, recognizeTransits };

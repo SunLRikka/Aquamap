@@ -92,7 +92,7 @@ const SUITES = [
   { id: 'label-upper', title: '立交桥「室内地名」图例行（63 条店名一键关掉）', script: 'verify-label-upper.js', kind: 'attach', group: 'ui', timeoutMs: 240000 },
   { id: 'key-card', title: '钥匙锁卡片（获取方式 + 地图内刷新点）', script: 'verify-key-card.js', kind: 'attach', group: 'ui', timeoutMs: 300000 },
   { id: 'mini-quest', title: '雷达与主地图一致（勾选任务点也在雷达上）', script: 'verify-mini-quest.js', kind: 'attach', group: 'ui' },
-  { id: 'mini-pan', title: '雷达 Ctrl+拖动平移（CDP 合成输入）', script: 'verify-mini-pan.js', kind: 'attach', group: 'ui' },
+  { id: 'mini-pan', title: '雷达左键拖窗与平移事件（CDP 合成输入）', script: 'verify-mini-pan.js', kind: 'attach', group: 'ui' },
   { id: 'raid-reset', title: '新一局清场（假日志 + 假截图走完整管线）', script: 'verify-raid-reset.js', kind: 'attach', group: 'ui' },
   {
     id: 'autoshot', title: '定时自动截图（干跑，不发真实按键）',

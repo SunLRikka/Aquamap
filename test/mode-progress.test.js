@@ -143,7 +143,7 @@ test('接线：主进程各消费口都按"当前模式"取进度', () => {
     'doneTaskNames 没按传入模式取，或丢了当前模式默认值');
   assert.match(main, /filterTaskNeeds\(taskNeedsFor\(reqDump, mode, itemId\), doneTaskNames\(mode\)\)/, '任务需求的完成集合没有使用同一模式');
   assert.match(main, /filterHideoutNeeds\(hideoutRaw, effectiveHideoutLevels\(mode\)\)/, 'needsOfItem 没按传入模式取藏身处等级');
-  assert.match(main, /room\.sendQuests\(customQuestProgress\.sharedChecked\(questSlice\(settings, currentGameMode\(\)\)\.checked\)\)/, 'pushQuests 没按模式取勾选');
+  assert.match(main, /function pushQuests\(\)[\s\S]*?progress = questSlice\(settings, currentGameMode\(\)\)[\s\S]*?sharedChecked\(progress\.checked\)[\s\S]*?room\.sendQuests\(ids,/, 'pushQuests 没按模式取勾选');
   // 判定出模式之后要迁移老存档（不然老用户升级后进度全丢）
   assert.match(main, /if \(migrateLegacyProgress\(settings, r\.mode\)\)/, 'refreshGameMode 没有迁移老存档');
 });
@@ -168,7 +168,7 @@ test('接线：渲染层切模式会换集合并重画（列表/任务线/藏身
 test('接线：雷达读当前模式的勾选（否则主图和雷达画的不是同一批任务）', () => {
   const mm = read('renderer/minimap.js');
   assert.match(mm, /import \{[^}]*\bcheckedOf\b[^}]*\} from '\.\/common\/quest-progress\.js'/, '雷达没引入 checkedOf');
-  assert.match(mm, /suppressedObjectives\(progressOf\(q, s\.gameMode\)\)/, '雷达应同步当前模式的目标显示状态');
+  assert.match(mm, /suppressedObjectives\(\{ \.\.\.progressOf\(q, s\.gameMode\), hiddenObjectives: s\.questSkipped/, '雷达应同步当前模式的目标显示状态');
   assert.match(mm, /checked: checkedOf\(q, s\.gameMode\)/, '雷达没按模式取勾选');
 });
 

@@ -30,7 +30,7 @@ test('整图 ROI 只请求一次，颜色、中文后缀和独立状态列均可
   const got = await recognizeRaidExtracts({ width, height, pixels, extracts, ocrBox: async box => {
     calls++;
     assert.deepEqual(box, getRaidExtractBox(width, height));
-    assert.deepEqual(box, { x: 658, y: 0, w: 342, h: 312 });
+    assert.deepEqual(box, { x: 658, y: 0, w: 342, h: 400 });
     return { text: lines.map(row => row.text).join('\n'), lines };
   } });
   assert.equal(calls, 1);
@@ -128,4 +128,48 @@ test('海关七点含同名阵营点、储备站铁路别名与远侧状态列�
   assert.deepEqual(resolve(entries).slice(2, 4).map(row => row[1]), ['pmc', 'pmc']);
   assert.deepEqual(resolve(await recognizeRaidExtracts({ ...input, faction: 'scav' })).slice(2, 4).map(row => row[1]), ['scav', 'scav']);
   assert.deepEqual(await recognizeRaidExtracts({ ...input, ocrBox: async () => ({ lines: [{ ...rows[4], text: 'ZB-1011' }] }) }), []);
+});
+
+test('全图撤离与转移名称分表核对，包含中文译名和明确阵营', () => {
+  const md = require('../src/maps-data');
+  const { nameIndex, matchName, recognizeTransits } = require('../src/raid-extracts');
+  md.load(require.resolve('../data/maps-dump.json'));
+  for (const { detail } of md.get().maps) {
+    for (const e of detail.extracts) {
+      assert.equal(matchName(e.name, nameIndex(detail.extracts, e.faction))?.extract.id, e.id, detail.name + '/' + e.name);
+    }
+    for (const t of detail.transits) {
+      assert.deepEqual(recognizeTransits([{ text: '转移点01' + t.description }], detail.transits), [t.id]);
+    }
+  }
+  for (const [map, alias, name] of [['海岸线','海关之路','通往海关的路'], ['灯塔','海岸线之路','通往海岸线的路'],
+    ['海关','走私者的地堡 (ZB-1012)','走私者地堡 (ZB-1012)'], ['实验室','医疗电梯','医疗区电梯'],
+    ['立交桥','Emercom 检查点','EMERCOM 检查站'], ['储备站','仓库密闭门','库房密闭门']]) {
+    const list = md.get().maps.find(m => m.name === map).detail.extracts;
+    assert.equal(matchName(alias, nameIndex(list))?.extract.name, name);
+  }
+});
+
+test('海岸线七行，亮色天空、同名阵营、缺字、错字及拆分转移行', async () => {
+  const md = require('../src/maps-data');
+  md.load(require.resolve('../data/maps-dump.json'));
+  const { extracts, transits } = md.getByKey('shoreline');
+  const width = 615, height = 720, pixels = Buffer.alloc(width * height * 4);
+  const names = ['通往北方的路（载具撤离点）', '通往海关的路', '铁路桥', '通住灯塔的路', '私者之路（合作撤离点）', '码头的船', '攀岩者之路'];
+  const lines = [line('找到撤离点', 42, 5)];
+  names.forEach((name, i) => {
+    const y = 64 + i * 52;
+    lines.push(line(i === 3 ? '撤离点D4' : '撤离点0' + (i + 1), 50, y), line(name, 160, y));
+    if (i === 1) for (let n = y; n < y + 18; n++) pixels.fill(230, (n * width + 160) * 4, (n * width + 260) * 4);
+    else paint(pixels, width, 160, y, [222,225,224]);
+  });
+  lines.push(line('转移点01', 50, 470), line('1前往灯塔', 146, 470));
+  let transit;
+  const input = { width, height, origin: { x: 0, y: 0 }, pixels, extracts, transits, onTransits: ids => { transit = ids; }, ocrBox: () => ({ lines }) };
+  const results = await recognizeRaidExtracts(input);
+  assert.equal(results.length, 7);
+  assert.deepEqual(transit, [transits.find(t => t.description === '前往灯塔').id]);
+  assert.equal(extracts.find(e => e.id === results[1].id).faction, 'pmc');
+  const scav = await recognizeRaidExtracts({ ...input, faction: 'scav' });
+  assert.equal(extracts.find(e => e.id === scav[1].id).faction, 'scav');
 });

@@ -1,16 +1,10 @@
-# 塔科夫地图 · 房间服务端
+# Aqua Map 房间服务端 2.5.0
 
-给客户端「房间（联机）」功能用的小服务端：**同一房间的人互相看到位置、朝向、轨迹和手动标注**。
+协议 v2。服务端通过 WebSocket 同步位置、手绘标注、报点、撤离状态和任务计划。无需账号或数据库。客户端截图、物品识图过程和原始游戏日志留在本机。
 
-设计目标只有一个字：轻。
+新版客户端通过 `welcome.caps` 协商 `quest-plan`。启用任务共享后，`quests` 整份覆盖已选任务 ID 和可选的 `plan`，包含地图、暂不显示的目标 ID、已带钥匙组和物品 ID。服务端给在线成员发送 `peer-quests`，迟到成员从 `welcome.peers` 获得快照。清空、退出和断线都会撤掉旧计划。手绘标注可选持久化，任务计划始终只保存在内存。
 
-- 单进程、单文件（`server.js` + `protocol.js`），运行时**只有一个依赖** `ws`
-- 没有数据库、没有账号、没有房间列表：房间就是内存里的一张表，空了自动回收
-- 默认**不落盘**（`PERSIST=1` 才写文件），空载内存 40–80MB（基本是 Node 自身开销）
-- 最早入房且仍在线的连接负责共享报点。成员只能删除自己的画笔标注。
-- 服务端只转发**位置点 / 标注 / 昵称**这三样，不碰游戏日志、不碰截图
-
----
+升级前保存现有部署参数、房间标注卷和反向代理配置。使用仓库中的 Compose 配置时，在仓库根运行 `docker compose -f server/docker-compose.yml up -d --pull always room`。检查 `/healthz` 的版本并让客户端重新入房。Docker 版本标签对应服务端版本，Windows 单文件服务端附在客户端 Release 中。
 
 ## 一分钟起服务
 
@@ -27,17 +21,18 @@ docker compose down           # 停
 
 ```bash
 docker run -d --name tarkov-room -p 8787:8787 --restart unless-stopped \
-  ghcr.io/watermiao1/aquamap-server:2.2.0
+  ghcr.io/sunlrikka/aquamap-server:2.5.0
 ```
 
 **方式 C：Windows 单文件 exe（不想装 Node / Docker 就用这个）**
 
-从 [Releases](https://github.com/Watermiao1/Aquamap/releases/latest) 下载
+从 [Releases](https://github.com/SunLRikka/Aquamap/releases/latest) 下载
 `aquamap-server-<版本>-win-x64.exe`（约 82MB，Node SEA 打出来的单文件，**双击就能开**），
 或者自己构建：
 
 ```powershell
 npm ci
+npm --prefix server ci
 npm run dist:server         # -> dist-server\aquamap-server-<版本>-win-x64.exe（自带启动自检）
 node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客户端走一遍联机
 ```
@@ -45,7 +40,7 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 双击启动后，窗口里会**直接打印该填什么**：
 
 ```
-  塔科夫地图 · 房间服务端 v2.4.3（协议 v2）
+  塔科夫地图 · 房间服务端 v2.5.0（协议 v2）
   正在监听：0.0.0.0:8787
   客户端「设置 → 房间（联机）」里填：
       服务器地址 = 192.168.31.101   （以太网）  端口 = 8787
@@ -55,11 +50,11 @@ node tools/verify-server-exe.js   # 端到端验收：真起 exe + 两个真客�
 命令行开关（等价的环境变量写在括号里，优先级：**命令行 > 环境变量 > 默认值**）：
 
 ```powershell
-aquamap-server-2.2.0-win-x64.exe                      # 默认 0.0.0.0:8787，纯内存
-aquamap-server-2.2.0-win-x64.exe --port 9000          # 换端口
-aquamap-server-2.2.0-win-x64.exe --persist --data-dir D:\room-annos   # 标注落盘，重启不丢
-aquamap-server-2.2.0-win-x64.exe --max-room-peers 8 --log-level debug
-aquamap-server-2.2.0-win-x64.exe --help               # 全部开关
+.\aquamap-server-2.5.0-win-x64.exe                      # 默认 0.0.0.0:8787，纯内存
+.\aquamap-server-2.5.0-win-x64.exe --port 9000          # 换端口
+.\aquamap-server-2.5.0-win-x64.exe --persist --data-dir D:\room-annos   # 标注落盘，重启不丢
+.\aquamap-server-2.5.0-win-x64.exe --max-room-peers 8 --log-level debug
+.\aquamap-server-2.5.0-win-x64.exe --help               # 全部开关
 ```
 
 | 开关 | 环境变量 | 默认 | 说明 |
@@ -95,7 +90,7 @@ PORT=8787 node server.js                 # 也支持命令行： node server.js 
 
 ```bash
 curl http://127.0.0.1:8787/healthz
-# {"ok":true,"name":"aquamap-server","ver":"2.2.0","proto":2,"uptime":3,"rooms":0,"peers":0,...}
+# {"ok":true,"name":"aquamap-server","ver":"2.5.0","proto":2,"uptime":3,"rooms":0,"peers":0,...}
 ```
 
 浏览器打开 `http://<服务器IP>:8787/` 能看到一行纯文本状态（房间数、在线人数、内存占用，**不含任何房间标识**）。
@@ -190,7 +185,7 @@ room.example.com {
 | ↑ | `map{map}` — 我在哪张图（换图/进图各一次） |
 | ↑ | `pos{map,x,y,z,hdg,ts,trail?}` — 定位（按了截图键才有新位置） |
 | ↑ | `anno{op:"add"\|"del",map,id,kind,color,width,pts}` — `kind` 取 `pen/path/line/arrow/ellipse/rect` |
-| ↑ | `quests{ids:[...]}` — 我勾选的任务 id（**整份覆盖**，最多 200 个；空数组 = 全取消。服务端不认识任务内容，只校验+转发） |
+| ↑ | `quests{ids:[...],plan?}` — 我勾选的任务 id（**整份覆盖**，最多 200 个；空数组 = 全取消。服务端不认识任务内容，只校验+转发） |
 | ↑ | `newraid` — 我开新一局了（上一局的定位作废；不带字段） |
 | ↑ | `ping` |
 | ↑ | `raid-context{extracts?,memberColor?}` — 仅在 `caps` 含 `raid-context` 时发。`extracts` 为当前地图可用点 ID（最多 64 个），空数组表示已识别且无可用点。`null` 清除对应字段。 |
@@ -202,13 +197,13 @@ room.example.com {
 | ↓ | `peer-pos{id,map,x,y,z,hdg,ts,trail?}` |
 | ↓ | `peer-reset{id}` — 他开新一局了：把他之前的点抹掉（`newraid` 的转达） |
 | ↓ | `peer-raid-context{id,extracts?,memberColor?}` — 成员上下文增量。进房时 `peers[]` 可带这两个字段。换图及新局会清除撤离列表，成员颜色保留。 |
-| ↓ | `peer-quests{id,ids}` — 他改了勾选（整份；空数组 = 他全取消了） |
+| ↓ | `peer-quests{id,ids,plan?}` — 他改了勾选（整份；空数组 = 他全取消了） |
 | ↓ | `anno{op,map,id,...,owner}` — 含回显给发送者 |
 | ↓ | `pong{now}` / `err{code,msg}` |
 
 > 老版本客户端/服务端不认识 `newraid`/`peer-reset`/`ellipse`/`quests`：服务端对未知消息类型**静默忽略**
 > （不会报错也不会断连），未知 `kind` 的笔画会被丢掉。协议大版本 `PROTO` 仍然是 2，
-> 所以混用版本不会互相拒连；想拿到"新局清队友残留 + 椭圆标注同步 + 共享勾选任务"的完整效果，
+> 所以混用版本不会互相拒连；想拿到"新局清队友残留 + 椭圆标注同步 + 共享勾选任务 + 本次不去 + 我已带"的完整效果，
 > 请把两端都更新。**加能力走 `welcome.caps`，不升 `PROTO`**：客户端只会发两端都声明过的能力，
 > 新客户端连接老服务端时仍可使用本地报点。只有服务端声明 `callouts` 才会同步房主报点。房主进房时自动共享最近保存的最多 48 条，房内编辑自动同步。
 
@@ -221,9 +216,8 @@ room.example.com {
 
 ```bash
 cd server
-npm test          # 8 个命令行参数用例 + 8 个协议用例 + 2 个勾选任务转发用例 +
-                  # 14 个真起服务的集成用例（真 WebSocket 客户端，含 newraid -> peer-reset）+
-                  # 8 个守卫行为用例 + 5 个 Dockerfile/compose 一致性用例
+npm ci
+npm test          # 协议、任务快照、真实 WebSocket、命令行参数与容器配置
 ```
 
 根目录下等价的一条命令：
@@ -238,7 +232,7 @@ node tools/verify-server-exe.js     # exe 的端到端验收（起 exe + 两个�
 
 CI（`.github/workflows/server.yml`）里两条交付路径都会构建：
 
-- `image` job：Docker 镜像推到 `ghcr.io/watermiao1/aquamap-server`（`main` → `:latest` 与 `:sha-xxxxxxx`；tag → `:X.Y.Z`）
+- `image` job：Docker 镜像推到 `ghcr.io/sunlrikka/aquamap-server`（`main` → `:latest` 与 `:sha-xxxxxxx`；tag → 客户端版本及服务端版本标签）
 - `win-exe` job：Windows 单文件 exe（Node SEA）→ 作为 Actions artifact 上传；
   推 tag 时会**挂到同一个 GitHub Release**（文件名 `aquamap-server-<版本>-win-x64.exe`）
 
