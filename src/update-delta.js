@@ -37,14 +37,17 @@ async function restoreZip({ delta, dest, root, from, to, sha256, size, signal })
     if (m.format !== 1 || m.from !== from || m.to !== to || m.sha256 !== sha256 || !sha256 ||
         !validLength(size) || m.size !== size || !Array.isArray(m.files) || m.files.length > 500 ||
         !Array.isArray(m.ops) || m.ops.length > 60000) throw new Error('delta-version');
+    // realpath expands Windows short names and junctions. Compare both sides
+    // in the same namespace, including when the installation root is an alias.
+    const realRoot = await fs.promises.realpath(root);
     const sources = [];
     for (const { name, before } of m.files) {
       signal?.throwIfAborted();
       if (typeof name !== 'string' || isProtected(name)) throw new Error('delta-path');
-      const source = path.join(root, name);
+      const source = path.join(realRoot, name);
       if (before) {
         const actual = await fs.promises.realpath(source);
-        const rel = path.relative(root, actual);
+        const rel = path.relative(realRoot, actual);
         if (rel.startsWith('..') || path.isAbsolute(rel) || await hashFile(actual, signal) !== before) throw new Error('delta-base');
         sources.push(actual);
       } else sources.push(null);

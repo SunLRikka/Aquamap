@@ -45,6 +45,20 @@ test('delta rebuilds the exact ZIP and only matches the intended source and targ
   assert.equal(fs.readFileSync(path.join(f.root, 'resources/app.asar.unpacked/fresh.js'), 'utf8'), 'old');
 });
 
+test('installation root aliases work while a nested link outside the root is rejected', async t => {
+  const f = fixture(t);
+  const alias = path.join(path.dirname(f.root), 'installation-link');
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  fs.symlinkSync(f.root, alias, linkType);
+  await restoreZip({ ...f, root: alias });
+  assert.deepEqual(fs.readFileSync(f.dest), f.zip);
+  const outside = path.join(path.dirname(f.root), 'outside');
+  const resources = path.join(f.root, 'resources');
+  fs.renameSync(resources, outside);
+  fs.symlinkSync(outside, resources, linkType);
+  await assert.rejects(restoreZip({ ...f, root: alias }), /delta-base/);
+});
+
 test('changed runtime, corrupted delta and wrong local base fail closed or fall back to verified full ZIP', async t => {
   const f = fixture(t);
   fs.writeFileSync(path.join(f.root, 'main.dll'), 'changed');
