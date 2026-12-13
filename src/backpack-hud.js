@@ -200,17 +200,24 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     update('hud', !health && display.backpackHudEnabled !== false, createWindow, pageUrl);
   }
 
-  function dismissFrom(event) {
+  function sentByHud(event) {
     const win = windows.get('hud')?.win;
-    if (win && event.sender === win.webContents && event.senderFrame === event.sender.mainFrame
-        && event.senderFrame?.url === pageUrl) close();
+    return win && event.sender === win.webContents && event.senderFrame === event.sender.mainFrame
+      && event.senderFrame?.url === pageUrl;
+  }
+  function manualPriceTarget(event, itemId) {
+    if (!sentByHud(event) || !itemId || !current?.payload.rows?.some(row => row.itemId === itemId)) return null;
+    return { mode: current.context.mode, itemId };
+  }
+  function dismissFrom(event) {
+    if (sentByHud(event)) close();
   }
 
   function closeIfIneligible() {
     if (current && !eligible(current.context)) close();
   }
 
-  return { show, close, clearGrid, dismissFrom, closeIfIneligible, refresh, revision: () => revision,
+  return { show, close, clearGrid, dismissFrom, manualPriceTarget, closeIfIneligible, refresh, revision: () => revision,
     gridRevision: () => gridRevision };
 }
 

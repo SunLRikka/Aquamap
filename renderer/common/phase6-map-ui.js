@@ -18,6 +18,8 @@ export function safeWikiImage(value) {
   try {
     const url = new URL(value);
     // app://data 是离线地图资源域，限制为图片路径。
+    if (url.protocol === 'app:' && url.host === 'renderer' && !url.username && !url.password &&
+        /^\/(?:guide|(?:mascots|guides)\/[\w-]+)\.(?:png|webp)$/i.test(url.pathname)) return url.href;
     if (url.protocol === 'app:' && url.hostname === 'data' && !url.port && !url.username && !url.password &&
         /\.(?:png|jpe?g|webp|gif|avif)$/i.test(url.pathname)) return url.href;
   } catch {}
@@ -376,6 +378,22 @@ export function wireLightboxImage(image, openImage, caption = image.alt || '参�
 }
 
 /** 原生 modal 位于顶层并隔离地图输入；保留旧的 viewer ID 与平移/重置手势。 */
+export function bindReferenceViewer() {
+  const dialog = document.querySelector('#shot-viewer');
+  const viewer = createReferenceLightbox(dialog, dialog.querySelector('#shot-viewer-img'),
+    dialog.querySelector('#shot-viewer-caption'), dialog.querySelector('#shot-viewer-close'), window);
+  document.addEventListener('mousedown', event => {
+    if (event.button !== 1 || dialog.open) return;
+    const img = event.target.closest('img.guide-avatar, img[src*="mascots/"], img[src*="cos_"], img[src$="guide.png"], img.trader-portrait');
+    if (!img || !img.src) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const custom = getComputedStyle(img).content.match(/^url\(["']?([^"')]+)["']?\)$/)?.[1];
+    viewer.open(custom || img.currentSrc || img.src, img.alt || '林瞳阳', img);
+  }, true);
+  return viewer;
+}
+
 export function createReferenceLightbox(dialog, image, caption, closeButton, win) {
   let scale = 1, tx = 0, ty = 0, drag = null, trigger = null;
   const apply = () => { image.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`; };

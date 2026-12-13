@@ -74,3 +74,6 @@ tr[data-advice="low"] .item { box-shadow: inset 2px 0 #b8423b; }
 tr[data-advice="low"] .numeric { color: #ed9d96; }
 tr[data-advice="low"] .recommendation { color: #f1b0aa; }
 tr[data-advice="review"] .recommendation { color: #c3b8a1; }
+
+.item strong[data-editable] { cursor: pointer; }
+.item strong[data-editable]:hover { text-decoration: underline; color: #9cdeff; }

@@ -305,6 +305,7 @@ export function mapBringList(tasks, mapId, opts = {}) {
         const sig = [...ids].sort().join('|');
         if (!keyMap.has(sig)) keyMap.set(sig, { ids, names, tasks: [], taskIds: [] });
         const e = keyMap.get(sig);
+        if (opts.includeObjectives && o.id) (e.objectiveIds ||= []).push(o.id);
         if (task.name && !e.tasks.includes(task.name)) e.tasks.push(task.name);
         if (!e.taskIds.includes(task.id)) e.taskIds.push(task.id);
       }
@@ -325,6 +326,7 @@ export function mapBringList(tasks, mapId, opts = {}) {
         } else {
           itemMap.set(k, { id, name: n, count, alt: alt || 0, tasks: task.name ? [task.name] : [], taskIds: [task.id] });
         }
+        if (opts.includeObjectives && o.id) (itemMap.get(k).objectiveIds ||= []).push(o.id);
       };
 
       if (BRING_TYPES.has(o.type)) {

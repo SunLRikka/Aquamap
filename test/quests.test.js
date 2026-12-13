@@ -465,7 +465,7 @@ test('任务栏头部：按钮文案短、不换行、× 固定在面板里（�
   // 「截图添任务」就是 5 个字 —— 用户要求的是去掉"加"，不是去掉"添加"
   const labels = [...head.matchAll(/<button id="([a-z-]+)"[^>]*>([^<]+)<\/button>/g)]
     .map((m) => [m[1], m[2].trim()]);
-  assert.ok(labels.length === 4 && !head.includes('quest-reset'), `头部按钮数不对（${labels.length}）`);
+  assert.ok(labels.length === 3 && !head.includes('quest-reset') && !head.includes('quest-shot-add'), `头部按钮数不对（${labels.length}）`);
   for (const [id, text] of labels) {
     assert.ok(text.length <= 5, `${id} 的文案「${text}」太长（≤5 个字）`);
   }

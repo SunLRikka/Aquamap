@@ -54,7 +54,7 @@ export function createRitualUI(api, host, render) {
     activePresetId = null;
     render();
   }
-  function draw({ items, mode, modeLabel, matches, iconUrl }) {
+  function draw({ items, mode, modeLabel, matches, iconUrl, openItem }) {
     shownMode = mode;
     const pmcLevel = levels[mode] ?? null;
     const itemById = new Map(items.map(item => [item.id, item]));
@@ -87,16 +87,17 @@ export function createRitualUI(api, host, render) {
     if (active) settings.append(button('返回自动方案', () => { activePresetId = null; render(); }));
     UI.append(settings);
     const affordability = pmcLevel === null ? 'PMC 等级未设置，已排除有等级要求的物品' : `PMC Lv ${pmcLevel}`;
-    const base = plan ? `基准价 ${money(plan.baseSum)}${plan.over < 0 ? '（未达阈值）' : ''}` : '';
+    const base = plan ? `基准价 ${money(plan.baseSum)}${plan.over < 0 ? `（还差 ${money(-plan.over)}）` : ''}` : '';
     const cost = plan?.costSum == null ? '跳蚤成本不可用' : `跳蚤成本 ${money(plan.costSum)}`;
     UI.append(make('p', `${modeLabel} · ${affordability} · ${plan ? `${base} · ${cost} · ${plan.qty} 件 / ${MAX_ITEMS} 件` : '当前条件下没有达标方案'}`, 'ritual-summary'));
+    UI.append(make('p', '按基准价合计，跳蚤成本仅供采购参考。更换物品后需重新核算，时间和奖励以游戏为准。'));
     const status = make('p', notice, 'ritual-notice');
     status.setAttribute('role', 'status');
     UI.append(status);
     if (plan) {
       const table = make('table', '', 'ritual-table');
       const header = table.createTHead().insertRow();
-      for (const text of ['物品（点击复制跳蚤搜索词）', '数量', '基准单价', '跳蚤单价', '小计', '']) header.append(make('th', text));
+      for (const text of ['物品（点击复制跳蚤搜索词）', '数量', '基准单价', '基准小计', '跳蚤单价', '跳蚤小计', '']) header.append(make('th', text));
       const body = table.createTBody();
       for (const row of plan.items) {
         if (!matches(row.name)) continue;
@@ -114,8 +115,8 @@ export function createRitualUI(api, host, render) {
           img.addEventListener('error', () => img.remove());
           copy.prepend(img);
         }
-        line.insertCell().append(copy);
-        for (const text of [row.count, money(row.base), row.reason || money(row.cost), row.reason ? '—' : money(row.cost * row.count)]) line.insertCell().textContent = text;
+        line.insertCell().append(copy, button('详情', () => openItem(row.id)));
+        for (const text of [row.count, money(row.base), money(row.base * row.count), row.reason || money(row.cost), row.reason ? '—' : money(row.cost * row.count)]) line.insertCell().textContent = text;
         if (!active) line.insertCell().append(button('临时排除', () => { excluded.add(row.id); render(); }));
         else line.insertCell();
       }

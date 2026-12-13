@@ -50,7 +50,7 @@ test('设置页的每个控件都有归宿（LIVE_FIELDS 或 LIVE_ACTIONS）', (
     const dialog = html.slice(html.indexOf('id="settings-dialog"'), html.indexOf('id="about-dialog"'));
     // 只看真正的表单控件（input / select / textarea）：纯展示的提示行不需要绑定
     const ids = [
-      ...[...dialog.matchAll(/<(?:input|select|textarea)\b[^>]*\bid="(set-[a-z0-9-]+)"/g)].map((m) => m[1]),
+      ...[...dialog.matchAll(/<(?:input|select|textarea)\b[^>]*\bid="((?:set-|price-|show-)[a-z0-9-]+)"/g)].map((m) => m[1]),
       ...[...dialog.matchAll(/id="(set-[a-z0-9-]+)"[^>]*\btype="(?:range|checkbox|text|number|password)"/g)].map((m) => m[1]),
     ];
     const uniq = [...new Set(ids)];

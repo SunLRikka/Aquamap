@@ -335,38 +335,6 @@ body.quest-open .info-card { left: calc(var(--quest-width, 310px) + 22px); }
 .qv-block .qv-src { color: #64748b; }
 
 /* ---------- 参考截图查看器（赛季文件刷点实景） ---------- */
-.shot-viewer {
-  position: fixed; inset: 0; z-index: 10000;
-  width: 100%; height: 100%; max-width: none; max-height: none;
-  padding: 0; margin: 0; border: none; color: var(--text);
-  background: rgba(4, 6, 9, 0.92);
-  display: flex; align-items: center; justify-content: center;
-  cursor: zoom-out; overflow: hidden;
-}
-.shot-viewer.hidden, .shot-viewer:not([open]) { display: none; }
-.shot-viewer::backdrop { background: rgba(4, 6, 9, 0.35); }
-.lightbox-trigger { cursor: zoom-in; }
-.lightbox-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.shot-viewer img {
-  max-width: 92vw; max-height: 88vh;
-  border: 1px solid var(--line); border-radius: 8px;
-  box-shadow: 0 10px 40px rgba(0,0,0,.7);
-  cursor: grab; user-select: none;
-  transition: transform 0.06s linear;
-}
-.shot-viewer img.dragging { cursor: grabbing; transition: none; }
-.shot-viewer-bar {
-  position: absolute; left: 0; right: 0; bottom: 0;
-  display: flex; align-items: center; gap: 12px;
-  padding: 10px 16px; background: rgba(10, 14, 20, 0.9);
-  border-top: 1px solid var(--line); font-size: 12px; color: var(--muted);
-}
-.shot-viewer-bar #shot-viewer-caption { color: var(--text); }
-.shot-viewer-bar .shot-viewer-hint { margin-left: auto; }
-.shot-viewer-bar button {
-  background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer; padding: 0 4px;
-}
-.shot-viewer-bar button:hover, .shot-viewer-bar button:focus-visible { color: #fff; }
 .info-card .close { position: absolute; top: 4px; right: 6px; background: none; border: none; color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer; padding: 2px 6px; }
 .info-card .close:hover { color: #fff; }
 .measure-tip {
@@ -2321,3 +2289,53 @@ body.bigmap #bigmap-floors button.active {
 .qcarry-packed .qcarry-row { margin-top: 5px; }
 .qcarry-packed .qcarry-chip { border-color: #4ade8066; background: #14532d55; }
 .qcarry-packed .carry-choice label { color: var(--accent); }
+
+.window-strip { display: none; }
+@media (display-mode: window-controls-overlay) {
+  body:not(.bigmap) .window-strip { display: flex; align-items: center; flex: none; gap: 9px;
+    height: env(titlebar-area-height, 32px); padding-left: 14px; font-size: 12px; color: #7c9eb7;
+    background: #101822; border-bottom: 1px solid #263845; -webkit-app-region: drag; }
+  .window-strip span { color: #d4edf3; font-weight: 600; }
+}
+.quick-shot, .quest-search { display: flex; align-items: center; gap: 5px; }
+.quick-shot img { width: 43px; height: 43px; object-fit: contain; }
+#quest-shot-add { font-size: 14px; font-weight: 600; padding: 7px 13px; color: #adf7ff; background: #103542; border-color: #21859b; }
+.quest-head, .quest-tools { flex-shrink: 0; }
+.quest-head { flex-wrap: wrap; }
+.quest-search #quest-q { flex: 1; min-width: 0; }
+#quest-q::-webkit-search-cancel-button { display: none; }
+#quest-clear { flex: none; height: 30px; min-width: 50px; }
+@media (max-width: 1150px) { .quick-shot img { display: none; } }
+
+.trader-portrait { float: right; width: min(24%, 104px); height: 94px; object-fit: contain; margin: 0 6px 6px 10px; cursor: zoom-in; border-radius: 9px; }
+.trader-portrait[hidden] { display: none; }
+
+.quest-row-color.show { width: 20px; display: grid; place-items: center; color: #081522; font-weight: bold; font-size: 11px; }
+#price-rows { overflow: auto; max-height: 240px; margin: 8px 0; }
+#price-rows > div { display: grid; grid-template-columns: 1fr 110px auto auto; gap: 4px; align-items: center; margin: 3px; }
+#price-rows input { width: 100%; min-width: 0; }
+
+#settings-player-inline fieldset { min-width: 0; border: 1px solid #355068; padding: 7px; }
+#settings-player-inline h2 { font-size: 14px; }
+#settings-player-inline input[type=number] { width: 78px; }
+#settings-player-inline table { width: 100%; margin-block: 10px; text-align: left; }
+#settings-player-inline .player-status-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+#quest-shot-dialog summary { padding: 5px; cursor: pointer; font-weight: 600; }
+#quest-shot-dialog .qs-hideout-grid > details { grid-column: 1 / -1; }
+#quest-shot-dialog :is(span, summary)[data-change=up], #quest-shot-dialog summary[data-change=done] { color: #70dfab; }
+#quest-shot-dialog :is(span, summary)[data-change=down], #quest-shot-dialog summary[data-change=failed] { color: #ff917f; }
+#quest-shot-dialog :is(span, summary)[data-change=new] { color: #70d6ff; }
+#quest-shot-dialog :is(span, summary)[data-change=same] { color: #92a6b5; }
+.boss-summary { line-height: 1.65; padding: 8px; background: #121e2b; border-radius: 8px; display: flow-root; }
+.boss-avatar { float: right; width: 94px; max-width: 32%; cursor: zoom-in; }
+
+#carry-check { color: #dcecf5; background: #101d2a; border: 1px solid #366071; border-radius: 12px; width: min(520px, 88vw); max-height: 78vh; padding: 20px; }
+#carry-check::backdrop { background: #05080c80; }
+#carry-check summary { cursor: pointer; color: #9adcef; padding: 8px 0; }
+#carry-check label { display: flex; gap: 8px; padding: 5px; }
+#carry-check footer { margin-top: 16px; display: flex; justify-content: flex-end; gap: 10px; }
+#qcarry-private { font-size: 11px; white-space: nowrap; }
+
+.mascot-space img { pointer-events: auto; }
+#quest-shot-dialog summary[data-change=mixed] { color: #ebc778; }
+#quest-shot-dialog details > summary[data-change] { cursor: pointer; padding: 5px 0; }

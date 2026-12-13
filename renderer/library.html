@@ -5,6 +5,7 @@
   <!-- 与 renderer/map.html 完全同一套 CSP：资料库不联网，只允许 app:// 的本地数据与图标 -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data:; connect-src 'self' app:" />
   <title>塔科夫资料库</title>
+  <link rel="stylesheet" href="common/shot-viewer.css" />
   <link rel="stylesheet" href="library.css" />
   <link rel="stylesheet" href="common/ritual-ui.css" />
 </head>
@@ -38,6 +39,15 @@
     </section>
     <aside id="detail" class="lib-detail hidden" aria-live="polite"></aside>
   </main>
+
+  <dialog id="shot-viewer" class="shot-viewer hidden" aria-label="参考配图查看器">
+    <img id="shot-viewer-img" alt="位置参考截图" />
+    <div class="shot-viewer-bar">
+      <span id="shot-viewer-caption"></span>
+      <span class="shot-viewer-hint">滚轮/+/- 缩放 · 拖动/方向键平移 · 点击空白/Esc 关闭</span>
+      <button id="shot-viewer-close" type="button" aria-label="关闭参考配图">×</button>
+    </div>
+  </dialog>
 
   <!-- type="module"：和 map.js / minimap.js 一致。**不能**用经典脚本 ——
        preload 通过 contextBridge 暴露的 window.api 是不可配置属性，

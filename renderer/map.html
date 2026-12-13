@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: https:; connect-src 'self' app:" />
   <title>林瞳阳地图</title>
+  <link rel="stylesheet" href="common/shot-viewer.css" />
   <link rel="stylesheet" href="map.css" />
   <link rel="stylesheet" href="common/stash-shot-ui.css" />
   <link rel="stylesheet" href="common/ocr-scan-jobs.css" />
@@ -15,6 +16,7 @@
   <div id="boot-hint">正在加载…</div>
   <!-- 顶部横栏提示（用户 2026-11-30：取消勾选的任务被日志又勾回来时，告诉他换「不想做」） -->
   <div id="quest-notice" class="quest-notice hidden" role="status"></div>
+  <div class="window-strip"><span>林瞳阳地图</span> SunMap</div>
   <header class="topbar">
     <div class="brand">
       <img class="guide-avatar" src="./guide.png" alt="" draggable="false">
@@ -34,6 +36,9 @@
     <div class="topbar-center">
       <!-- 卫星图只有一层时的说明（用户 2026-11-25）：放在「卫星图/抽象图」按钮左边，
            立交桥/海岸线的瓦片源只有地面层，切到卫星图就只剩一层 -->
+      <div class="quick-shot"><img src="./mascots/photo.png" alt="林瞳阳" draggable="false">
+          <button id="quest-shot-add" title="识别任务、剧情、藏身处、仓库和商人截图">截图识别</button>
+      </div>
       <span id="floor-hint" class="floor-hint hidden"></span>
       <span id="render-mode-switch" class="render-mode hidden">
         <button type="button" id="rm-sat" title="卫星图：原站的瓦片底图">卫星图</button>
@@ -173,16 +178,17 @@
       <button id="quest-restore" type="button" hidden>本局全部参与</button>
       <div class="quest-head">
         <span class="quest-title">任务</span>
-        <button id="quest-log-sync" class="quest-log-sync active" title="日志识别任务：默认开启。自动读游戏日志里的任务通知，按当前模式同步任务栏和任务线；点一下可暂停/恢复">日志识别任务</button>
         <div class="quest-head-actions">
           <button id="questline-open" title="按系列和前置关系查看任务，可逐项或整条标记完成">任务线</button>
           <button id="story-open" title="查看章节，手动勾选或用截图补记进度">剧情</button>
-          <button id="quest-shot-add" title="识别任务、剧情、藏身处、仓库和商人截图">截图识别</button>
           <button id="quest-close" title="收起任务栏">×</button>
         </div>
       </div>
       <div class="quest-tools">
-        <input id="quest-q" type="search" placeholder="搜索任务 / 目标 / 商人" autocomplete="off" />
+        <div class="quest-search">
+          <input id="quest-q" type="search" placeholder="搜索任务 / 目标 / 商人" autocomplete="off" />
+          <button id="quest-clear" type="button" aria-label="清空任务搜索">清空</button>
+        </div>
         <div class="quest-chips">
           <button class="chip active" id="qc-map" title="只显示当前地图有内容的任务">本图</button>
           <button class="chip active" id="qc-loc" title="只显示能在地图上画出来的任务">有地点</button>
@@ -215,6 +221,7 @@
           <span class="qcarry-title"><img class="guide-avatar" src="./guides/pack.png" alt="" draggable="false">本图要带</span>
           <span id="qcarry-count" class="qcarry-count"></span>
           <select id="qcarry-member" aria-label="本图要带视角" hidden></select>
+          <label id="qcarry-private" hidden><input type="checkbox">仅该成员</label>
           <button id="qcarry-reset" type="button" hidden>重置我已带</button>
           <span id="qcarry-caret" class="qcarry-caret">▾</span>
         </div>
@@ -337,6 +344,7 @@
             <div class="hint">局内截图即使无法定位也会删除。请先备份要保留的图片。</div>
             <hr class="sec-split" />
             <div class="ql-ctl">
+              <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
               <button type="button" id="set-log-sync" class="ql-sync active" title="日志识别任务：自动读游戏日志里的任务通知来同步任务栏和任务线。点一下可暂停/恢复">日志识别任务：开</button>
               <button type="button" id="set-log-refresh" title="立刻重新扫一遍日志（换过目录、改过文件后点这个）">重新读取</button>
               <button type="button" id="set-log-prestige" title="你转生过：让软件不再读转生之前的任务通知">我转生了</button>
@@ -382,8 +390,8 @@
         <div class="settings-grid">
           <section class="settings-card">
             <h3>玩家与商人等级</h3>
-            <div class="hint">在资料库中调整角色等级和商人忠诚度。</div>
-            <button type="button" id="settings-player-status">编辑玩家与商人等级</button>
+            <div id="settings-player-inline"></div>
+            <button type="button" id="settings-player-status">在资料库打开</button>
           </section>
           <section class="settings-card">
             <h3>藏身处设施等级</h3>
@@ -434,6 +442,8 @@
               <label class="row"><input type="checkbox" id="set-mini-auto-zoom" /> 雷达自动缩放</label>
               <label class="row">默认倍率 <input type="number" id="set-mini-default-zoom" min="0.5" max="4" step="0.05" /></label>
               <label class="row">室内及刷点群倍率 <input type="number" id="set-mini-indoor-zoom" min="0.5" max="4" step="0.05" /></label>
+              <label class="row"><input type="checkbox" id="set-nearby-reminders" /> 附近刷点提醒</label>
+              <label class="row"><input type="checkbox" id="set-preflight" /> 匹配地图后核对本图要带</label>
               <label class="row"><input type="checkbox" id="set-auto-show-map" /> 匹配时打开，战局结束时关闭</label>
             </div>
           </section>
@@ -444,6 +454,17 @@
         <div class="settings-grid">
           <section class="settings-card">
             <h3>估值与保护</h3>
+            <label class="row">单价依据 <select id="set-backpack-strategy">
+              <option value="latest">最新报价</option><option value="average">市场均价</option>
+              <option value="lower">最新与均价取低</option><option value="low24">24 小时低价</option>
+              <option value="trader">仅商人收购价</option></select></label>
+            <label class="row"><input type="checkbox" id="set-prefer-manual">优先使用本模式手动单价</label>
+            <details id="price-editor"><summary>维护手动价 · 最近背包 / 全部物品</summary>
+              <select id="price-mode"><option value="pve">PVE</option><option value="regular">PVP</option><option value="pvps">赛季</option></select>
+              <select id="price-filter"><option value="recent">最近背包</option><option value="saved">已维护</option><option value="all">全部</option></select>
+              <input id="price-search" type="search" placeholder="物品名或 ID"><div id="price-rows"></div>
+              <small>每件卢布单价，保存后下次估值生效。非手动报价会与商人收购价取高。</small>
+            </details>
             <label class="row" for="set-backpack-threshold">低价值阈值（₽/格） <input type="number" id="set-backpack-threshold" min="0" max="1000000" step="1000" /></label>
             <label class="row"><input type="checkbox" id="set-backpack-close-tab" /> 按 Tab 关闭估值 HUD</label>
             <label class="row"><input type="checkbox" id="set-backpack-grid" /> 在背包格子上显示低价与保护标记</label>
@@ -543,6 +564,7 @@
       <div class="settings-panel" data-settings-panel="danger" hidden>
         <section class="settings-danger" aria-labelledby="settings-danger-title">
           <h3 id="settings-danger-title">危险操作</h3>
+          <button type="button" id="price-clear">清空所有模式手动估值</button>
           <p>仅清空当前模式的进度。操作无法撤销，请在确认时核对模式。</p>
           <div class="danger-row">
             <div><h4>任务栏</h4><p>移除勾选、目标进度、完成与失败记录。保留游戏日志文件。</p></div>
@@ -578,6 +600,7 @@
     <form method="dialog" class="about-form">
       <div class="mascot-heading">
         <h2>关于</h2>
+        <button type="button" id="mascot-trader" aria-pressed="false">商人换装</button>
         <button type="button" id="mascot-boss" aria-pressed="false" hidden>Boss 换装</button>
       </div>
       <div class="about-title">
@@ -704,7 +727,7 @@
       <div class="qs-actions"><button type="button" id="stash-shot-close">关闭</button><button type="button" id="stash-shot-confirm" disabled>确认库存</button></div>
       </div>
       <div id="trader-shot-panel" class="trader-shot-panel" role="tabpanel" aria-labelledby="qs-tab-traders" hidden>
-        <p>选择能看到顶部商人头像与声望的截图。勾选保存后更新 <b id="trader-shot-mode"></b> 角色状态。</p>
+        <p>按游戏截图键录入，也可手动选择文件。请截取能看到 PMC 等级、顶部商人头像和声望的画面。勾选保存后更新 <b id="trader-shot-mode"></b> 角色状态。</p>
         <div class="qs-actions">
           <button type="button" id="trader-shot-close">关闭</button>
           <button type="button" id="trader-shot-pick">选择截图</button>
@@ -804,5 +827,11 @@
   <script src="common/ocr-scan-jobs.js"></script>
   <script src="common/stash-shot-ui.js"></script>
   <script type="module" src="map.js"></script>
+  <dialog id="carry-check" aria-labelledby="carry-check-title">
+    <h3 id="carry-check-title">进图前核对</h3>
+    <p>按「本图要带」的勾选状态推算。确认后仅影响本局，进入战局或超时会自动关闭。</p>
+    <div id="carry-proposals"></div>
+    <footer><button type="button" id="carry-ignore">保持原样</button><button type="button" id="carry-apply">确认本局安排</button></footer>
+  </dialog>
 </body>
 </html>

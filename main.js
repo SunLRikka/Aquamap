@@ -2266,7 +2266,7 @@ function questShotStart(mode) {
   const id = `${Date.now()}-${questShotSeq}`;
   const dir = questShotTempDir(id);
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { appLog(`[quest-shot] 建临时目录失败：${e.message}`); }
-  const m = ['trader', 'hideout', 'stash', 'story'].includes(mode) ? mode : 'character';
+  const m = ['trader', 'traders', 'hideout', 'stash', 'story'].includes(mode) ? mode : 'character';
   questShot = { id, dir, mode: m, gameMode: currentGameMode(), originalDir: settings.screenshotsPath, files: [] };
   appLog(`[quest-shot] 开始收集截图（${m}，不限张数）dir=${dir}`);
   return questShotSnapshot();
@@ -2317,7 +2317,7 @@ function questShotTakeFile(fileName) {
   } catch (e) {
     appLog(`[quest-shot] 生成缩略图失败：${e.message}`);
   }
-  const entry = { name: fileName, thumb, w, h, at: Date.now() };
+  const entry = { name: fileName, thumb, w, h, at: Date.now(), token: `${questShot.id}:${idx}` };
   questShot.files.push({ ...entry, path: dst, gameMode: currentGameMode() });
   appLog(`[quest-shot] 收到第 ${idx} 张：${fileName} (${w}x${h})`);
   if (questShot.mode === 'stash') {
@@ -3014,6 +3014,8 @@ function loadSettings() {
     // 软件缩放倍率（用户 2026-11-26）：1 = 100%。只缩放主窗口，小地图不受影响
     uiScale: 1,
     // 开始匹配自动打开地图、一局结束自动最小化（默认关：会动窗口，交给用户自己决定）
+    nearbyReminders: true,
+    carryReminder: true,
     autoShowMap: true,
     // 三狗追踪提醒（用户 2026-11-22）：**只做 PVE**（PVP/PVPS 明确不做）。
     // 开始匹配/进图时，若 eftarkov 追踪网站最近 3 次上报里有这张图，就响一声并弹提示。
@@ -3044,6 +3046,7 @@ function loadSettings() {
     mascotHealth: false,
     mascotBossUnlocked: false,
     mascotBoss: false,
+    showTrader: true, mascotTrader: false,
     markerMinSize: 4,           // 图标最小像素（缩小时图标不低于此，避免看不见）
     markerMaxSize: 13,          // 图标最大像素（放大时图标不超过此，避免挡完地图）
     labelScale: 0.8,            // 地名文字大小乘数
@@ -4240,6 +4243,7 @@ function feedRaidAlerts(ev) {
   scheduleRaidAlert();
 }
 
+const raidPreflight = require('./src/raid-preflight').createRaidPreflight();
 function applyLogEvent(ev) {
   // 日志里每出现一次 Session mode（切角色 / 进局都会写）就立刻重判模式：
   // 清掉 3 秒缓存再判，不然玩家在菜单里切到 PVPS 要等下一局才认。
@@ -4252,8 +4256,6 @@ function applyLogEvent(ev) {
   if (ev.type === 'game-spawned' && !countdownSeen) {
     countdownSeen = true;
     raidSeenAt = Date.now();
-    resetQuestPlan();
-    broadcast({ questEpoch: state.questEpoch });
     resetRaidExtracts();
     enteredMap = false;
   }
@@ -4266,6 +4268,8 @@ function applyLogEvent(ev) {
   // 回到菜单时结束战局，后续截图不再参与局内估值和清理。
   if (ev.type === 'profile-selected') state.raidMapId = null;
   if (ev.type === 'profile-selected' && raidSeen) {
+    // 进图时保留匹配期间核对过的携带清单，回到角色选择再结束本局。
+    resetQuestPlan();
     raidSeen = false;
     resetRaidExtracts();
     // 「进场倒计时」标志也一起清：下一局必须重新等它自己的 GameSpawned。
@@ -4280,7 +4284,11 @@ function applyLogEvent(ev) {
   let newRaid = false;
   if (ev.type === 'scene-preset') { raidCode = ev.raidCode; newRaid = true; }
   else if (ev.type === 'network-game-create') { raidCode = ev.raidCode; newRaid = true; }
-  else if (ev.type === 'transit') return; // 仅参考
+  else if (ev.type === 'transit') {
+    raidPreflight.reset();
+    broadcast({ preflight: null });
+    return;
+  }
 
   // 匹配开始 / 匹配成功 = 上一局彻底结束（用户 2026-11-21：「如果一直在玩同一个地图匹配了
   // 好几次，下一次匹配把路径删除」）。同一张图连续开局时，从"匹配"到"场景加载完"这一段
@@ -4296,6 +4304,12 @@ function applyLogEvent(ev) {
       broadcast({ trail: [], position: null, quaternion: null, headingDeg: null, positionAt: null, lastFile: null });
     }
     // 清空截图目录（用户 2026-11-27 选方案 A：每次匹配清空）。
+    // 上一局缺失结束日志时，在新匹配清理旧方案，保留局外新勾选的携带状态。
+    if (raidSeen && countdownSeen) {
+      resetQuestPlan();
+      raidSeen = countdownSeen = enteredMap = false;
+      raidSeenAt = 0;
+    }
     clearScreenshotsDir(ev.type === 'matching-start' ? '开始匹配' : '匹配成功');
     state.raidMapId = null;
     resetRaidExtracts();
@@ -4350,6 +4364,7 @@ function applyLogEvent(ev) {
     refreshGameMode(); // 换局 = 可能换模式（PVE/PVP 混着玩）
   }
   // 认不出来的 bundle 由 logWatcherStatus('unknown-map') 统一记日志（见 startWatchers）
+  state.preflight = raidPreflight.feed(ev, state.raidMapId);
   broadcast({ logSummary: { ...state.logSummary, lastEvent: ev } });
 }
 
@@ -4985,47 +5000,7 @@ function startMiniWatchdog() {
 }
 
 // ---------------------------------------------------------------------------
-// 启动画面（splash）
-// ---------------------------------------------------------------------------
-// 便携版每次启动都要把内置数据（~330MB）解压到临时目录，NSIS 那层用
-// build/splash.bmp 顶住了；但"进程已经起来、主窗口还没画出第一帧"的那一两秒
-// 同样是白窗口，所以在应用内再放一张同款启动图（zip/安装版也受益）。
-let splashWin = null;
-
-function createSplashWindow() {
-  if (splashWin && !splashWin.isDestroyed()) return splashWin;
-  // 尺寸按 CSS 像素给（Electron 自己会按系统缩放放大）：760x475 DIP 在 150% 下是 1140x712 物理像素，
-  // 而 renderer/splash.png 是它的 2 倍图（1520x950），所以文字大小所见即所得。
-  splashWin = new BrowserWindow({
-    width: 760, height: 475,
-    frame: false, resizable: false, movable: false, minimizable: false, maximizable: false,
-    alwaysOnTop: true, show: false, backgroundColor: '#0b0e13',
-    title: APP_TITLE,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
-  });
-  // 加载失败要留痕：顺序一旦被改坏（处理器还没注册就 loadURL），桌面上只会冒一个系统弹窗，
-  // 日志里什么都不剩，查起来很费劲。和小地图窗口（miniWin）用同一套做法。
-  // 实测：这种"协议还没注册"的失败是下面 loadURL() 的 promise 抛出来的
-  // （ERR_FAILED (-2) loading 'app://renderer/splash.html'），did-fail-load **不会**响，
-  // 所以两个都得留 —— 只挂 did-fail-load 会漏掉这个 case。
-  splashWin.webContents.on('did-fail-load', (_e, code, desc, url) => {
-    consoleLog('[splash] did-fail-load ' + code + ' ' + desc + ' ' + url);
-  });
-  splashWin.loadURL('app://renderer/splash.html').catch((e) => {
-    consoleLog('[splash] loadURL 失败 ' + (e && e.message));
-  });
-  splashWin.once('ready-to-show', () => {
-    if (splashWin && !splashWin.isDestroyed()) splashWin.show();
-  });
-  splashWin.on('closed', () => { splashWin = null; });
-  return splashWin;
-}
-
-function closeSplash() {
-  if (splashWin && !splashWin.isDestroyed()) splashWin.destroy();
-  splashWin = null;
-}
-
+// 主窗口直接等待首帧，不再显示旧版启动图。
 let appTray = null;
 /** 真正退出：设标志绕过"最小化到托盘"的拦截 */
 let reallyQuit = false;
@@ -5132,13 +5107,19 @@ function createMainWindow() {
     return m ? { w: Number(m[1]), h: Number(m[2]) } : null;
   })();
 
+  const { restoreLayout, rememberLayout } = require('./src/main-window-layout');
+  const restored = !recSize && restoreLayout(settings.mainLayout, screen.getAllDisplays(), screen.getPrimaryDisplay());
+  const maximize = !recSize && (!restored || settings.mainLayout.maximized);
   mainWin = new BrowserWindow({
     width: recSize ? recSize.w : Math.min(1600, Math.max(1100, wa.width - 80)),
     height: recSize ? recSize.h : Math.min(1000, Math.max(700, wa.height - 80)),
+    ...restored,
+    ...(process.platform === 'win32' && !recSize ? { titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#101822', symbolColor: '#b8e5f0', height: 32 } } : {}),
     minWidth: 900, minHeight: 560,
     backgroundColor: '#0b0e13',
     title: APP_TITLE,
-    show: false, // 等第一帧画好再 show，配合启动图就没有白窗口那一下
+    show: false, // 等第一帧画好再 show，避免切换时闪白
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   if (recSize) {
@@ -5147,7 +5128,8 @@ function createMainWindow() {
     mainWin.setContentSize(recSize.w, recSize.h);
     appLog(`[record] 客户区固定为 ${recSize.w}x${recSize.h}（跳过 maximize）`);
   } else {
-    mainWin.maximize(); // 高 DPI 缩放下最大化，保证足够的 CSS 视口
+    if (maximize) mainWin.maximize();
+    rememberLayout(mainWin, screen, layout => { settings.mainLayout = layout; saveSettings(); });
   }
   // 渲染层留痕（用户 2026-11-25 报「打开后黑屏、什么都没有」，但 app.log 里一条渲染层
   // 日志都没有 —— 因为正常启动压根没挂这些监听，报错了也看不见）。三个都挂：
@@ -5293,10 +5275,9 @@ function createMainWindow() {
     try { mainWin.webContents.setZoomFactor(Number(settings.uiScale) || 1); } catch {}
   });
   mainWin.once('ready-to-show', () => {
-    if (!mainWin || mainWin.isDestroyed()) { closeSplash(); return; }
-    if (!recSize) { try { mainWin.maximize(); } catch {} }
+    if (!mainWin || mainWin.isDestroyed()) return;
+    if (maximize) { try { mainWin.maximize(); } catch {} }
     mainWin.show();
-    closeSplash();
     // 首帧画出来了 = 这次启动是健康的：把"重启尝试"标记清掉（下次该重启还会重启）
     try { fs.rmSync(RELAUNCH_FLAG, { force: true }); } catch {}
     // 首帧出来了，说明这一级恢复**已经奏效**：台账清零，下次故障重新从第一级数。
@@ -5334,7 +5315,6 @@ function createMainWindow() {
   // 兜底：万一 ready-to-show 没来（渲染层异常/驱动问题），也不能让程序"看不见"
   setTimeout(() => {
     if (mainWin && !mainWin.isDestroyed() && !mainWin.isVisible()) { try { mainWin.show(); } catch {} }
-    closeSplash();
   }, 15000);
   // 关闭按钮：开了"最小化到托盘"就隐藏不退出（用户 2026-11-24）；
   // 托盘菜单的"退出"会设 reallyQuit=true 绕过这里。
@@ -6105,18 +6085,25 @@ function verifyTraderStatusSender(event) {
   return win;
 }
 
-async function scanTraderStatus(event) {
+async function scanTraderStatus(event, token) {
   const owner = verifyTraderStatusSender(event);
   if (traderStatusScanRunning) throw new Error('商人截图正在识别');
   traderStatusScanRunning = true;
   let scratch, temporaryFile;
   try {
-    const pick = await dialog.showOpenDialog(owner, {
-      title: '选择商人总览截图', properties: ['openFile'],
-      filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }],
-    });
-    const file = pick.filePaths[0];
-    if (pick.canceled || !file) return { canceled: true, screenshots: [] };
+    let file;
+    if (token != null) {
+      const entry = questShot?.mode === 'traders' && questShot.files.find(item => item.token === token);
+      if (!entry || owner !== mainWin) throw new Error('本次截图收集已结束');
+      file = entry.path;
+    } else {
+      const pick = await dialog.showOpenDialog(owner, {
+        title: '选择商人总览截图', properties: ['openFile'],
+        filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }],
+      });
+      file = pick.filePaths[0];
+      if (pick.canceled || !file) return { canceled: true, screenshots: [] };
+    }
     const stat = await fs.promises.stat(file);
     if (!stat.isFile() || stat.size > 64 * 1024 * 1024) throw new Error('请选择不超过 64 MB 的截图文件');
     const original = await readScanImage(file);
@@ -6536,6 +6523,8 @@ async function runBackpackAnalysis(bytes, context) {
     const payload = await analyzeBackpackImage({ width, height, pixels, detection, byText: econByText,
       mode: context.mode, threshold: context.threshold, getNeeds: backpackNeeds, loadItemIcon: loadStashItemIcon,
       protectFirNeeds: context.protectFirNeeds, protectNonFirNeeds: context.protectNonFirNeeds,
+      pricing: { strategy: settings.backpackStrategy, preferManual: settings.backpackPreferManual,
+        manual: settings.backpackPrices },
       backpackIgnoreInsured: settings.backpackIgnoreInsured,
       onProvisional: provisional => {
         if (canValue(settings) && canAnalyzeBackpack(context)) backpackHud.show({ payload: decorate(provisional), context });
@@ -6546,6 +6535,8 @@ async function runBackpackAnalysis(bytes, context) {
       },
     });
     if (!canValue(settings)) return { reason: '背包估值已关闭', nonBackpack: true };
+    if (canAnalyzeBackpack(context)) broadcast({ recentBackpack: { mode: context.mode,
+      ids: [...new Set(payload.rows.map(row => row.itemId).filter(Boolean))] } });
     return { payload: decorate(payload), context };
   } finally {
     await io.rmdir(scratch).catch(() => {});
@@ -7553,7 +7544,8 @@ function setupIpc() {
     return playerProgressContext(mode);
   });
   ipcMain.handle('player-progress:set', (event, mode, status) => {
-    verifyLibrarySender(event);
+    if (event.sender === mainWin?.webContents) verifyTraderStatusSender(event);
+    else verifyLibrarySender(event);
     if (!isMode(mode)) throw new Error('Invalid player progress mode');
     settings.playerStatusByMode = { ...settings.playerStatusByMode, [mode]: normalizePlayerStatus(status) };
     saveSettings();
@@ -7574,6 +7566,10 @@ function setupIpc() {
     return res;
   });
   ipcMain.on(BACKPACK_DISMISS_CHANNEL, backpackHud.dismissFrom);
+  ipcMain.on('backpack-value:edit', (event, itemId) => {
+    const target = backpackHud.manualPriceTarget(event, itemId);
+    if (target && focusMainWindow()) mainWin.webContents.send('backpack-value:edit-target', target);
+  });
   // 查价浮窗按内容自适应高度：渲染层量出真实高度后回报。
   // 高度估算公式（ocrPriceHeight）只能算个大概，差的那几像素正好把卡片底部圆角切掉 ——
   // 用户看到的就是"下面被截了一块、没有圆角"。以渲染层量到的为准。
@@ -8342,6 +8338,8 @@ function startWatchers() {
       countdownSeen = false;
       enteredMap = false;
       if (autoShow) autoShow.reset();
+      raidPreflight.reset();
+      state.preflight = null;
     }
     broadcast({ logWatcherStatus: s });
   });
@@ -9294,15 +9292,8 @@ app.whenReady().then(async () => {
   }
   // 静默验收实例：留一行证据，验收脚本/排查时能确认这次确实没抢用户焦点
   if (VERIFY_QUIET) appLog('[verify] 静默实例：窗口透明(0)、不可聚焦、鼠标穿透，不会干扰当前窗口');
-  // app:// 的处理器必须**先于任何窗口创建**：启动图窗口一创建就 loadURL('app://…')，
-  // 那时若还没有处理器，Chromium 不认这个自定义 scheme，会把这次顶层导航当**外部协议**
-  // 甩给 Windows ShellExecute，弹出「获取打开此'app'链接的应用」——
-  // 用户反馈的"每次启动一个弹窗"就是这个。**不要把这行挪到 createSplashWindow() 之后。**
+  // 在创建任何窗口之前先接管 app://，防止系统弹出协议选择框。
   registerAppProtocol();
-  // 启动图越早越好（紧跟着协议注册，放在其余初始化之前）：便携包的 NSIS 启动图在拉起
-  // 应用前就销毁了，到主窗口画出来之间这一段只有这张应用内启动图能顶上。
-  // registerAppProtocol() 只是登记一个处理器、不碰磁盘，所以它不会推迟启动图出现。
-  createSplashWindow();
   settings = loadSettings();
   try { customQuestProgress.initialize(settings); }
   catch (error) { appLog(`[custom-quests] 加载失败: ${error.message}`); }
@@ -9487,7 +9478,7 @@ app.on('before-quit', () => {
   try { globalShortcut.unregisterAll(); } catch {}
   // 系统级键鼠钩子也要显式卸掉：留着的话进程退出阶段还可能回调进来，
   // 对着已经销毁的窗口发消息就是一条 "Object has been destroyed"（用户报的关闭报错之一）。
-  try { if (uIOhook) uIOhook.stop(); } catch {}
+  try { if (inputHookOn) uiohook?.uIOhook.stop(); } catch {}
   if (ocrBoxWin && !ocrBoxWin.isDestroyed()) { try { ocrBoxWin.close(); } catch {} }
   if (ocrPriceWin && !ocrPriceWin.isDestroyed()) { try { ocrPriceWin.close(); } catch {} }
   // 常驻 OCR 进程要显式杀掉：Windows 上父进程退出不一定带走子进程，

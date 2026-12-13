@@ -41,6 +41,9 @@
     const minFlea = item.minFlea;
     const row = { id: item.id, name: item.name || item.nameEn || item.id, icon: item.icon, base, cost,
       offers: record?.offers ?? null };
+    if (item.types?.some(type => ['poster', 'quest', 'currency'].includes(type)) || item.canSacrifice === false) {
+      return { ...row, base: 0, reason: '不可用于仪式圈' };
+    }
     if (!Number.isInteger(minFlea) || minFlea < 0) return { ...row, reason: '跳蚤解锁等级未知' };
     if (minFlea > 0 && !(pmcLevel >= minFlea)) return { ...row, reason: `跳蚤需要 PMC Lv ${minFlea}` };
     if (item.types?.includes('noFlea') || item.fleaAllowed === false || !validPrice(base) || !validPrice(cost)

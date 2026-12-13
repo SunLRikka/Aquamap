@@ -45,6 +45,8 @@ export const LIVE_FIELDS = [
   // 这两个开关的界面已删；配置项还在，手改 settings.json 仍然生效（所以不登记成控件）。
   { sel: '#set-minimize-to-tray', path: 'minimizeToTray', kind: 'bool' },
   { sel: '#set-alert-lead', path: 'alertLeadSec', kind: 'int', min: 1, max: 10, fallback: 3 },
+  { sel: '#set-nearby-reminders', path: 'nearbyReminders', kind: 'bool' },
+  { sel: '#set-preflight', path: 'carryReminder', kind: 'bool' },
   { sel: '#set-auto-show-map', path: 'autoShowMap', kind: 'bool' },
   { sel: '#set-auto-delete', path: 'autoDeleteScreenshots', kind: 'bool' },
   { sel: '#set-goon-alert', path: 'goonAlert', kind: 'bool' },
@@ -56,6 +58,8 @@ export const LIVE_FIELDS = [
   { sel: '#set-mini-radar', path: 'miniRadar', kind: 'bool' },
   // 功能开关（用户 2026-11-26）：识物（含资料库刷新）、低性能模式
   { sel: '#set-ocr-enabled', path: 'ocrEnabled', kind: 'bool' },
+  { sel: '#set-backpack-strategy', path: 'backpackStrategy', kind: 'str' },
+  { sel: '#set-prefer-manual', path: 'backpackPreferManual', kind: 'bool' },
   { sel: '#set-backpack-value', path: 'backpackValueEnabled', kind: 'bool' },
   { sel: '#set-backpack-threshold', path: 'backpackValueThreshold', kind: 'int', min: 0, max: 1000000, fallback: 10000 },
   { sel: '#set-backpack-close-tab', path: 'backpackCloseOnTab', kind: 'bool' },
@@ -125,7 +129,7 @@ export const LIVE_ACTIONS = [
   '#set-logs-pick', '#set-logs-open', '#set-shots-pick', '#set-shots-open',
   '#set-ocr-capture', '#quest-reset', '#story-reset',
   '#set-mini-hotkey-capture',
-  '#settings-about',
+  '#settings-about', '#price-clear', '#price-search', '#price-filter', '#price-mode', '#show-trader',
   '#settings-player-status', '#settings-close',
   '#room-test', '#room-connect', '#room-disconnect',
   // 成员颜色与动态队友列表共用 map.js 的校验和即时预览。

@@ -1,5 +1,5 @@
 import { keyMatches } from './wiki-guides.js';
-import { bossCostume } from './boss-costume.js';
+import { bossCostume, bossKey } from './boss-costume.js';
 import { LabelGrid, mapPriority, markerPin } from './label-grid.js';
 import { dollCategoriesForPoint, dollMatches } from './doll-categories.js';
 import { isEditableKeyEvent } from './keyboard-input.js';
@@ -2426,9 +2426,11 @@ export class MapView {
   setMapPreferences(config) {
     const costumes = config.mascotBossUnlocked === true && config.mascotBoss === true;
     const normal = config.sniperScavNormal === true;
+    const areas = config.bossAreas || {};
     const pins = config.markerPins || {};
-    if (this.costumes === costumes && this.sniperScavNormal === normal &&
+    if (JSON.stringify(this.bossAreas) === JSON.stringify(areas) && this.costumes === costumes && this.sniperScavNormal === normal &&
         JSON.stringify(this.markerPins) === JSON.stringify(pins)) return;
+    this.bossAreas = areas;
     this.markerPins = pins;
     this.sniperScavNormal = normal;
     if (this.costumes !== costumes) {
@@ -2901,6 +2903,24 @@ export class MapView {
     const miniLabeled = this.mini ? this.#miniLabelSet(markers) : null;
     const raidStatuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
     // 图钉优先的普通点先占位，再绘制任务标记与名称，最后才是其余普通点。
+    for (const m of markers) {
+      if (!m.bossInfo && m.group !== 'cultist') continue;
+      if (this.bossAreas?.[m.group] === false || m.wikiDetails?.description?.includes('全图刷新')) continue;
+      const zone = document.createElementNS(ns(), 'polygon');
+      const area = m.areaPoints ||= bossArea(m, this.detail);
+      zone.setAttribute('points', area.map(({ x, z }) => {
+        const pos = this.proj.project(x, z);
+        const screen = this.#worldToScreen(pos.x, pos.y);
+        return `${screen.x},${screen.y}`;
+      }).join(' '));
+      const color = m.group === 'cultist' ? '#bd90ff' : '#ff865d';
+      zone.setAttribute('fill', color);
+      zone.setAttribute('fill-opacity', '.14');
+      zone.setAttribute('stroke', color);
+      zone.setAttribute('stroke-dasharray', '5 4');
+      zone.setAttribute('pointer-events', 'none');
+      frag.appendChild(zone);
+    }
     let questsRendered = false;
     for (const m of markers) {
       const pin = grid ? markerPin(this.markerPins, m.group) : 0;
@@ -3951,6 +3971,7 @@ export class MapView {
           : pct == null ? `Boss: ${name}` : `Boss[${pct}%]: ${name}`;
         push(bossGroupKey(it.boss && it.boss.normalizedName, name), it.pos.x, it.pos.z, it.pos.y, bossLabel, {
           boss: (it.boss && (it.boss.normalizedName || it.boss.id)) || undefined,
+          bossInfo: it,
           shortLabel: isCultist ? '邪教徒据点' : name,
         });
       }
@@ -4024,7 +4045,7 @@ export class MapView {
       if (!q) continue;
       const wiki = lc.source === 'eftarkov.com' && String(lc.id).startsWith('wiki:');
       const group = !wiki ? 'loose' : lc.wikiKind === 'doll' || lc.name === '玩偶刷新点' || /玩偶/.test(lc.wikiSourceCategory) ? 'wikiDoll'
-        : lc.wikiKind === 'key' || /钥匙刷新点/.test(lc.wikiSourceCategory) ? 'wikiKey' : 'wikiOther';
+        : lc.wikiKind === 'key' || /钥匙刷新点|钥匙刷点$/.test(lc.wikiSourceCategory) ? 'wikiKey' : 'wikiOther';
       push(group, q.x, q.z, q.y, lc.name || `散落物资${lc.highValue ? ' ★高价值' : ''}`, { color: group === 'loose' ? (lc.highValue ? '#fde047' : '#facc15') : MARKER_GROUPS[group].color, highValue: !!lc.highValue, wikiFloorLayer: lc.wikiFloorLayer, wikiDetails: lc.wikiDetails, shortLabel: lc.name,
         keyItems: group === 'wikiKey' ? lc.items : undefined,
         dollCategories: group === 'wikiDoll' ? dollCategoriesForPoint(lc) : undefined });
@@ -4710,9 +4731,11 @@ export function resolveBossSpawns(detail) {
       const key = `${Math.round(p.x)},${Math.round(p.z)}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const meta = metaByName.get(String(p.name || '').toLowerCase()) || null;
+      const normalizedName = bossKey(p.name) || String(p.name || '').toLowerCase();
+      const meta = metaByName.get(normalizedName) || null;
       out.push({
-        boss: meta ? meta.boss : { name: p.name, normalizedName: String(p.name || '').toLowerCase() },
+        boss: meta ? meta.boss : { name: p.name, normalizedName },
+        wikiId: p.bossId,
         locName: p.name || null,
         pos: { x: p.x, z: p.z },
         chance: meta && meta.spawnChance != null ? meta.spawnChance : null,
@@ -4916,4 +4939,36 @@ function headingScreenAngle(detail, yawDeg, proj) {
   const p = proj || makeProjection(detail);
   const a = p.project(0, 0), b = p.project(dx, dz);
   return (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+}
+
+// 只取同一候选区、靠近 Wiki 锚点的样本，避免把跨区同名点连成一整块。
+export function bossArea(marker, detail) {
+  const name = marker.group === 'cultist' ? 'cultist-priest' : marker.boss;
+  const info = detail?.bosses?.find(b => b.boss?.normalizedName === name);
+  const locations = new Set((info?.spawnLocations || []).map(loc => bossZoneKey(loc.spawnKey)).filter(Boolean));
+  const samples = (detail?.spawns || []).filter(s => locations.has(bossZoneKey(s.zoneName)) && s.position &&
+    Math.hypot(s.position.x - marker.x, s.position.z - marker.z) <= 65);
+  const zone = samples.sort((a, b) => Math.hypot(a.position.x - marker.x, a.position.z - marker.z) -
+    Math.hypot(b.position.x - marker.x, b.position.z - marker.z))[0]?.zoneName;
+  const points = samples.filter(s => s.zoneName === zone).map(s => s.position);
+  const radius = points.length >= 3 ? 9 : 30;
+  for (let i = 0; i < 24; i++) {
+    const angle = i * Math.PI / 12;
+    points.push({ x: marker.x + radius * Math.cos(angle), z: marker.z + radius * Math.sin(angle) });
+  }
+  points.sort((a, b) => a.x - b.x || a.z - b.z);
+  const half = list => {
+    const result = [];
+    for (const p of list) {
+      while (result.length > 1) {
+        const a = result.at(-2), b = result.at(-1);
+        if ((b.x - a.x) * (p.z - a.z) > (b.z - a.z) * (p.x - a.x)) break;
+        result.pop();
+      }
+      result.push(p);
+    }
+    result.pop();
+    return result;
+  };
+  return [...half(points), ...half(points.reverse())];
 }

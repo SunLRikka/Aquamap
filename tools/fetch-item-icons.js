@@ -73,6 +73,7 @@ async function download(url, file) {
       if (r.status === 404) return { status: '404' };
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WEBP') throw new Error('无效的 WebP');
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, buf);
       return { status: 'ok', bytes: buf.length };
@@ -96,12 +97,14 @@ async function download(url, file) {
   async function worker() {
     while (cursor < ids.length) {
       const id = ids[cursor++];
-      const icon = await download(`${ASSETS}/${id}-icon.webp`, path.join(OUTDIR, `${id}-icon.webp`));
+      let icon = await download(`${ASSETS}/${id}-icon.webp`, path.join(OUTDIR, `${id}-icon.webp`));
+      if (['404', 'fail'].includes(icon.status)) icon = await download(`https://www.eftarkov.com/uploads/512/${id}-512.webp`, path.join(OUTDIR, `${id}-icon.webp`));
       if (icon.status === 'ok') { iconOk++; bytes += icon.bytes; }
       else if (icon.status === 'skip') { iconSkip++; bytes += icon.bytes; }
       else { missing.push(id); fails.push(`${id}-icon: ${icon.status}${icon.error ? ' ' + icon.error : ''}`); }
 
-      const grid = await download(`${ASSETS}/${id}-grid-image.webp`, path.join(OUTDIR, `${id}-grid.webp`));
+      let grid = await download(`${ASSETS}/${id}-grid-image.webp`, path.join(OUTDIR, `${id}-grid.webp`));
+      if (['404', 'fail'].includes(grid.status)) grid = await download(`https://www.eftarkov.com/uploads/8x/${id}-8x.webp`, path.join(OUTDIR, `${id}-grid.webp`));
       if (grid.status === 'ok') { gridOk++; bytes += grid.bytes; }
       else if (grid.status === 'skip') { gridSkip++; bytes += grid.bytes; }
       else if (grid.status === 'fail') fails.push(`${id}-grid: ${grid.error}`);

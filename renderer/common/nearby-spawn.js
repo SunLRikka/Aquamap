@@ -18,7 +18,7 @@ export function nearbyTaskSpawns({ position, detail, points = [], radius = 90, l
 }
 
 /** Keep the selected image and focused controls stable across player updates. */
-export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSkipTask } = {}) {
+export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSkipTask, onSnooze, onDisable } = {}) {
   const doc = root.ownerDocument;
   function make(tag, className, text) {
     const el = doc.createElement(tag);
@@ -34,14 +34,23 @@ export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSk
   const prev = make('button', 'nearby-spawn-prev', '‹');
   const next = make('button', 'nearby-spawn-next', '›');
   const inspect = make('button', 'nearby-spawn-inspect', '已排查');
-  const skip = make('button', 'nearby-spawn-skip', '跳过当前点');
-  const skipTask = make('button', 'nearby-spawn-skip-task', '跳过本任务剩余刷点');
+  const skip = make('button', 'nearby-spawn-skip', '本局略过此点');
+  const skipTask = make('button', 'nearby-spawn-skip-task', '我已找到');
   for (const button of [prev, next, inspect, skip, skipTask]) button.type = 'button';
   prev.setAttribute('aria-label', '上一个附近刷点');
   next.setAttribute('aria-label', '下一个附近刷点');
   actions.append(prev, next, inspect);
   if (typeof onSkip === 'function') actions.append(skip);
   if (typeof onSkipTask === 'function') actions.append(skipTask);
+  skip.title = '尚未排查，本局不再导航到这个位置';
+  skipTask.title = '本局不再提示该任务的刷点，不会完成任务';
+  for (const [label, handler] of [['暂停 1 分钟', onSnooze], ['关闭提醒', onDisable]]) {
+    if (!handler) continue;
+    const button = make('button', 'nearby-spawn-dismiss', label);
+    button.type = 'button';
+    button.addEventListener('click', handler);
+    actions.append(button);
+  }
   root.replaceChildren(heading, label, meta, media, actions);
   let items = [];
   let selectedKey = null;
@@ -98,4 +107,20 @@ export function createNearbySpawnCard(root, { openImage, onInspect, onSkip, onSk
   bindAction(skipTask, onSkipTask);
   draw();
   return { update(points) { items = points; draw(); } };
+}
+
+// 同一个攻略经常先介绍钥匙，再介绍目标物。只用同图、同目标段落内的图，歧义时保留空态。
+export function guideSpawnImage(html, mapId, text, ordinal, count) {
+  if (!html || !text) return null;
+  const compact = value => value.replace(/<[^>]+>|&nbsp;|[\s\p{P}]/gu, '');
+  const hits = [];
+  const blocks = html.split(/(?=<p\b[^>]*>(?:(?!<\/p>)[\s\S])*?data-marker=")/i);
+  for (const block of blocks) {
+    const heading = block.split('</p>')[0];
+    if (!heading.includes(`data-map="${mapId}"`) || !compact(heading).includes(compact(text))) continue;
+    const shots = [...block.matchAll(/data-shot="([\w-]+)"/g)].map(m => m[1]);
+    if (shots.length) hits.push(shots);
+  }
+  const id = hits.length === 1 && count === 1 ? hits[0][0] : hits.length === count ? hits[ordinal - 1]?.[0] : null;
+  return id ? `app://data/task-shots/${id}.webp` : null;
 }

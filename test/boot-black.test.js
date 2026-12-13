@@ -139,7 +139,7 @@ test('所有 loadURL 都有人接 reject', () => {
   }
   // 裸调用只允许剩启动图那一个（它自己 .catch 了）
   const appLoads = main.split(".loadURL('app://").length - 1;
-  assert.strictEqual(appLoads, 1, `还有裸 app:// loadURL 没人 catch：共 ${appLoads} 处（应只剩启动图）`);
+  assert.strictEqual(appLoads, 0, `还有裸 app:// loadURL 没人 catch：共 ${appLoads} 处（启动图已移除）`);
 });
 
 test('安全模式：上次没画出首帧就死 -> 这次退到软件渲染 + 不透明浮窗', () => {

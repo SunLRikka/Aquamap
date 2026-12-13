@@ -2,6 +2,11 @@
   "_note": "上游地图数据串图/挂错点的删除纠正。maps-dump.json 会被 fetch:data 覆盖，所以删除类修正只能放这里，加载时由 src/maps-data.js#applyExtractFixes 处理。",
   "version": 1,
   "maps": {
+    "56f40101d2720b2a4d8b45d6": {
+      "_mapName": "海关",
+      "removeExtracts": ["拖车停车场工人棚屋", "拖车停车场工棚"],
+      "_reason": "已删除的 Scav 工棚撤离点，保留同区的拖车停车场。"
+    },
     "653e6760052c01c1c805532f": {
       "_mapName": "中心区",
       "removeExtracts": [

@@ -1,3 +1,4 @@
+import { changeKind, changeSymbol, groupScanRows } from './scan-changes.js';
 import './player-state.js';
 import './trader-level.js';
 
@@ -26,7 +27,7 @@ const valueOf = input => input.value === '' ? null : Number(input.value);
 
 // The host supplies mode and context so the same editor can be mounted from
 // another renderer without reading library state or switching the game mode.
-export function mountPlayerStatusEditor(container, { mode, context, api, traderName = id => id, onSaved }) {
+export function mountPlayerStatusEditor(container, { mode, context, api, traderName = id => id, onSaved, onScan }) {
   const status = normalizePlayerStatus(context.playerStatus);
   const section = container.ownerDocument.createElement('section');
   section.className = 'player-status';
@@ -41,6 +42,15 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
     '</tbody></table><div class="player-status-actions"><button type="submit">保存角色状态</button>' +
     '<button type="button" data-scan>打开商人总览识别</button></div></fieldset></form>' +
     '<p class="player-status-message" role="status" aria-live="polite"></p>';
+  // 设置对话框外层已有表单，内层提交必须留在角色编辑器中。
+  if (onScan) {
+    const quick = section.ownerDocument.createElement('button');
+    quick.type = 'button';
+    quick.textContent = '识别 PMC 等级';
+    quick.onclick = onScan;
+    section.querySelector('.player-pmc').after(quick);
+    section.querySelector('[data-scan]').textContent = '识别商人等级与声望';
+  }
   container.replaceChildren(section);
   const form = section.querySelector('.player-status-form');
   const fieldset = form.querySelector('fieldset');
@@ -69,6 +79,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
   }
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    event.stopPropagation();
     if (busy) return;
     const draft = readDraft();
     setBusy(true);
@@ -90,6 +101,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
     setBusy(true);
     message.textContent = '';
     try {
+      if (onScan) return await onScan();
       if (!await api.openCollectionShot('traders', mode)) throw new Error('主界面暂时无法打开');
     } catch (error) {
       message.textContent = '打开商人总览失败。' + (error?.message || '');
@@ -100,7 +112,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
   return section;
 }
 
-export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy }) {
+export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, currentStatus }) {
   const scan = panel.querySelector('#trader-shot-pick');
   const message = panel.querySelector('[role="status"]');
   const review = panel.querySelector('.player-status-review');
@@ -115,12 +127,17 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy }) 
     if (fields) fields.disabled = value;
     onBusy(value);
   }
-  scan.onclick = async () => {
-    if (busy) return;
+  scan.onclick = () => recognize();
+  return recognize;
+  async function recognize(token) {
+    if (busy || (token && review.querySelector('form'))) {
+      message.textContent = '请先保存或关闭本次结果，再截下一张。';
+      return;
+    }
     setBusy(true);
     message.textContent = '正在选择和识别截图…';
     try {
-      const result = await api.recognizeTraderStatus();
+      const result = token ? await api.recognizeTraderStatus(token) : await api.recognizeTraderStatus();
       if (result?.canceled) { message.textContent = ''; return; }
       if (!Array.isArray(result?.screenshots)) throw new Error('没有返回识别结果');
       showReview(result.screenshots);
@@ -163,6 +180,40 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy }) 
     const selects = review.querySelectorAll('select[name="trader"]');
     for (const [i, select] of selects.entries()) {
       if (traderIds.includes(matched[i].traderId)) select.value = matched[i].traderId;
+    }
+    const old = normalizePlayerStatus(currentStatus?.());
+    for (const section of review.querySelectorAll('.player-review-source')) {
+      const rows = [...section.querySelectorAll('[data-proposal]')];
+      function classify(row) {
+        for (const badge of row.querySelectorAll('span[data-change]')) badge.remove();
+        const pmc = row.dataset.proposal === 'pmc';
+        const trader = old.traders[row.querySelector('[name=trader]')?.value];
+        const fields = pmc ? [['pmc', old.pmcLevel]] : [['level', trader?.level], ['standing', trader?.standing]];
+        const kinds = [];
+        for (const [key, previous] of fields) {
+          const input = row.querySelector(`[name="${key}"]`);
+          if (input.value === '') continue;
+          const kind = changeKind(previous, Number(input.value));
+          kinds.push(kind);
+          const badge = document.createElement('span');
+          badge.dataset.change = kind;
+          badge.textContent = `${previous ?? '未知'} ${changeSymbol(kind)}`;
+          input.before(badge);
+        }
+        const changes = new Set(kinds.filter(k => k !== 'same'));
+        row.dataset.change = changes.size > 1 ? 'mixed' : [...changes][0] || (kinds.length ? 'same' : 'skip');
+      }
+      for (const row of rows) {
+        classify(row);
+        row.addEventListener('change', event => {
+          if (event.target.name === 'apply') return;
+          classify(row);
+          const previous = [...section.querySelectorAll('details[data-scan-group]')];
+          groupScanRows(section, rows);
+          for (const group of previous) group.remove();
+        });
+      }
+      groupScanRows(section, rows);
     }
     review.querySelector('[data-dismiss]').addEventListener('click', () => { review.replaceChildren(); scan.focus(); });
     review.querySelector('form').addEventListener('submit', async event => {

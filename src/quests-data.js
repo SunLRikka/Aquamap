@@ -168,6 +168,12 @@ function applyQuestWikiMetadata(dump, dataDir) {
     const snapshot = JSON.parse(fs.readFileSync(file, 'utf-8'));
     for (const task of dump.tasks || []) {
       const requirement = task && snapshot.requirements?.[task.id];
+      // 3.2.2 实际接取记录：第四项 LL2 完成后已经能接取「借刀杀人」。只纠正已知的 5 项快照。
+      if (task.id === '5c1234c286f77406fa13baeb') {
+        for (const option of requirement?.any?.options || []) {
+          if (option.tier === 2 && option.count === 5) option.count = 4;
+        }
+      }
       if (requirement) task.wikiRequirements = requirement;
     }
     dump.wikiRewardNames = snapshot.rewardNames;

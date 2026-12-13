@@ -12,7 +12,7 @@
     earpiece: '耳机', headwear: '头部装备', faceCover: '面罩', armband: '袖标', armor: '护甲', eyewear: '眼镜', dogtag: '狗牌',
     primary: '主武器（吊索）', secondary: '主武器（背部）', holster: '枪套', scabbard: '刀鞘' };
   const advice = { keep: '建议保留', low: '低单格价', review: '待确认', value: '—' };
-  const priceSources = { flea: '跳蚤', trader: '商人' };
+  const priceSources = { flea: '跳蚤', trader: '商人', manual: '手动' };
   const priceHeadings = [
     ['unitPrice', byId('unit-heading'), byId('sort-unit')],
     ['totalPrice', byId('total-heading'), byId('sort-total')],
@@ -117,6 +117,11 @@
       const title = document.createElement('strong');
       title.textContent = `${entry.name ?? '未确认物品'}${entry.count > 1 ? ` ×${entry.count}` : ''}`;
       label.append(title);
+      if (entry.itemId) {
+        title.title = '点击维护该物品的手动单价';
+        title.dataset.editable = 'true';
+        title.addEventListener('click', () => window.api?.editBackpackPrice?.(entry.itemId));
+      }
       if (showSource || entry.fir === 'confirmed') {
         const source = document.createElement('small');
         const origin = sources[entry.source === 'equipment' ? entry.container : entry.source] || '来源待确认';

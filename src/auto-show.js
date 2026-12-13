@@ -50,11 +50,11 @@ function createAutoShow(opts = {}) {
       enabled = next;
       log(`自动开图：${next ? '开' : '关'}`);
       // 关掉时把状态复位，重新打开后仍能从下一条日志正常触发
-      if (!next) phase = 'idle';
+      if (!next) this.reset();
     },
 
     /** 用户手动开/关了窗口：状态复位，别拿旧状态去替他做下一个决定 */
-    reset() { phase = 'idle'; },
+    reset() { phase = 'idle'; inTransit = false; },
 
     /**
      * 喂一条日志事件。
@@ -73,9 +73,16 @@ function createAutoShow(opts = {}) {
         log(`自动开图：识别到${ev.type === 'matching-start' ? '开始匹配' : '匹配完成（1.3.0.1 无开始匹配行）'}`);
         return 'show';
       }
+      if (ev.type === 'reconnect') {
+        if (phase === 'reconnecting') return null;
+        phase = 'reconnecting';
+        return 'show';
+      }
       if (ev.type === 'game-started') {
+        const missedMatch = phase === 'idle';
         phase = 'in-raid';
-        return null;
+        inTransit = false;
+        return missedMatch ? 'show' : null;
       }
       // **转移（transit）不是局末**（用户 2026-11-27：转移时小地图自己关了）：
       // 转移后游戏回大厅加载再进新图，中间必然有一条 profile-selected ——

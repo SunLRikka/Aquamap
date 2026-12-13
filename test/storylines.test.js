@@ -98,13 +98,13 @@ test('解析器回放：真实页面解析出的步数与标称一致', (t) => {
   }
 });
 
-test('界面接线：剧情按钮在「截图添任务」左边，initStories 被调用', () => {
+test('界面接线：截图入口在顶栏，剧情按钮在侧栏，initStories 被调用', () => {
   const html = fs.readFileSync(path.join(REPO, 'renderer', 'map.html'), 'utf8');
   const iStory = html.indexOf('id="story-open"');
   const iShot = html.indexOf('id="quest-shot-add"');
   assert.ok(iStory > 0, 'map.html 里没有剧情按钮');
   assert.ok(iShot > 0, 'map.html 里没有截图添任务按钮');
-  assert.ok(iStory < iShot, '剧情按钮没排在「截图添任务」左边');
+  assert.ok(iShot < html.indexOf('id="rm-sat"') && iShot < iStory);
   assert.ok(html.includes('id="story-dialog"'), '没有剧情弹窗');
   assert.ok(html.includes('id="story-steps"'), '没有步骤容器');
 

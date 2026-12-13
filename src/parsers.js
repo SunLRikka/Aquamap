@@ -128,6 +128,9 @@ function parseLogLine(line) {
   //        +10.3s    GameSpawned          <- 倒计时开始（两个会话各两局都是 10.3s）
   //        +9.4~10.3s GameStarting        <- 倒计时结束 / 开始进入地图
   //        +12s      GameStarted          <- 已经在局内
+  if (/TRACE-NetworkGameReconnect\b|\[FAST RECONNECT\]/i.test(line) && !/\[Transit\]/i.test(line)) {
+    return { type: 'reconnect', ts };
+  }
   const phase = line.match(RAID_PHASE_RE);
   if (phase) {
     const token = phase[1];

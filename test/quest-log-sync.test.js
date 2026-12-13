@@ -11,10 +11,11 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
-test('任务栏标题右边是日志识别按钮，不再有数字角标', () => {
+test('日志识别只留在设置，任务栏不再挤占标题行', () => {
   const html = read('renderer/map.html');
   const css = read('renderer/map.css');
-  assert.match(html, /id="quest-log-sync"[^>]*class="quest-log-sync active"/, '按钮不存在或默认没开');
+  assert.doesNotMatch(html, /id="quest-log-sync"/);
+  assert.match(html, /id="set-log-sync"/);
   assert.doesNotMatch(html, /id="quest-badge"/, '旧数字角标还在');
   assert.doesNotMatch(css, /\.quest-badge\b/, '旧角标样式还在');
   const js = read('renderer/map.js');
@@ -56,11 +57,11 @@ test('设置页「目录」卡片：有分隔线，有开关/重新读取/我转
   assert.ok(card.indexOf('id="set-logs"') < card.indexOf('id="set-log-sync"'), '开关应该在目录输入框下面');
 });
 
-test('设置页的开关和任务栏的开关共用一份状态，不各写各的', () => {
+test('仅设置页提供日志识别任务开关', () => {
   const js = read('renderer/map.js');
   // 两个按钮都走 toggleLogSync，不要复制一份逻辑
   assert.match(js, /const toggleLogSync = async \(\) => \{/, '没有统一的开关函数');
-  assert.match(js, /if \(logSyncBtn\) logSyncBtn\.addEventListener\('click', toggleLogSync\);/, '任务栏按钮没接统一逻辑');
+  assert.doesNotMatch(js, /logSyncBtn/);
   assert.match(js, /if \(setLogSyncBtn\) setLogSyncBtn\.addEventListener\('click', toggleLogSync\);/, '设置页按钮没接统一逻辑');
   // 两处按钮的亮/灭必须由同一个函数画
   assert.match(js, /const sbtn = \$\('#set-log-sync'\);/, '设置页按钮没有同步状态');

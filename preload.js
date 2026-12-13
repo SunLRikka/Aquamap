@@ -112,7 +112,7 @@ contextBridge.exposeInMainWorld('api', {
   openLibrary: (opts) => ipcRenderer.invoke('library:open', opts),
   libraryCollectionState: () => ipcRenderer.invoke('library:collection-state'),
   getProgressContext: (mode) => ipcRenderer.invoke('player-progress:get', mode),
-  recognizeTraderStatus: () => ipcRenderer.invoke('player-progress:scan'),
+  recognizeTraderStatus: token => ipcRenderer.invoke('player-progress:scan', token),
   applyTraderStatusScan: (mode, rows) => ipcRenderer.invoke('player-progress:apply-scan', mode, rows),
   setPlayerStatus: (mode, status) => ipcRenderer.invoke('player-progress:set', mode, status),
   onBackpackValue: (cb) => {
@@ -121,6 +121,12 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('backpack-value:result', h);
   },
   dismissBackpackValue: () => ipcRenderer.send('backpack-value:dismiss'),
+  editBackpackPrice: itemId => ipcRenderer.send('backpack-value:edit', itemId),
+  onEditBackpackPrice: callback => {
+    const handler = (_event, target) => callback(target);
+    ipcRenderer.on('backpack-value:edit-target', handler);
+    return () => ipcRenderer.removeListener('backpack-value:edit-target', handler);
+  },
   libraryCollectionAdjust: (request) => ipcRenderer.invoke('library:collection-adjust', request),
   onLibraryCollectionChanged: (cb) => {
     const h = (_event, playerStatusMode) => cb(playerStatusMode);

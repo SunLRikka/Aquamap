@@ -1,3 +1,4 @@
+import { bindReferenceViewer } from './common/phase6-map-ui.js';
 import { bossCostume } from './common/boss-costume.js';
 'use strict';
 
@@ -1794,7 +1795,7 @@ function renderBoss() {
   }
   const columns = [
     { key: 'portrait', label: '头像', sortable: false, width: '46px', cell: function (r) {
-      if (state.costumes) return `<img class="thumb" loading="lazy" alt="" src="app://data/icons/${bossCostume(r.b.normalizedName)}" />`;
+      if (state.costumes) return `<img class="thumb" loading="lazy" title="中键放大" alt="林瞳阳 · ${escapeHtml(r.b.name)}" src="app://data/icons/${bossCostume(r.b.normalizedName)}" />`;
       return '<img class="thumb" loading="lazy" alt="" src="app://data/boss-portraits/' + escapeHtml(r.portrait) + '" />';
     } },
     { key: 'name', label: '中文名', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
@@ -1976,6 +1977,7 @@ function renderRitual() {
   ritualUI.draw({
     items: state.data.economy?.items || [], mode: state.mode, modeLabel: modeLabel(),
     matches: name => !query || matchText(name, query),
+    openItem: id => onGoto({ id, q: '' }),
     iconUrl: row => row.icon && /^[a-zA-Z0-9_.-]+$/.test(row.icon) ? 'app://data/item-icons/' + row.icon : '',
   });
   hideDetail();
@@ -2661,6 +2663,7 @@ async function render() {
 }
 
 async function init() {
+  bindReferenceViewer();
   // did-finish-load can deliver a settings deep link before getState resolves.
   let booting = true;
   let initialGoto = null;

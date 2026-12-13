@@ -52,15 +52,7 @@ test('启动顺序：app:// 协议先注册，窗口后创建', () => {
   );
 
   // 本次修复的核心：启动图窗口必须排在协议注册之后
-  const splashAt = body.indexOf('createSplashWindow()');
-  assert.ok(splashAt > -1, 'whenReady 里没创建启动图窗口');
-  assert.ok(
-    splashAt > regAt,
-    '启动图窗口早于 app:// 协议注册：Chromium 会把 app:// 当外部协议交给系统，' +
-      '弹出「获取打开此\'app\'链接的应用」系统对话框'
-  );
-
-  // 推广成不变量：任何窗口创建都不许排在协议注册之前（启动图只是最容易踩的那个）
+  assert.doesNotMatch(body, /createSplashWindow\(\)/, '不再启动旧版小窗口');
   const windows = [...body.matchAll(/create[A-Za-z]*Window\(/g)].map((m) => ({ name: m[0], at: m.index }));
   assert.ok(windows.length > 0, '一个窗口创建调用都没匹配到，说明这段匹配方式已经和 main.js 脱节了');
   for (const w of windows) {

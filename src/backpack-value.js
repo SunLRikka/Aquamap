@@ -14,12 +14,20 @@ const isTaskItem = item => item?.questItem === true || item?.isQuestItem === tru
 const croppedLabels = new Map([['pmagd-6', 'PMAG D-60'], ['#fireklea', '#FireKlean']]);
 const isMoney = item => ['Roubles', 'Dollars', 'Euros'].includes(item.nameEn);
 
-function bestBackpackPrice(item, mode) {
+function bestBackpackPrice(item, mode, pricing = {}) {
+  const manual = pricing.manual?.[mode]?.[item.id];
+  if (pricing.preferManual && goodCount(manual)) {
+    return { unitPrice: manual, priceSource: 'manual', traderId: null, priceComplete: true };
+  }
   const record = item.p?.[mode];
   const fleaUnavailable = item.types?.includes('noFlea') || item.fleaAllowed === false;
   // 缺少报价数的旧快照仍可用；明确没有报价时，不能用残留最低价或历史均价估算。
   const hasFleaQuote = !fleaUnavailable && (record?.offers == null || goodCount(record.offers));
-  const flea = hasFleaQuote ? [record?.last, record?.avg].find(goodCount) ?? null : null;
+  const quotes = [record?.last, record?.avg].filter(goodCount);
+  if (pricing.strategy === 'average') quotes.reverse();
+  if (pricing.strategy === 'lower') quotes.sort((a, b) => a - b);
+  if (pricing.strategy === 'low24' && goodCount(record?.low24)) quotes.unshift(record.low24);
+  const flea = hasFleaQuote && pricing.strategy !== 'trader' ? quotes[0] ?? null : null;
   // sell 由 sellFor 归一化而来，是商人付给玩家的卢布价。buy 是相反方向。
   const sell = (Array.isArray(record?.sell) ? record.sell : []).reduce((best, offer) =>
     goodCount(offer?.p) && (!best || offer.p > best.p) ? offer : best, null);
@@ -28,7 +36,7 @@ function bestBackpackPrice(item, mode) {
     unitPrice: useFlea ? flea : sell?.p ?? null,
     priceSource: useFlea ? 'flea' : sell ? 'trader' : null,
     traderId: useFlea ? null : sell?.t ?? null,
-    priceComplete: flea !== null || Boolean(fleaUnavailable && sell),
+    priceComplete: flea !== null || Boolean((fleaUnavailable || pricing.strategy === 'trader') && sell),
   };
 }
 
@@ -84,7 +92,7 @@ function protectionFor(context, getNeeds, protect, { protectFirNeeds, protectNon
 }
 
 /** Price and advice for occurrences whose OCR identity and layout have already been checked. */
-function valueBackpackRows({ occurrences = [], mode = 'regular', threshold = DEFAULT_BACKPACK_VALUE_THRESHOLD,
+function valueBackpackRows({ pricing, occurrences = [], mode = 'regular', threshold = DEFAULT_BACKPACK_VALUE_THRESHOLD,
   getNeeds, protect, protectFirNeeds = true, protectNonFirNeeds = true, backpackIgnoreInsured = false } = {}) {
   const cutoff = Number.isFinite(threshold) && threshold >= 0 ? threshold : DEFAULT_BACKPACK_VALUE_THRESHOLD;
   const totals = { knownValue: 0, pricedRows: 0, unresolvedRows: 0, keepRows: 0, lowRows: 0 };
@@ -106,7 +114,7 @@ function valueBackpackRows({ occurrences = [], mode = 'regular', threshold = DEF
     const itemId = item.id;
     const iconUrl = typeof item.icon === 'string' && /^[a-zA-Z0-9_-]+\.webp$/.test(item.icon)
       ? 'app://data/item-icons/' + item.icon : null;
-    const price = bestBackpackPrice(item, mode);
+    const price = bestBackpackPrice(item, mode, pricing);
     const quantity = goodCount(count) ? count : null;
     const gross = price.unitPrice * quantity;
     const totalPrice = price.unitPrice !== null && quantity !== null && Number.isSafeInteger(gross) ? gross : null;
@@ -202,7 +210,7 @@ async function parseLabel(byText, text, slot, image, cell, equipmentTypes, loadI
  * The absence of a matching FIR badge is unknown. Both callbacks are synchronous.
  */
 async function analyzeBackpackImage({ width, height, pixels, detection, economyItems, byText,
-  mode = 'regular', threshold, ocrBox, getNeeds, protect, protectFirNeeds, protectNonFirNeeds,
+  mode = 'regular', pricing, threshold, ocrBox, getNeeds, protect, protectFirNeeds, protectNonFirNeeds,
   includeEquipment = true, excludedEquipment, backpackIgnoreInsured, onProvisional, loadItemIcon }) {
   const image = { width, height, pixels };
   const { status, regions } = detection ?? detectBackpackRegions(image, { includeEquipment, excludedEquipment });
@@ -261,7 +269,7 @@ async function analyzeBackpackImage({ width, height, pixels, detection, economyI
     }
   }
   const payloadFor = () => ({ status, mode, regions, imageSize: { width, height },
-    ...valueBackpackRows({ occurrences, mode, threshold, protect, protectFirNeeds, protectNonFirNeeds, backpackIgnoreInsured,
+    ...valueBackpackRows({ pricing, occurrences, mode, threshold, protect, protectFirNeeds, protectNonFirNeeds, backpackIgnoreInsured,
       getNeeds: typeof getNeeds === 'function' ? cachedNeeds : undefined }) });
   const needsById = new Map();
   function cachedNeeds(itemId, mode) {

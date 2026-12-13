@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  function wire({ api, getMode, panel, jobs, onSubmitted = () => {}, onConfirmed = () => {}, onStatus = () => {} }) {
+  function wire({ api, getMode, panel, jobs, groupScanRows, onSubmitted = () => {}, onConfirmed = (_result) => {}, onStatus = (_message) => {} }) {
     const doc = panel.ownerDocument;
     const $ = id => panel.querySelector('#' + id);
     const pick = $('stash-shot-pick'), confirm = $('stash-shot-confirm');
@@ -145,8 +145,14 @@
         checked.addEventListener('change', updateButtons);
         input.addEventListener('input', updateButtons);
         firInput.addEventListener('input', updateButtons);
+        if (groupScanRows) {
+          const changes = [row.count - previous, firCount - previousFir];
+          node.dataset.change = row.quantityUncertain ? 'skip' : Math.min(...changes) < 0
+            ? (Math.max(...changes) > 0 ? 'mixed' : 'down') : Math.max(...changes) > 0 ? 'up' : 'same';
+        }
         cards.push({ node, checked, input, firInput, delta, firDelta, previous, previousFir, itemId: row.itemId });
       }
+      groupScanRows?.(rows, cards.map(card => card.node));
       compare.hidden = !cards.length;
       const review = data.unresolved || [];
       unresolved.hidden = !review.length;

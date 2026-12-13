@@ -46,7 +46,9 @@ test('中心区加载后不再有 UN路障 / Scav地堡', () => {
   }
   const stat = md.extractFixStats();
   // 2026-11-29 加了立交桥「围栏破洞」（游戏内已移除），所以是 3
-  assert.strictEqual(stat.removed, 3);
+  assert.strictEqual(stat.removed, 4);
+  const customs = md.getById('56f40101d2720b2a4d8b45d6').extracts.map(e => e.name);
+  assert.ok(!customs.includes('拖车停车场工人棚屋') && customs.includes('拖车停车场'));
   assert.ok(stat.maps.includes('中心区'));
 });
 
