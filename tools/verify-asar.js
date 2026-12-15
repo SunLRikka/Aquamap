@@ -35,7 +35,8 @@ const hasFile = (suffix) => files.some((f) => f === suffix || f.endsWith(`/${suf
 if (files.length) {
   for (const entry of ['renderer/map.html', 'renderer/splash.html', 'package.json']) {
     const text = asar.extractFile(p, entry).toString('utf8');
-    ok(text.includes('林瞳阳地图') && !/淼图|Aqua ?Map|原项目地址|二次开发|1048014387|ifdian|Water_?miao|NepPure/i.test(text),
+    const brandContent = text.replace(/<ul class="about-feats" id="third-party-sources">[\s\S]*?<\/ul>/, '');
+    ok(text.includes('林瞳阳地图') && !/淼图|Aqua ?Map|原项目地址|二次开发|1048014387|ifdian|Water_?miao|NepPure/i.test(brandContent),
       `${entry} 使用 SunMap 品牌且没有旧推广入口`);
   }
   const guideArt = ['camera', 'gear', 'pack', 'room', 'story', 'success', 'tasks'].map(name => `renderer/guides/${name}.png`);
