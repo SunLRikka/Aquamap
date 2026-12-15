@@ -2,6 +2,8 @@
 
 # 林瞳阳地图 (SunMap)
 
+**QQ 问题反馈群 `1132420060`** · 在 QQ 搜索群号加入，交流使用问题、反馈 Bug 和查看更新通知。
+
 《逃离塔科夫》Windows x64 地图助手。进局自动切图，按游戏截图键更新位置。你也可以标任务、查物价，和队友一起核对这局要带的东西。
 
 [![Build & Release (Windows)](https://github.com/SunLRikka/SunMap/actions/workflows/build.yml/badge.svg)](https://github.com/SunLRikka/SunMap/actions/workflows/build.yml)
