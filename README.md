@@ -6,6 +6,7 @@
 
 [![Build & Release (Windows)](https://github.com/SunLRikka/SunMap/actions/workflows/build.yml/badge.svg)](https://github.com/SunLRikka/SunMap/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![爱发电](https://img.shields.io/badge/%E8%B5%9E%E5%8A%A9-%E7%88%B1%E5%8F%91%E7%94%B5-765C86.svg)](https://ifdian.net/a/SunLRikka)
 
 **[下载 Windows 免安装版](https://github.com/SunLRikka/SunMap/releases/latest)** · [更新与迁移](#更新与迁移) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/SunLRikka/SunMap/issues)
 
@@ -224,4 +225,4 @@ PvE、常规 PvP 和赛季 PvP 的进度分开保存。任意地图的计数目�
 
 ## 致谢 / Credits
 
-Originally forked from Aquamap
+SunMap 源自 [Aquamap](https://github.com/Watermiao1/Aquamap)。感谢 Aquamap 和上游项目 [tarkov-offline-map](https://github.com/NepPure/tarkov-offline-map) 的作者与贡献者开放源码，为林瞳阳地图的开发打下基础。
