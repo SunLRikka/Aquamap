@@ -14,8 +14,8 @@
  * ## 这套东西做哪几步
  *
  *   1. `checkLatest()`   取最新 Release，比较版本，挑出本平台的 zip 资产
- *   2. `downloadAsset()` 下载到 `<目标目录>`，边下边算 SHA256，**不落半成品**
- *   3. `verifyFile()`    对已下载文件复算 SHA256 并与期望值比对
+ *   2. `downloadRelease()` 验证签名清单、探测下载源并比对下载文件的摘要
+ *   3. 安装前用同一份签名清单重新验证 ZIP
  *
  * 替换文件的那一步**不在这里** —— 正在运行的 exe 删不掉自己也覆盖不了自己
  * （实测：改名 OK、放新文件 OK、删旧文件 EPERM），必须交给外部进程在退出后做，
@@ -24,7 +24,7 @@
  * ## 边界
  *
  * - 只读 GitHub 公开接口，不带任何用户标识；不采集、不上传。
- * - 只处理 HTTPS，每一跳都限制在 GitHub API、发布页与资产 CDN 白名单内。
+ * - 只处理 HTTPS，每一跳限于 GitHub 白名单或为当前请求选定的镜像源。
  * - 任何错误都以 `{ ok: false, error }` 返回，不抛异常给调用方 —— 更新检查失败绝不能影响启动。
  */
 
@@ -58,7 +58,28 @@ const ALLOWED_HOSTS = new Set([
   'codeload.github.com',
 ]);
 const SUNMAP_ASSET_PATH = /^https:\/\/github\.com\/SunLRikka\/SunMap\/releases\/download\/[\w.+-]+\/[\w.+-]+$/;
-const MIRROR_ORIGIN = 'https://ghfast.top';
+const { MANIFEST_NAME, VERSION, verifyManifest, verifySignedFile } = require('./update-signature');
+const MIRROR_PREFIXES = ['https://ghfast.top/', 'https://gh-proxy.com/', 'https://gh-proxy.org/'];
+const PROBE_BYTES = 65536;
+const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+
+function mirrorPrefix(value) {
+  if (!value) return '';
+  let url;
+  try { url = new URL(value); } catch { throw new Error('invalid-mirror'); }
+  if (typeof value !== 'string' || value.length > 256 || url.protocol !== 'https:' ||
+      url.username || url.password || url.port || url.search || url.hash || !url.hostname.includes('.')) {
+    throw new Error('invalid-mirror');
+  }
+  return url.href.replace(/\/?$/, '/');
+}
+
+function updateSources(official, opts) {
+  if (opts.acceleration === false) return [{ url: official }];
+  const custom = mirrorPrefix(opts.customMirror);
+  return [{ url: official }, ...[...new Set([custom, ...MIRROR_PREFIXES].filter(Boolean))].map(prefix =>
+    ({ url: prefix + official, mirrorOrigin: new URL(prefix).origin }))];
+}
 
 /**
  * 解析语义化版本，容忍常见的版本噪声。
@@ -246,12 +267,11 @@ function normalizeRelease(release, currentVersion, opts) {
   };
 }
 
-function validateUpdateUrl(target, base, allowMirror = false) {
+function validateUpdateUrl(target, base, mirrorOrigin) {
   let url;
   try { url = new URL(target, base); } catch { throw new Error('bad-url'); }
   if (url.protocol !== 'https:') throw new Error('not-https');
-  const mirroredAsset = allowMirror && url.origin === MIRROR_ORIGIN && SUNMAP_ASSET_PATH.test(url.href.slice(MIRROR_ORIGIN.length + 1));
-  if (!ALLOWED_HOSTS.has(url.hostname) && !mirroredAsset) throw new Error(`host-not-allowed:${url.hostname}`);
+  if (!ALLOWED_HOSTS.has(url.hostname) && url.origin !== mirrorOrigin) throw new Error(`host-not-allowed:${url.hostname}`);
   if (url.username || url.password || url.port) throw new Error('invalid-update-authority');
   return url;
 }
@@ -361,11 +381,12 @@ function requestElectronRedirect(netRequest, url, headers, timeoutMs, signal) {
   });
 }
 
-async function request(target, { netFetch, netRequest, signal, timeoutMs = 15000, allowMirror } = {}) {
-  let url = validateUpdateUrl(target, undefined, allowMirror);
+async function request(target, { netFetch, netRequest, signal, timeoutMs = 15000, mirrorOrigin, range } = {}) {
+  let url = validateUpdateUrl(target, undefined, mirrorOrigin);
   const headers = {
     'User-Agent': USER_AGENT,
     Accept: 'application/vnd.github+json, application/octet-stream',
+    ...(range ? { Range: range } : {}),
   };
   for (let hops = 0; ; hops++) {
     signal?.throwIfAborted();
@@ -384,7 +405,7 @@ async function request(target, { netFetch, netRequest, signal, timeoutMs = 15000
     if (statusCode < 300 || statusCode >= 400 || !response.headers.location) return response;
     body.destroy();
     if (hops >= 5) throw new Error('too-many-redirects');
-    url = validateUpdateUrl(response.headers.location, url, allowMirror);
+    url = validateUpdateUrl(response.headers.location, url, mirrorOrigin);
   }
 }
 
@@ -399,6 +420,28 @@ async function readJson(body, limitBytes = 2 * 1024 * 1024) {
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
   catch { throw new Error('bad-json'); }
+}
+
+function isHtml(headers) {
+  return /(?:text\/html|application\/xhtml\+xml)/i.test(String(headers['content-type'] || ''));
+}
+
+function validBinaryPrefix(prefix, kind) {
+  if (kind === 'delta') {
+    const length = prefix.readUInt32LE(0);
+    return length > 0 && length <= 4 * 1024 * 1024 && prefix[4] === 0x7b;
+  }
+  return prefix.subarray(0, 4).equals(ZIP_MAGIC);
+}
+
+function validateReleaseMetadata(release, strict) {
+  return release && typeof release.tag_name === 'string' && VERSION.test(release.tag_name.replace(/^v/, '')) &&
+    (!strict || (typeof release.body === 'string' && Array.isArray(release.assets) &&
+      typeof release.draft === 'boolean' && typeof release.prerelease === 'boolean')) &&
+    (release.body == null || typeof release.body === 'string') &&
+    (release.assets === undefined || (Array.isArray(release.assets) && release.assets.every(asset =>
+      asset && typeof asset.name === 'string' && Number.isSafeInteger(asset.size) && asset.size >= 0 &&
+      typeof asset.browser_download_url === 'string')));
 }
 
 /**
@@ -420,6 +463,7 @@ async function checkHistory(opts = {}) {
       if (item?.draft || item?.prerelease || !/^v?\d+\.\d+\.\d+$/.test(item?.tag_name)) continue;
       const r = normalizeRelease(item, opts.currentVersion);
       if (!r.ok || compareVersions(r.latest, opts.currentVersion) >= 0 ||
+          (opts.requireSignature && !item.assets?.some(asset => asset.name === MANIFEST_NAME)) ||
           r.asset?.name !== `SunMap-${r.latest}-win-x64.zip` || !r.asset.browser_download_url || !r.sha256) continue;
       if (r.asset.digest && r.asset.digest !== `sha256:${r.sha256}`) continue;
       try { validateUpdateUrl(r.asset.browser_download_url); } catch { continue; }
@@ -431,18 +475,30 @@ async function checkHistory(opts = {}) {
 }
 
 async function checkReleases(endpoint, opts, normalize) {
-  try {
-    const res = await request(opts.apiUrl || endpoint, { timeoutMs: opts.timeoutMs || 15000, netFetch: opts.netFetch, netRequest: opts.netRequest });
-    if (res.statusCode === 404) { res.body.destroy(); return { ok: false, error: 'no-release' }; }
-    if (res.statusCode !== 200) {
-      res.body.destroy();
-      return { ok: false, error: 'http-' + res.statusCode };
+  const sources = opts.acceleration === true && !opts.apiUrl ? updateSources(endpoint, opts) : [{ url: opts.apiUrl || endpoint }];
+  let firstError;
+  for (const source of sources) {
+    let res;
+    try {
+      res = await request(source.url, { ...opts, mirrorOrigin: source.mirrorOrigin });
+      if (res.statusCode === 404 && !source.mirrorOrigin) return { ok: false, error: 'no-release' };
+      if (res.statusCode !== 200) throw new Error('http-' + res.statusCode);
+      if (isHtml(res.headers)) throw new Error('bad-json');
+      const json = await readJson(res.body);
+      const validRelease = release => validateReleaseMetadata(release, opts.requireSignature);
+      if (!(Array.isArray(json) ? json.every(validRelease) : validRelease(json))) {
+        throw new Error('bad-json');
+      }
+      const result = normalize(json);
+      if (result.error !== 'bad-json') return result;
+      firstError ??= result.error;
+    } catch (e) {
+      firstError ??= e?.message || 'network';
+    } finally {
+      res?.body.destroy();
     }
-    const json = await readJson(res.body);
-    return normalize(json);
-  } catch (e) {
-    return { ok: false, error: (e && e.message) || 'network' };
   }
+  return { ok: false, error: firstError || 'bad-json' };
 }
 
 /**
@@ -463,8 +519,7 @@ async function downloadAsset(url, dest, opts = {}) {
   try { fs.rmSync(part, { force: true }); } catch {}
   let fh = null;
   try {
-    const res = await request(url, { timeoutMs: opts.timeoutMs || 30000, signal: opts.signal, netFetch: opts.netFetch, netRequest: opts.netRequest,
-      allowMirror: opts.allowMirror && Boolean(opts.expectedSha256) });
+    const res = await request(url, { ...opts, timeoutMs: opts.timeoutMs || 30000 });
     if (res.statusCode !== 200) {
       res.body.destroy();
       return { ok: false, error: 'http-' + res.statusCode };
@@ -473,13 +528,29 @@ async function downloadAsset(url, dest, opts = {}) {
       ? 0 : Number(res.headers['content-length']) || 0;
     const hash = crypto.createHash('sha256');
     let got = 0, lastGot = 0, lastAt = Date.now(), speed = 0;
+    let prefix = Buffer.alloc(0);
+    let windowBytes = 0;
+    let windowStart = performance.now();
+    const lowSpeedTimer = opts.minBytesPerSecond && setInterval(() => {
+      const elapsed = performance.now() - windowStart;
+      if ((got - windowBytes) * 1000 / elapsed < opts.minBytesPerSecond) {
+        res.body.destroy(new Error('source-too-slow'));
+      }
+      windowStart = performance.now();
+      windowBytes = got;
+    }, opts.speedWindowMs || 10000);
     const cancel = () => res.body.destroy(new Error('cancelled'));
     opts.signal?.addEventListener('abort', cancel, { once: true });
     try {
       opts.signal?.throwIfAborted();
+      if (opts.kind && isHtml(res.headers)) throw new Error('invalid-asset-content');
       fh = fs.openSync(part, 'w');
       for await (const chunk of res.body) {
         opts.signal?.throwIfAborted();
+        if (opts.kind && prefix.length < 5) {
+          prefix = Buffer.concat([prefix, chunk.subarray(0, 5 - prefix.length)]);
+          if (prefix.length === 5 && !validBinaryPrefix(prefix, opts.kind)) throw new Error('invalid-asset-content');
+        }
         got += chunk.length;
         const now = Date.now();
         if (now - lastAt >= 350 || got === total) {
@@ -500,10 +571,12 @@ async function downloadAsset(url, dest, opts = {}) {
         }
       }
     } finally {
+      clearInterval(lowSpeedTimer);
       opts.signal?.removeEventListener('abort', cancel);
       res.body.destroy();
     }
     opts.signal?.throwIfAborted();
+    if (opts.kind && prefix.length < 5) throw new Error('invalid-asset-content');
     if ((total && got !== total) || (opts.expectedSize && got !== opts.expectedSize)) throw new Error('size-mismatch');
     fs.closeSync(fh);
     fh = null;
@@ -568,43 +641,115 @@ function createUpdateTransport(getSession, netRequest) {
   };
 }
 
-async function downloadRelease(release, dest, root, opts) {
-  const { restoreZip } = require('./update-delta');
-  const { delta, asset, sha256, current: from, latest: to } = release;
-  if (!sha256) return { ok: false, error: 'missing-hash' };
-  const get = async (file, expectedSha256, layer, target) => {
-    const url = file.browser_download_url;
-    const download = (source, allowMirror = false) => downloadAsset(source, target, {
-      ...opts, allowMirror, expectedSha256, expectedSize: file.size,
-      onProgress: p => opts.onProgress?.({ ...p, total: p.total || file.size, layer }),
-    });
-    if (opts.mirror && expectedSha256 && SUNMAP_ASSET_PATH.test(url)) {
-      const mirrored = await download(MIRROR_ORIGIN + '/' + url, true);
-      if (mirrored.ok || opts.signal?.aborted) return mirrored;
-      opts.onMirrorFallback?.();
-      opts.onProgress?.({ got: 0, total: file.size, layer });
-    }
-    return download(url);
-  };
-  if (delta && root) {
-    const patch = dest + '.delta';
+async function fetchSignature(url, version, opts) {
+  let error = 'signature-missing';
+  for (const source of updateSources(url, opts)) {
+    let response;
     try {
-      const result = await get(delta, delta.sha256, 'delta', patch);
-      if (!result.ok) throw new Error(result.error);
-      opts.onProgress?.({ layer: 'verify' });
-      await restoreZip({ delta: patch, dest, root, from, to, sha256, size: asset.size, signal: opts.signal });
-      return { ok: true, path: dest, sha256, size: asset.size, incremental: true };
-    } catch (error) {
-      if (opts.signal?.aborted) return { ok: false, error: 'cancelled' };
-      opts.onFallback?.(error.message);
-    } finally { await fs.promises.unlink(patch).catch(() => {}); }
+      response = await request(source.url, { ...opts, mirrorOrigin: source.mirrorOrigin, timeoutMs: 5000 });
+      if (response.statusCode !== 200 || isHtml(response.headers)) continue;
+      const envelope = await readJson(response.body, 32768);
+      const entries = verifyManifest(envelope, version, opts.verificationKey);
+      return { envelope, entries };
+    } catch (cause) {
+      if (cause.message.startsWith('signature-')) throw cause;
+      if (cause.message === 'bad-json' || cause.message === 'response-too-large') error = 'signature-format';
+      opts.signal?.throwIfAborted();
+    } finally {
+      response?.body.destroy();
+    }
   }
-  opts.onProgress?.({ got: 0, total: asset.size, layer: 'full' });
-  return get(asset, sha256, 'full', dest);
+  throw new Error(error);
+}
+
+async function probeSource(source, kind, opts) {
+  const timeoutMs = opts.probeTimeoutMs ?? 4000;
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+  const start = performance.now();
+  let response;
+  try {
+    response = await request(source.url, { ...opts, mirrorOrigin: source.mirrorOrigin, signal, timeoutMs,
+      range: 'bytes=0-' + (PROBE_BYTES - 1) });
+    if (![200, 206].includes(response.statusCode) || isHtml(response.headers) ||
+        (response.statusCode === 206 && !/^bytes 0-\d+\/\d+$/.test(String(response.headers['content-range'])))) return null;
+    let bytes = 0;
+    let prefix = Buffer.alloc(0);
+    for await (const chunk of response.body) {
+      bytes += chunk.length;
+      if (prefix.length < 5) {
+        prefix = Buffer.concat([prefix, chunk.subarray(0, 5 - prefix.length)]);
+        if (prefix.length === 5 && !validBinaryPrefix(prefix, kind)) return null;
+      }
+      if (bytes >= PROBE_BYTES) break;
+    }
+    if (prefix.length < 5) return null;
+    return { ...source, rate: Math.min(bytes, PROBE_BYTES) / Math.max(1, performance.now() - start) };
+  } catch {
+    return null;
+  } finally {
+    response?.body.destroy();
+  }
+}
+
+async function downloadSignedAsset(url, entry, target, layer, opts) {
+  const kind = layer === 'delta' ? 'delta' : 'zip';
+  const sources = updateSources(url, opts);
+  const ranked = sources.length === 1 ? sources : (await Promise.all(sources.map(source => probeSource(source, kind, opts))))
+    .filter(Boolean).sort((a, b) => b.rate - a.rate);
+  let error = 'no-update-source';
+  for (const source of ranked) {
+    if (opts.signal?.aborted) return { ok: false, error: 'cancelled' };
+    opts.onProgress?.({ got: 0, total: entry.size, layer });
+    const result = await downloadAsset(source.url, target, {
+      ...opts, mirrorOrigin: source.mirrorOrigin, kind, expectedSha256: entry.sha256, expectedSize: entry.size,
+      timeoutMs: opts.idleTimeoutMs ?? 9000, minBytesPerSecond: opts.minBytesPerSecond ?? 50 * 1024,
+      onProgress: p => opts.onProgress?.({ ...p, total: p.total || entry.size, layer }),
+    });
+    if (result.ok || result.error === 'cancelled') return result;
+    if (result.error === 'sha256-mismatch') return { ok: false, error: 'signature-file-mismatch' };
+    error = result.error;
+    opts.onMirrorFallback?.(new URL(source.url).hostname, error);
+  }
+  return { ok: false, error: opts.signal?.aborted ? 'cancelled' : error };
+}
+
+async function downloadRelease(release, dest, root, opts = {}) {
+  const { restoreZip } = require('./update-delta');
+  const { asset, current: from, latest: to } = release;
+  try {
+    const official = asset?.browser_download_url;
+    if (!VERSION.test(to) || !SUNMAP_ASSET_PATH.test(official) ||
+        asset.name !== `SunMap-${to}-win-x64.zip` ||
+        !official.endsWith(`/v${to}/${asset.name}`)) throw new Error('bad-release-asset');
+    const base = official.slice(0, -asset.name.length);
+    const { envelope, entries } = await fetchSignature(base + MANIFEST_NAME, to, opts);
+    const full = entries.get(asset.name);
+    const verifyReady = file => verifySignedFile(file, envelope, to, asset.name, opts.verificationKey);
+    const delta = entries.get(`SunMap-${from}-to-${to}-win-x64.delta`);
+    if (!release.rollback && delta && root && delta.size < full.size) {
+      const patch = dest + '.delta';
+      try {
+        const result = await downloadSignedAsset(base + delta.name, delta, patch, 'delta', opts);
+        if (!result.ok && ['signature-file-mismatch', 'cancelled'].includes(result.error)) return result;
+        if (!result.ok) throw new Error(result.error);
+        opts.onProgress?.({ layer: 'verify' });
+        await restoreZip({ delta: patch, dest, root, from, to, sha256: full.sha256, size: full.size, signal: opts.signal });
+        return { ok: true, path: dest, sha256: full.sha256, size: full.size, incremental: true, verifyReady };
+      } catch (error) {
+        if (opts.signal?.aborted) return { ok: false, error: 'cancelled' };
+        opts.onFallback?.(error.message);
+      } finally { await fs.promises.unlink(patch).catch(() => {}); }
+    }
+    const result = await downloadSignedAsset(official, full, dest, 'full', opts);
+    return result.ok ? { ...result, verifyReady } : result;
+  } catch (error) {
+    return { ok: false, error: opts.signal?.aborted ? 'cancelled' : error.message };
+  }
 }
 
 module.exports = {
-  proxyConfig, createUpdateTransport, downloadRelease,
+  proxyConfig, createUpdateTransport, downloadRelease, mirrorPrefix,
   OWNER, REPO, API_LATEST, RELEASES_PAGE,
   parseVersion, compareVersions, pickWindowsAsset, findSha256,
   normalizeRelease, checkLatest, checkHistory, downloadAsset, verifyFile,

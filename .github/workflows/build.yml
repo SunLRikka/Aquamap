@@ -177,6 +177,12 @@ jobs:
           cat SHA256SUMS.txt
           ls -lh
 
+      - name: Sign update assets (Ed25519)
+        if: steps.ver.outputs.publish == 'true'
+        env:
+          SUNMAP_UPDATE_SIGNING_KEY: ${{ secrets.SUNMAP_UPDATE_SIGNING_KEY }}
+        run: node tools/sign-update.js sign "${{ steps.ver.outputs.version }}" release
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -186,8 +192,7 @@ jobs:
           retention-days: 30
 
       # 正文 = 固定说明 + CHANGELOG 里这一版的内容（tools/release-notes.js 抽出来，幂等）。
-      # **SHA256 必须出现在正文里**：自动更新靠它做完整性校验，缺了就退化成"只比大小"，
-      # 那种校验拦不住被篡改。放在 release/ 之外：那个目录会被整体当资产上传。
+      # 正文的 SHA256 供旧版客户端与手动下载核对，签名客户端使用独立的 Ed25519 清单。
       - name: Compose release body (说明 + CHANGELOG)
         if: steps.ver.outputs.publish == 'true'
         shell: bash

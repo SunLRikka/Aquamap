@@ -3034,6 +3034,8 @@ function loadSettings() {
     autoUpdateCheck: true,
     updateProxyMode: 'system',
     updateProxyAddress: '',
+    updateAcceleration: true,
+    updateCustomMirror: '',
     // 是否接收预发布版本（版本号带 -beta / 测试版 这类后缀）。
     // 默认关：普通用户只该收到正式版；作者自己调试时可在设置里打开。
     autoUpdatePrerelease: false,
@@ -7319,6 +7321,7 @@ const update = {
   release: null,        // normalizeRelease() 的结果
   progress: null,       // { got, total }
   ready: null,          // 已下载并校验通过的 zip 路径
+  verifyReady: null,    // 安装前用签名清单复核当前 ZIP
   lastResult: '',       // 'no-update' | 'available' | 'error'
 };
 
@@ -7391,6 +7394,9 @@ async function checkForUpdates(opts = {}) {
       ...await updateTransport(updateProxyMode, updateProxyAddress),
       currentVersion: app.getVersion(),
       allowPrerelease: !!settings.autoUpdatePrerelease,
+      acceleration: settings.updateAcceleration !== false,
+      customMirror: settings.updateCustomMirror,
+      requireSignature: true,
     });
     update.checking = false;
     if (!res.ok) {
@@ -7432,7 +7438,7 @@ async function checkForUpdates(opts = {}) {
  * 目标文件名固定为 `update-<版本>.zip`：同版本重复下载会直接覆盖，
  * 不会在用户磁盘上堆一堆历史包（更新目录只保留当前这一个）。
  */
-async function downloadUpdate(version, mirror = false) {
+async function downloadUpdate(version) {
   if (update.checking || update.downloading || update.applying) return { ok: false, error: 'busy', state: updateState() };
   // 渲染层只能选择本次查询已核验的版本，不能提供地址、校验和或文件名。
   const r = version ? update.history.find(entry => entry.latest === version) : update.release;
@@ -7460,8 +7466,9 @@ async function downloadUpdate(version, mirror = false) {
     const dest = path.join(UPDATE_DIR, `update-${r.latest}.zip`);
     let lastPush = 0;
     const res = await updateCheck.downloadRelease(r, dest, app.isPackaged ? path.dirname(process.execPath) : null, {
-      mirror: mirror === true,
-      onMirrorFallback: () => appLog('[update] 镜像下载失败，切回 GitHub'),
+      acceleration: settings.updateAcceleration !== false,
+      customMirror: settings.updateCustomMirror,
+      onMirrorFallback: (host, error) => appLog(`[update] 下载源 ${host} 失败：${error}`),
       ...await updateTransport(settings.updateProxyMode, settings.updateProxyAddress),
       signal: update.controller.signal,
       onFallback: reason => appLog(`[update] 增量不可用，切换完整包：${reason}`),
@@ -7481,6 +7488,7 @@ async function downloadUpdate(version, mirror = false) {
       return { ok: false, error: update.error, state: updateState() };
     }
     update.ready = res.path;
+    update.verifyReady = res.verifyReady;
     appLog(`[update] 下载完成并校验通过：${res.path}（${(res.size / 1048576).toFixed(1)}MB）`);
     pushUpdateState();
     return { ok: true, state: updateState() };
@@ -7531,10 +7539,15 @@ async function applyUpdateAndRestart() {
     const targetDir = path.dirname(process.execPath);
     const stagingDir = path.join(UPDATE_DIR, 'staging');
 
-    if (await require('./src/update-delta').hashFile(zip) !== update.release?.sha256) {
+    try {
+      if (!update.verifyReady) throw new Error('signature-missing');
+      await update.verifyReady(zip);
+    } catch (error) {
       update.ready = null;
-      failure = 'sha256-mismatch';
-      throw new Error(failure);
+      update.verifyReady = null;
+      failure = error.message.startsWith('signature-') ? error.message : 'signature-file-mismatch';
+      await fs.promises.unlink(zip).catch(() => {});
+      throw error;
     }
     failure = 'extract-failed';
     const ex = updateApply.extractTo(zip, stagingDir);
@@ -7697,6 +7710,7 @@ function setupIpc() {
     if (Object.hasOwn(patch || {}, 'updateProxyAddress') && patch.updateProxyAddress) {
       updateCheck.proxyConfig('manual', patch.updateProxyAddress);
     }
+    if (Object.hasOwn(patch || {}, 'updateCustomMirror')) updateCheck.mirrorPrefix(patch.updateCustomMirror);
     const tStart = Date.now();
     // 识物开关要**立即**生效（用户 2026-11-26）：关掉就杀进程，打开就重新启动。
     // 小地图换屏（用户 2026-11-26）：选完立刻把窗口挪到目标显示器的默认位置
@@ -8335,7 +8349,7 @@ function setupIpc() {
     return checkForUpdates({ force, manual: true, history: opts?.history === true });
   });
   ipcMain.handle('update:cancel', () => { update.controller?.abort(); });
-  ipcMain.handle('update:download', async (_e, version, mirror) => downloadUpdate(version, mirror));
+  ipcMain.handle('update:download', async (_e, version) => downloadUpdate(version));
   ipcMain.handle('update:apply', async () => applyUpdateAndRestart());
   ipcMain.handle('update:status', () => updateState());
   // "打开下载页"：用户想手动下载时用（比如自动替换失败、或者他就是想自己看看）

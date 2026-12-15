@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { generateKeyPairSync, sign } = require('node:crypto');
+const { MANIFEST_NAME } = require('../src/update-signature');
 const { digest, restoreZip } = require('../src/update-delta');
 const { downloadRelease, normalizeRelease, proxyConfig, downloadAsset } = require('../src/update-check');
 const { buildDelta } = require('../tools/make-release-delta');
@@ -28,17 +30,26 @@ function fixture(t) {
   const asset = (name, data) => ({ name, size: data.length, browser_download_url: 'https://github.com/SunLRikka/SunMap/releases/download/v2.8.0/' + name });
   const assets = [asset('SunMap-2.7.0-to-2.8.0-win-x64.delta', patch), asset('SunMap-2.8.0-win-x64.zip', zip)];
   const meta = { tag_name: 'v' + to, assets, body: `${digest(zip)}  ${assets[1].name}\n${digest(patch)}  ${assets[0].name}` };
-  return { root, next, dest, delta, from, to, zip, patch, meta, release: normalizeRelease(meta, from), size: zip.length, sha256: digest(zip) };
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const payload = JSON.stringify({ schema: 1, version: to, assets: assets.map(({ name, size }, i) =>
+    ({ name, size, sha256: digest(i ? zip : patch) })) });
+  const envelope = { payload, signature: sign(null, Buffer.from(payload), privateKey).toString('base64') };
+  const transport = (fetch, opts = {}) => ({
+    acceleration: false, verificationKey: publicKey, ...opts,
+    netFetch: (url, request) => url.endsWith(MANIFEST_NAME) ? Response.json(envelope) : fetch(url, request),
+  });
+  return { root, next, dest, delta, from, to, zip, patch, meta, envelope, transport,
+    release: normalizeRelease(meta, from), size: zip.length, sha256: digest(zip) };
 }
 
 test('delta rebuilds the exact ZIP and only matches the intended source and target', async t => {
   const f = fixture(t);
   assert.equal(normalizeRelease(f.meta, '2.6.9').delta, undefined);
   assert.equal(normalizeRelease({ ...f.meta, body: f.meta.body.split('\n')[0] }, f.from).delta, undefined);
-  const result = await downloadRelease(f.release, f.dest, f.root, { netFetch: async url => {
+  const result = await downloadRelease(f.release, f.dest, f.root, f.transport(async url => {
     assert.match(url, /\.delta$/);
     return new Response(f.patch);
-  } });
+  }));
   assert.equal(result.incremental, true);
   assert.deepEqual(fs.readFileSync(f.dest), f.zip);
   assert.equal(fs.existsSync(f.dest + '.delta'), false);
@@ -66,36 +77,126 @@ test('changed runtime, corrupted delta and wrong local base fail closed or fall 
   await assert.rejects(restoreZip(f), /delta-base/);
   for (const patch of [f.patch, Buffer.from('broken')]) {
     const urls = [];
-    const result = await downloadRelease(f.release, f.dest, f.root, { netFetch: async url => {
+    const result = await downloadRelease(f.release, f.dest, f.root, f.transport(async url => {
       urls.push(url); return new Response(url.endsWith('.delta') ? patch : f.zip);
-    } });
+    }));
     assert.equal(result.ok, true);
     assert.deepEqual(urls.map(u => path.extname(u)), ['.delta', '.zip']);
     assert.deepEqual(fs.readFileSync(f.dest), f.zip);
   }
 });
 
-test('mirror verifies the ZIP and falls back to GitHub when its contents differ', async t => {
+test('concurrent probes choose the fastest ZIP source, skip HTML, and fail over after a stall', async t => {
   const f = fixture(t);
   const original = f.release.asset.browser_download_url;
   const mirror = 'https://ghfast.top/' + original;
-  for (const valid of [true, false]) {
-    const seen = [];
-    const result = await downloadRelease(f.release, f.dest, null, { mirror: true, netFetch: async url => {
-      seen.push(url);
-      return new Response(url === mirror && !valid ? Buffer.alloc(f.size) : f.zip);
-    } });
-    assert.equal(result.ok, true);
-    assert.deepEqual(seen, valid ? [mirror] : [mirror, original]);
-    assert.deepEqual(fs.readFileSync(f.dest), f.zip);
+  const fake = 'https://gh-proxy.com/' + original;
+  const seen = [], probed = [];
+  let releaseProbes;
+  const allStarted = new Promise(resolve => { releaseProbes = resolve; });
+  const html = () => new Response('<html>Access denied</html>');
+  const result = await downloadRelease(f.release, f.dest, null, f.transport(async (url, { headers, signal }) => {
+    if (headers.Range) {
+      probed.push(url);
+      if (probed.length === 4) releaseProbes();
+      await allStarted;
+      if (url === mirror) return new Response(f.zip);
+      if (url === original) {
+        await new Promise(resolve => setTimeout(resolve, 30));
+        return new Response(f.zip);
+      }
+      return html();
+    }
+    seen.push(url);
+    if (url === fake) return html();
+    if (url === original) return new Response(f.zip);
+    return new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(f.zip.subarray(0, 8));
+      signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+    } }));
+  }, { acceleration: true, idleTimeoutMs: 65 }));
+  assert.equal(result.ok, true);
+  assert.equal(probed.length, 4);
+  assert.deepEqual(seen, [mirror, original]);
+  await result.verifyReady(f.dest);
+  assert.deepEqual(fs.readFileSync(f.dest), f.zip);
+});
+
+test('one altered byte in a signed ZIP stops installation and removes the partial file', async t => {
+  const f = fixture(t);
+  const changed = Buffer.from(f.zip);
+  changed[changed.length - 1] ^= 1;
+  const valid = await downloadRelease(f.release, f.dest, null, f.transport(async () => new Response(f.zip)));
+  assert.equal(valid.ok, true);
+  await valid.verifyReady(f.dest);
+  fs.writeFileSync(f.dest, changed);
+  await assert.rejects(valid.verifyReady(f.dest), /signature-file-mismatch/);
+  fs.unlinkSync(f.dest);
+  const corrupt = await downloadRelease(f.release, f.dest, null, f.transport(async () => new Response(changed)));
+  assert.equal(corrupt.error, 'signature-file-mismatch');
+  assert.equal(fs.existsSync(f.dest + '.part'), false);
+  assert.equal(fs.existsSync(f.dest), false);
+});
+
+test('slow transfers and HTML returned after a successful probe both switch sources', async t => {
+  const f = fixture(t);
+  const direct = f.release.asset.browser_download_url;
+  const first = 'https://ghfast.top/' + direct;
+  const second = 'https://gh-proxy.com/' + direct;
+  const downloads = [], failures = [];
+  const result = await downloadRelease(f.release, f.dest, null, f.transport(async (url, { headers }) => {
+    if (headers.Range) {
+      if (!url.startsWith('https://gh-proxy.org/')) {
+        const delay = url === first ? 0 : url === second ? 20 : 60;
+        await new Promise(resolve => setTimeout(resolve, delay));
+        return new Response(f.zip);
+      }
+      return new Response(null, { status: 503 });
+    }
+    downloads.push(url);
+    if (url === direct) return new Response(f.zip);
+    if (url === second) return new Response('<html>Download failed</html>');
+    let timer;
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(f.zip.subarray(0, 5));
+        timer = setInterval(() => controller.enqueue(Buffer.from([0])), 8);
+      },
+      cancel() { clearInterval(timer); },
+    }));
+  }, { acceleration: true, speedWindowMs: 55, idleTimeoutMs: 250,
+    onMirrorFallback: (_source, error) => failures.push(error) }));
+  assert.equal(result.ok, true);
+  assert.deepEqual(downloads, [first, second, direct]);
+  assert.deepEqual(failures, ['source-too-slow', 'invalid-asset-content']);
+  assert.equal(fs.existsSync(f.dest + '.part'), false);
+});
+
+test('missing, malformed and invalid signatures stop before requesting the ZIP', async t => {
+  const f = fixture(t);
+  for (const [error, response] of [
+    ['signature-missing', () => new Response(null, { status: 404 })],
+    ['signature-format', () => Response.json({ signature: 'malformed' })],
+    ['signature-invalid', () => Response.json({ ...f.envelope, payload: f.envelope.payload + ' ' })],
+  ]) {
+    const result = await downloadRelease(f.release, f.dest, null, {
+      ...f.transport(async () => {}),
+      netFetch: async url => {
+        assert.ok(url.endsWith(MANIFEST_NAME));
+        return response();
+      },
+    });
+    assert.equal(result.error, error);
+    assert.equal(fs.existsSync(f.dest + '.part'), false);
   }
 });
 
 test('cancel clears temporary files, never triggers full fallback, retry reports speed', async t => {
   const f = fixture(t), ctrl = new AbortController();
   const seen = [];
-  const result = await downloadRelease(f.release, f.dest, f.root, { signal: ctrl.signal,
-    netFetch: async url => { seen.push(url); return new Response(f.patch); }, onProgress: () => ctrl.abort() });
+  const result = await downloadRelease(f.release, f.dest, f.root,
+    f.transport(async url => { seen.push(url); return new Response(f.patch); },
+      { signal: ctrl.signal, onProgress: p => { if (p.got) ctrl.abort(); } }));
   assert.equal(result.error, 'cancelled');
   assert.equal(seen.length, 1);
   assert.ok(!fs.existsSync(f.dest + '.delta.part'));

@@ -608,6 +608,11 @@
         <input type="text" id="set-update-address" aria-label="更新代理地址" placeholder="http://127.0.0.1:7897 或 socks5://主机:端口" hidden>
       </div>
       <span id="update-proxy-status" class="hint warn" role="status"></span>
+      <div class="upd-row" data-sec="update">
+        <label><input type="checkbox" id="set-update-acceleration"> 自动选择下载源（关闭时仅使用 GitHub 官方源）</label>
+        <label for="set-update-mirror">自定义镜像前缀</label>
+        <input type="text" id="set-update-mirror" placeholder="https://mirror.example/" maxlength="256">
+      </div>
     </form>
   </dialog>
 
@@ -658,7 +663,6 @@
           <div class="upd-actions upd-install">
             <button type="button" id="upd-cancel" hidden>取消</button>
             <button type="button" id="upd-download" hidden>下载并安装</button>
-            <label><input type="checkbox" id="upd-mirror"> 优先使用第三方镜像下载（GHFast）</label>
           </div>
         </section>
       </details>

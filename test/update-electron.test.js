@@ -94,11 +94,11 @@ function applyHarness() {
   const fn = code.slice(code.indexOf('async function applyUpdateAndRestart()')).split('\n}\n')[0] + '\n}';
   const child = new EventEmitter();
   child.unref = () => {};
-  const update = { ready: 'release.zip', release: { sha256: 'digest' } };
+  const update = { ready: 'release.zip', verifyReady: async () => {} };
   const mock = {
     update, updateState: () => ({ ...update }), pushUpdateState() {}, appLog() {}, path,
     app: { isPackaged: true }, process: { execPath: 'SunMap.exe', resourcesPath: 'resources' },
-    UPDATE_DIR: 'updates', fs: { existsSync: () => true, mkdirSync() {}, copyFileSync() {}, writeFileSync() {} },
+    UPDATE_DIR: 'updates', fs: { existsSync: () => true, mkdirSync() {}, copyFileSync() {}, writeFileSync() {}, promises: { unlink: async () => {} } },
     updateApply: { extractTo: () => ({ ok: true, files: [] }), buildPlan: () => ({ ok: true, plan: { write: [], remove: [], keep: [] } }) },
     require: name => name === 'child_process' ? { spawn: () => child } : { hashFile: async () => 'digest' },
     setTimeout: () => { mock.scheduled = true; },
@@ -121,6 +121,17 @@ test('更新器启动失败时不退出或泄露路径，再次启动成功后�
   assert.equal((await retry).ok, true);
   assert.equal(mock.scheduled, true);
   assert.equal((await apply()).error, 'busy');
+});
+
+test('安装前签名校验失败会删除候选包并阻止解压', async () => {
+  const { apply, mock, update } = applyHarness();
+  update.verifyReady = async () => { throw new Error('signature-file-mismatch'); };
+  let removed;
+  mock.fs.promises.unlink = async file => { removed = file; };
+  mock.updateApply.extractTo = () => assert.fail('验签失败后不应解压');
+  assert.equal((await apply()).error, 'signature-file-mismatch');
+  assert.equal(removed, 'release.zip');
+  assert.equal(update.ready, null);
 });
 
 test('下载文件丢失时清除待安装状态，解压失败时允许重试', async () => {

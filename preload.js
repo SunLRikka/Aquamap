@@ -102,7 +102,7 @@ contextBridge.exposeInMainWorld('api', {
   // 查：force=true 忽略"6 小时内查过"的限制（用户手动点按钮时用）
   checkUpdate: (opts) => ipcRenderer.invoke('update:check', opts),
   cancelUpdate: () => ipcRenderer.invoke('update:cancel'),
-  downloadUpdate: (version, mirror) => ipcRenderer.invoke('update:download', version, mirror),
+  downloadUpdate: (version) => ipcRenderer.invoke('update:download', version),
   applyUpdate: () => ipcRenderer.invoke('update:apply'),
   getUpdateState: () => ipcRenderer.invoke('update:status'),
   openSponsor: () => ipcRenderer.invoke('about:open-sponsor'),

@@ -114,3 +114,8 @@ test-artifacts/
 
 # 本地暂存与回归材料，可能包含私人数据
 /trashbin/
+
+# 更新签名私钥只存放于项目目录之外
+**/release-signing/
+*.pem
+*.key

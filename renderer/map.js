@@ -1161,6 +1161,8 @@ function openSettings() {
   $('#set-update-proxy').value = c.updateProxyMode || 'system';
   $('#set-update-address').hidden = c.updateProxyMode !== 'manual';
   $('#set-update-address').value = c.updateProxyAddress || '';
+  $('#set-update-acceleration').checked = c.updateAcceleration !== false;
+  $('#set-update-mirror').value = c.updateCustomMirror || '';
   $('#set-logs').value = c.logsPath || '';
   // 首次进入且所有候选日志目录都不存在时，logsPath 是空的 —— 明确告诉用户要手动设
   const needLogs = $('#set-logs-need');
@@ -1602,7 +1604,7 @@ function applyControlNow(sel) {
   const el = $(sel);
   if (!field || !el) return null;
   const value = readLiveValue(field, el);
-  if (sel === '#set-update-proxy' || sel === '#set-update-address') $('#update-proxy-status').textContent = '';
+  if (['#set-update-proxy', '#set-update-address', '#set-update-mirror'].includes(sel)) $('#update-proxy-status').textContent = '';
   if (sel === '#set-update-proxy') $('#set-update-address').hidden = value !== 'manual';
   if (sel === '#set-update-address' && value) {
     try {
@@ -1625,6 +1627,14 @@ function applyControlNow(sel) {
     return value;
   }
   const patch = patchFor(field, el);
+  if (sel === '#set-update-mirror') {
+    api.setConfig(patch).then(() => {
+      state.cfg = mergeSettings(state.cfg, patch);
+    }).catch(() => {
+      $('#update-proxy-status').textContent = '镜像前缀必须为 HTTPS 地址，且不能包含账号、端口、查询参数或片段';
+    });
+    return value;
+  }
   state.cfg = mergeSettings(state.cfg, patch);
   applyPatchToViews(patch);
   api.setConfig(patch).catch(() => {});
@@ -1902,6 +1912,15 @@ function showSandboxTroubleBanner(trouble) {
 // ---------------------------------------------------------------------------
 const UPDATE_ERROR_TEXT = {
   'no-history': '没有可回退的正式版本',
+  'signature-missing': '缺少更新签名，已停止更新',
+  'signature-format': '更新签名清单格式无效，已停止更新',
+  'signature-invalid': '更新签名校验失败，已停止更新',
+  'signature-file-mismatch': '更新包与签名不符，已停止更新并丢弃文件',
+  'no-update-source': '所有更新源均不可用，请稍后重试',
+  'source-too-slow': '下载源速度过低，请稍后重试',
+  'invalid-asset-content': '下载源返回的内容不是更新包',
+  'bad-release-asset': '发布记录中的更新包地址无效',
+  'bad-json': '更新源返回了无效的版本信息',
 
   'check-failed': '检查失败，可能是网络问题（不影响使用，稍后再试）',
   'http-407': '代理需要认证，请检查代理客户端的设置',
@@ -2087,7 +2106,7 @@ async function onUpdateDownloadClick() {
     return;
   }
   try {
-    const r = await api.downloadUpdate(u.rollback ? $('#upd-versions').value : undefined, $('#upd-mirror').checked);
+    const r = await api.downloadUpdate(u.rollback ? $('#upd-versions').value : undefined);
     if (r && r.state) renderUpdateState(r.state);
     if (r && !r.ok) {
       // 状态行已经写了原因，这里不再弹框打断

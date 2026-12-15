@@ -312,6 +312,23 @@ test('检查更新保留代理错误和超时，避免用同一代理再次请�
   assert.equal(netRequest.mock.callCount(), 0);
 });
 
+test('检查更新跳过 HTML 和缺少必填字段的 JSON，使用有效的发布数据', async () => {
+  const seen = [];
+  const result = await uc.checkLatest({
+    currentVersion: '3.3.2',
+    acceleration: true,
+    requireSignature: true,
+    netFetch: async url => {
+      seen.push(new URL(url).hostname);
+      if (seen.length === 1) return new Response('<html>Bad upstream</html>', { headers: { 'Content-Type': 'text/html' } });
+      if (seen.length === 2) return Response.json({ tag_name: 'v99.0.0' });
+      return Response.json({ tag_name: 'v3.3.3', body: '', assets: [], draft: false, prerelease: false });
+    },
+  });
+  assert.equal(result.latest, '3.3.3');
+  assert.deepEqual(seen, ['api.github.com', 'ghfast.top', 'gh-proxy.com']);
+});
+
 test('新旧包同时发布时首选 SunMap，兼容旧 ZIP，排除服务端、源码和错误架构', () => {
   const old = { name: 'AquaMap-2.8.0-win-x64.zip' };
   const current = { name: 'SunMap-2.9.0-win-x64.zip' };
