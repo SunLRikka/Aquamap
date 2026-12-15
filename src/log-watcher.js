@@ -238,9 +238,9 @@ class LogWatcher {
       const lines = buf.toString('utf8').split('\n');
       for (let i = lines.length - 1; i >= 0; i--) {
         const ev = parseLogLine(lines[i]);
-        if (!ev) continue;
-        if (ev.type !== 'scene-preset' && ev.type !== 'network-game-create') continue;
-        if (ev.raidCode && (!best || (ev.ts || 0) >= (best.ts || 0))) best = ev;
+        if (!ev?.raidCode) continue;
+        if (ev.type !== 'scene-preset' && ev.type !== 'network-game-create' && ev.type !== 'reconnect') continue;
+        if (!best || (ev.ts || 0) >= (best.ts || 0)) best = ev;
         break; // 每个文件只看最后一条地图行
       }
     }
@@ -274,7 +274,7 @@ class LogWatcher {
         if (ev.type === 'scene-preset' && !ev.raidCode) {
           this.onStatus({ state: 'unknown-map', bundle: ev.bundle, rcid: ev.rcid, sample: line.trim().slice(0, 200) });
         }
-        if ((ev.type === 'scene-preset' || ev.type === 'network-game-create') && ev.raidCode) {
+        if (ev.raidCode && (ev.type === 'scene-preset' || ev.type === 'network-game-create' || ev.type === 'reconnect')) {
           this.sawMapEvent = true;
         }
         this.onEvent(ev);

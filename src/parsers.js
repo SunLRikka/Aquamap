@@ -101,9 +101,18 @@ function parseLogLine(line) {
   }
 
   // 2) 局内登场：TRACE-NetworkGameCreate profileStatus: '... Location: factory4_day ...'
-  const gameCreate = line.match(/TRACE-NetworkGameCreate[\s\S]*?Location:\s*([A-Za-z0-9_]+)/i);
-  if (gameCreate) {
-    return { type: 'network-game-create', ts, raidCode: gameCreate[1] };
+  const connection = line.match(/TRACE-NetworkGame(Create|Reconnect)\b/i);
+  if (connection && !/\[Transit\]/i.test(line)) {
+    const reconnect = connection[1].toLowerCase() === 'reconnect';
+    const raidCode = line.match(/\bLocation:\s*([A-Za-z0-9_]+)/i)?.[1];
+    const sid = line.match(/\bSid:\s*([A-Za-z0-9_.-]{8,160})(?=[\s,']|$)/i)?.[1];
+    const shortId = line.match(/\bshortId:\s*([A-Za-z0-9]{6})(?=[\s,']|$)/i)?.[1]?.toUpperCase();
+    if (reconnect || raidCode) {
+      return { type: reconnect ? 'reconnect' : 'network-game-create', ts,
+        ...(raidCode && { raidCode }), ...((sid || shortId) && {
+          raidIdentity: { ...(sid && { sid }), ...(shortId && { shortId }) },
+        }) };
+    }
   }
 
   // 3) LocationLoaded:11.11 real:15.54 diff:4.43
@@ -113,9 +122,9 @@ function parseLogLine(line) {
   }
 
   // 4) [Transit] Flag:Common, RaidId:..., Count:0, Locations:factory4_day ->
-  const transit = line.match(/\[Transit\][\s\S]*?Locations:\s*([A-Za-z0-9_]+)\s*->/i);
+  const transit = line.match(/\[Transit\][\s\S]*?Locations:\s*([A-Za-z0-9_]+)\s*->\s*([A-Za-z0-9_]+)?/i);
   if (transit) {
-    return { type: 'transit', ts, fromRaidCode: transit[1] };
+    return { type: transit[2] ? 'transit' : 'transit-status', ts, fromRaidCode: transit[1] };
   }
 
   // 5) 匹配 / 进图阶段（战局提示音只认这几行，见 src/raid-alerts.js）
@@ -128,7 +137,7 @@ function parseLogLine(line) {
   //        +10.3s    GameSpawned          <- 倒计时开始（两个会话各两局都是 10.3s）
   //        +9.4~10.3s GameStarting        <- 倒计时结束 / 开始进入地图
   //        +12s      GameStarted          <- 已经在局内
-  if (/TRACE-NetworkGameReconnect\b|\[FAST RECONNECT\]/i.test(line) && !/\[Transit\]/i.test(line)) {
+  if (/\[FAST RECONNECT\]/i.test(line) && !/\[Transit\]/i.test(line)) {
     return { type: 'reconnect', ts };
   }
   const phase = line.match(RAID_PHASE_RE);

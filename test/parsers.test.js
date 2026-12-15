@@ -102,11 +102,18 @@ test('日志 NetworkGameCreate 解析', () => {
   const ev = parseLogLine(line);
   assert.strictEqual(ev.type, 'network-game-create');
   assert.strictEqual(ev.raidCode, 'bigmap');
+  assert.deepEqual(ev.raidIdentity, {
+    sid: 'CN-HK03G009_6a49c573c7fa78ba4d6164fc_05.07.26_05-46-18', shortId: 'QH849V',
+  });
+  assert.deepEqual(parseLogLine(line.replace('NetworkGameCreate', 'NetworkGameReconnect')),
+    { ...ev, type: 'reconnect' });
 });
 
 test('日志 LocationLoaded / Transit 解析', () => {
   assert.strictEqual(parseLogLine('2026-09-07 23:04:25.917|1.1.0.1.46911|Info|application|LocationLoaded:8.9 real:13.88 diff:4.98').type, 'location-loaded');
-  assert.strictEqual(parseLogLine('2026-09-07 23:04:29.205|1.1.0.1.46911|Info|application|[Transit] Flag:None, RaidId:6a9ed27e74417e5ad601b297, Count:0, Locations:factory4_day ->').type, 'transit');
+  const route = '2026-09-07 23:04:29.205|1.1.0.1.46911|Info|application|[Transit] Flag:Common, RaidId:6a9ed27e74417e5ad601b297, Count:0, Locations:factory4_day ->';
+  assert.strictEqual(parseLogLine(route).type, 'transit-status');
+  assert.strictEqual(parseLogLine(route + ' laboratory ->').type, 'transit');
 });
 
 test('raidCode -> 地图映射（工厂）', () => {

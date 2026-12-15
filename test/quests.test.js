@@ -457,7 +457,7 @@ test('地图下拉的渲染：名字后面拼数量、只在勾选变化时重�
   assert.match(refresh, /drawn = quest\.lastDrawn;/, 'listOnly 分支没复用上次的地图结果');
 });
 
-test('任务栏头部：按钮文案短、不换行、× 固定在面板里（用户说 X 跑出去了）', () => {
+test('侧栏头部给标题和关闭按钮留出空间，附加操作单独换行', () => {
   const html = fs.readFileSync(path.join(ROOT, 'renderer', 'map.html'), 'utf-8');
   const css = fs.readFileSync(path.join(ROOT, 'renderer', 'map.css'), 'utf-8');
   const head = html.slice(html.indexOf('quest-head-actions'), html.indexOf('quest-tools'));
@@ -469,11 +469,11 @@ test('任务栏头部：按钮文案短、不换行、× 固定在面板里（�
   for (const [id, text] of labels) {
     assert.ok(text.length <= 5, `${id} 的文案「${text}」太长（≤5 个字）`);
   }
-  // 样式：不换行 + 溢出裁掉 + 按钮不参与收缩 + × 固定 18px
-  assert.match(css, /\.quest-head \{[^}]*flex-wrap: nowrap/, '头部没锁成单行（一换行 × 就被挤出去）');
-  assert.match(css, /\.quest-head \{[^}]*overflow: hidden/, '头部没裁溢出');
-  assert.match(css, /\.quest-head-actions \{[^}]*flex: none/, '按钮组会被压缩');
+  assert.match(head, /<\/div>\s*<button id="quest-close"/, '关闭按钮独占一列');
+  assert.match(css, /\.quest-head \{[^}]*grid-template-columns: max-content minmax\(0, 1fr\) auto/);
   assert.match(css, /#quest-close \{[^}]*width: 18px/, '× 没有固定尺寸');
+  assert.match(html, /<div class="legend-extra-actions">\s*<button [^>]*id="reset-raid-extracts"[^>]* hidden/);
+  assert.match(css, /\.legend-extra-actions \{[^}]*grid-column: 1 \/ -1/);
 });
 
 test('「已完成」筛选：chip 在、默认关、状态存盘、任务行上有角标', () => {

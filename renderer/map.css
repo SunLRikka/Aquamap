@@ -447,11 +447,16 @@ body.bigmap #route-summary { margin-top: 68px; }
 }
 .legend-panel.collapsed { transform: translateX(100%); }
 .legend-head {
-  display: flex; align-items: center; justify-content: space-between;
+  display: grid; grid-template-columns: max-content minmax(0, 1fr) auto; align-items: start; gap: 4px;
   margin-bottom: 8px; font-size: 13px; font-weight: 600; color: var(--text);
 }
-.legend-actions { display: flex; gap: 4px; }
-.legend-actions button { padding: 2px 8px; font-size: 11px; }
+.legend-head > span { align-self: center; }
+.legend-extra-actions { grid-column: 1 / -1; }
+.legend-extra-actions:not(:has(> button:not([hidden]))) { display: none; }
+:is(.legend-actions, .legend-extra-actions, .quest-head-actions) {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-width: 0;
+}
+.legend-head button { padding: 2px 6px; font-size: 11px; }
 .legend-section { margin-bottom: 10px; }
 .legend-title { font-size: 12px; color: var(--muted); margin: 4px 0; }
 /* 大类组头：一个批量开关（左） + 组名 + "已开/总数" + 文字开关 "Aa"（右） */
@@ -1562,12 +1567,10 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 }
 .quest-panel.collapsed { transform: translateX(-100%); }
 .quest-head {
-  display: flex; align-items: center; gap: 5px;
+  display: grid; grid-template-columns: max-content minmax(0, 1fr) auto; align-items: start; gap: 5px;
   padding: 8px 9px 7px; border-bottom: 1px solid var(--line);
-  /* 面板只有 310px：标题可以被挤，按钮不许被挤出去（× 跑到面板外面就是这么来的） */
-  flex-wrap: nowrap; overflow: hidden;
 }
-.quest-title { font-size: 13px; font-weight: 600; flex: none; }
+.quest-title { align-self: center; font-size: 13px; font-weight: 600; }
 /* 「日志识别任务」：默认亮着；关掉后按钮变灰，不再自动同步 */
 .quest-log-sync {
   flex: none; padding: 1px 6px; font-size: 10.5px; line-height: 16px;
@@ -1578,7 +1581,6 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   color: var(--accent); border-color: rgba(34, 211, 238, 0.55);
   background: rgba(34, 211, 238, 0.10);
 }
-.quest-head-actions { margin-left: auto; display: flex; gap: 3px; flex: none; }
 .quest-head-actions button {
   padding: 1px 6px; font-size: 10.5px; line-height: 16px;
   white-space: nowrap; flex: none;
@@ -2257,7 +2259,9 @@ body.bigmap #bigmap-floors button.active {
 
 #quest-grip { position:absolute; top:0; bottom:0; right:0; width:7px; cursor:ew-resize; touch-action:none; z-index:2; }
 #quest-grip:is(:hover,:focus-visible,:active) { background:#38bdf877; }
-.qcarry-head { flex-wrap:wrap; }
+.qcarry-head { flex-wrap: wrap; }
+.qcarry-title { white-space: nowrap; }
+.qcarry-head select { max-width: 100%; min-width: 0; }
 .carry-choice { display:flex; flex-wrap:wrap; align-items:center; gap:4px; max-width:100%; font-size:11px; overflow-wrap:anywhere; }
 .carry-choice label { display:inline-flex; align-items:center; cursor:pointer; }
 .carry-choice > span:last-child { color:#6ee7b7; }
@@ -2296,7 +2300,6 @@ body.bigmap #bigmap-floors button.active {
 .quick-shot img { width: 43px; height: 43px; object-fit: contain; }
 #quest-shot-add { font-size: 14px; font-weight: 600; padding: 7px 13px; color: #adf7ff; background: #103542; border-color: #21859b; }
 .quest-head, .quest-tools { flex-shrink: 0; }
-.quest-head { flex-wrap: wrap; }
 .quest-search #quest-q { flex: 1; min-width: 0; }
 #quest-q::-webkit-search-cancel-button { display: none; }
 #quest-clear { flex: none; height: 30px; min-width: 50px; }

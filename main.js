@@ -4274,7 +4274,17 @@ function feedRaidAlerts(ev) {
 }
 
 const raidPreflight = require('./src/raid-preflight').createRaidPreflight();
+const raidContinuity = require('./src/raid-continuity').createRaidContinuity();
 function applyLogEvent(ev) {
+  if (ev.type === 'transit-status') return;
+  const events = raidContinuity.feed(ev);
+  if (!events.length && ev.type === 'reconnect' && ev.raidIdentity) {
+    appLog('[raid] 继续当前战局，保留任务、撤离点和小地图状态');
+  }
+  for (const { raidIdentity, ...event } of events) applyRaidLogEvent(event);
+}
+
+function applyRaidLogEvent(ev) {
   // 日志里每出现一次 Session mode（切角色 / 进局都会写）就立刻重判模式：
   // 清掉 3 秒缓存再判，不然玩家在菜单里切到 PVPS 要等下一局才认。
   if (ev.type === 'session-mode') {
@@ -4313,7 +4323,10 @@ function applyLogEvent(ev) {
   let raidCode = null;
   let newRaid = false;
   if (ev.type === 'scene-preset') { raidCode = ev.raidCode; newRaid = true; }
-  else if (ev.type === 'network-game-create') { raidCode = ev.raidCode; newRaid = true; }
+  else if (ev.type === 'network-game-create' || ev.type === 'reconnect') {
+    raidCode = ev.raidCode;
+    newRaid = ev.type === 'network-game-create';
+  }
   else if (ev.type === 'transit') {
     raidPreflight.reset();
     broadcast({ preflight: null });
@@ -8375,16 +8388,14 @@ function startWatchers() {
     }
     else if (s.state === 'unknown-map') appLog(`UNKNOWN map bundle: ${s.bundle} (rcid=${s.rcid}) sample=${s.sample}`);
     else appLog(`log watcher: ${s.state}${s.message ? ' ' + s.message : ''}`);
-    // 更换会话或日志目录丢失时，上一局的识别上下文失效。
-    // 自动开图的状态机也要复位：上一局要是异常退出（没走到 CompleteSelectedProfile），
-    // phase 会一直停在 in-raid，下一局的 MatchingCompleted 就被"同一局去重"挡掉，
-    // 表现就是"第一局有效、后面几局都不自动开图"。
     if (s.state === 'no-session' || (s.state === 'watching' && s.session && s.session !== raidSession)) {
-      // 换会话时游戏可能已经回到菜单，`CompleteSelectedProfile` 落进了新会话目录：
-      // 先把自动打开的小地图收掉，再 reset 状态机，否则旧会话的 autoMiniOpened
-      // 会一直挂着，看起来就是“有时候自动关闭失效”。
-      if (autoMiniOpened) closeMiniAfterRaid('日志会话切换');
       raidSession = s.session || null;
+      // 游戏重启会换日志目录。同局重连须保留窗口和本局状态，等待服务端战局标识。
+      if (raidContinuity.sessionChanged()) {
+        broadcast({ logWatcherStatus: s });
+        return;
+      }
+      if (autoMiniOpened) closeMiniAfterRaid('日志会话切换');
       state.raidMapId = null;
       raidSeen = false;
       resetRaidExtracts();
