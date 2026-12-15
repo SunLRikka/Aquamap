@@ -65,6 +65,10 @@ test('关于弹窗：版本号 / 本项目地址 / 问题反馈 / 功能简介�
     '关于页要给出本项目（自己的发布仓库）地址',
   );
   assert.match(html, /id="about-issues" href="https:\/\/github\.com\/SunLRikka\/SunMap\/issues"/);
+  assert.match(html, /<summary>问题反馈<\/summary>/);
+  for (const id of ['about-export-log', 'about-open-shots', 'about-new-issue']) {
+    assert.ok(html.includes(`id="${id}"`), `缺少 #${id}`);
+  }
   assert.match(html, /检查更新、刷新资料与加入房间时会联网/);
   for (const kw of ['日志识图', '截图定位', '悬浮小地图', '标记与图例', '任务清单', '手动标注', '房间联机']) {
     assert.ok(html.includes(kw), `关于页缺少功能说明：${kw}`);
@@ -80,6 +84,8 @@ test('关于弹窗：版本号 / 本项目地址 / 问题反馈 / 功能简介�
 
   const main = read('main.js');
   assert.ok(main.includes('state.appVersion = app.getVersion();'), '主进程应下发自己的版本号');
+  assert.match(read('preload.js'), /exportFeedbackLog: \(\) => ipcRenderer\.invoke\('diag:export-log'\)/);
+  assert.match(main, /ipcMain\.handle\('diag:export-log'/);
 });
 
 test('品牌入口不再显示旧群号、赞助、旧仓库或旧名称', () => {

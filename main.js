@@ -66,7 +66,7 @@ let miniLogQueue = [];
 let miniLogTimer = null;
 let appLogQueue = [];
 let appLogTimer = null;
-let appLogFlushing = false;
+let appLogFlushing = null;
 
 const mapsData = require('./src/maps-data');
 const questsData = require('./src/quests-data');
@@ -1743,6 +1743,7 @@ async function previewStashShot(e, request) {
     } else {
       const picked = await dialog.showOpenDialog({ title: '选择仓库截图', properties: ['openFile', 'multiSelections'], filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }] });
       if (picked.canceled || !picked.filePaths.length) return null;
+      for (const file of picked.filePaths) appLog(`[shots] 导入仓库截图 ${JSON.stringify(path.basename(file))}`);
       files = (await Promise.all(picked.filePaths.map(async file => ({ file, time: (await fs.promises.stat(file)).mtimeMs }))))
         .sort((a, b) => a.time - b.time || a.file.localeCompare(b.file, undefined, { numeric: true }))
         .map(entry => entry.file);
@@ -2312,7 +2313,10 @@ async function importQuestShots(event) {
   let failed = 0;
   for (const file of filePaths) {
     if (session !== questShot) return;
-    if (!/\.(png|jpe?g|bmp)$/i.test(file) || !questShotTakeFile(path.basename(file), file)) failed++;
+    const name = path.basename(file);
+    const accepted = /\.(png|jpe?g|bmp)$/i.test(name) && questShotTakeFile(name, file);
+    if (!accepted) failed++;
+    appLog(`[shots] ${accepted ? '导入截图' : '导入失败'} ${JSON.stringify(name)}`);
     await new Promise(resolve => setImmediate(resolve));
   }
   return { failed };
@@ -4495,22 +4499,24 @@ function miniLog(msg) {
 // 现在先进内存队列，200ms 合并成一次异步 append —— 顺序不变，主进程不阻塞。
 // 合并写盘状态在模块顶部初始化；不能在这里再次归零，否则会丢掉启动诊断。
 function flushAppLog() {
+  clearTimeout(appLogTimer);
   appLogTimer = null;
-  if (!appLogQueue.length || appLogFlushing) return;
+  if (appLogFlushing || !appLogQueue.length) return appLogFlushing;
   const chunk = appLogQueue.join('');
   appLogQueue = [];
-  appLogFlushing = true;
-  try {
-    const file = path.join(app.getPath('userData'), 'app.log');
-    // 滚动也放到异步回调里做，别在热路径上 statSync
-    fs.appendFile(file, chunk, () => {
-      appLogFlushing = false;
-      try {
-        if (fs.statSync(file).size > LOG_MAX_BYTES) fs.writeFileSync(file, '');
-      } catch {}
+  const file = path.join(app.getPath('userData'), 'app.log');
+  appLogFlushing = fs.promises.appendFile(file, chunk)
+    .then(async () => {
+      if ((await fs.promises.stat(file)).size > LOG_MAX_BYTES) {
+        await fs.promises.writeFile(file, chunk);
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      appLogFlushing = null;
       if (appLogQueue.length && !appLogTimer) appLogTimer = setTimeout(flushAppLog, LOG_FLUSH_MS);
     });
-  } catch { appLogFlushing = false; }
+  return appLogFlushing;
 }
 
 function appLog(msg) {
@@ -8210,6 +8216,7 @@ function setupIpc() {
     if (r.canceled || !r.filePaths[0]) return null;
     const name = path.basename(r.filePaths[0]);
     const parsed = require('./src/parsers').parseScreenshotFilename(name);
+    appLog(`[shots] ${parsed ? '手动定位' : '手动定位失败：文件名无坐标'} · 截图 ${JSON.stringify(name)}`);
     if (!parsed) {
       return { error: '文件名中未找到坐标，请在战局内使用游戏截图键手动截图。' };
     }
@@ -8253,6 +8260,30 @@ function setupIpc() {
     if (!/^https:\/\//i.test(u)) return false;
     shell.openExternal(u).catch(() => {});
     return true;
+  });
+  ipcMain.handle('diag:export-log', async (event) => {
+    if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame) {
+      return { error: '请从地图主窗口导出运行日志。' };
+    }
+    try {
+      const source = path.join(app.getPath('userData'), 'app.log');
+      const { canceled, filePath } = await dialog.showSaveDialog(mainWin, {
+        title: '保存问题反馈日志',
+        defaultPath: path.join(app.getPath('downloads'), 'SunMap-app-log.txt'),
+        filters: [{ name: '文本文档', extensions: ['txt'] }],
+      });
+      if (canceled || !filePath) return { canceled: true };
+      if (path.resolve(filePath).toLowerCase() === path.resolve(source).toLowerCase()) {
+        return { error: '请选择另一个位置保存日志副本。' };
+      }
+      await appLogFlushing;
+      await flushAppLog();
+      await fs.promises.copyFile(source, filePath);
+      shell.showItemInFolder(filePath);
+      return { ok: true };
+    } catch {
+      return { error: '保存日志失败。请检查运行日志是否存在，并确认目标文件夹可写。' };
+    }
   });
   // 沙箱故障横幅上的「打开诊断」（用户 2026-12-01）：直接打开**最新那份归档**，
   // 让用户不用去 ProgramData 里翻 4 位数字的文件名。没有归档就打开 userData 本身。
@@ -8415,6 +8446,8 @@ function startWatchers() {
     broadcast({ shotWatcherStatus: s });
   }, (info) => {
     // 任意新截图（不管带不带坐标）：正在收集"截图添加任务"就收下
+    const screenshot = JSON.stringify(info.file);
+    appLog(`[shots] 收到截图 ${screenshot}`);
     const collecting = !!questShot;
     questShotTakeFile(info.file);
     if (!collecting) raidExtractCapture.queueScreenshot(info);
@@ -8424,9 +8457,12 @@ function startWatchers() {
       excludedEquipment: settings.excludedEquipment,
       protectFirNeeds: settings.protectFirNeeds, protectNonFirNeeds: settings.protectNonFirNeeds,
       shotRevision: backpackShotRevision };
-    if (/\.png$/i.test(info.file) && canAnalyzeBackpack(context)) context.shotRevision = ++backpackShotRevision;
-    if (!raidScreenshotJob.enqueue(context.directory, info.file, context) && (raidSeen || collecting)) {
-      appLog(`[backpack] 跳过：${backpackSkipReason(context) || '截图不适用或上一张仍在处理'}`);
+    const skipReason = backpackSkipReason(context);
+    if (!skipReason) {
+      context.shotRevision = ++backpackShotRevision;
+      raidScreenshotJob.enqueue(context.directory, info.file, context);
+    } else if (raidSeen || collecting) {
+      appLog(`[backpack] 跳过：${skipReason} · 截图 ${screenshot}`);
     }
     // 自动删除（用户 2026-11-26）：**坐标识别失败也要删**。
     // 原来只在 onPosition（识别成功）里删，读不出坐标的图就一直堆在硬盘上。

@@ -77,7 +77,7 @@ test('scan job logs analyze reason, elapsed time, and successful handoff', async
   assert.equal(job.enqueue('screens', 'another.png', { result: found }), false);
   await tick();
   assert.match(entries[0], /跳过：上张截图仍在分析 · \d+ms/);
-  assert.match(entries[1], /跳过：未检测到背包 · \d+ms/);
+  assert.match(entries[1], /跳过：未检测到背包 · \d+ms · 截图 "backpack\.png"$/);
   assert.equal(entries.length, 2);
   assert.equal(job.enqueue('screens', 'another.png', { result: found }), true);
   await tick();
@@ -88,7 +88,7 @@ test('scan job logs analyze reason, elapsed time, and successful handoff', async
   assert.equal(job.enqueue('screens', 'health.png', { result: health }), true);
   await tick();
   assert.equal(entries[4], health);
-  assert.match(entries[5], /已交付健康提示 · 2 项 · \d+ms/);
+  assert.match(entries[5], /已交付健康提示 · 2 项 · \d+ms · 截图 "health\.png"$/);
 });
 
 test('新截图在估值忙碌时排队，非背包关闭 HUD 且旧结果不会重新弹出', async () => {

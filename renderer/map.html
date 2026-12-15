@@ -354,7 +354,7 @@
             </div>
             <div class="hint" id="set-log-state" role="status" aria-live="polite">等待任务日志…</div>
           </section>
-          <section class="settings-card" data-sec="hotkeys">
+          <section class="settings-card" data-sec="hotkeys" data-collapsed>
             <h3>快捷键设置</h3>
             <p class="hint">查跳蚤价 / 24h 均价 / 收购价 / 商人售价</p>
             <label class="row">识物查价
@@ -396,7 +396,7 @@
             <div id="settings-player-inline"></div>
             <button type="button" id="settings-player-status">在资料库打开</button>
           </section>
-          <section class="settings-card">
+          <section class="settings-card" data-collapsed>
             <h3>藏身处设施等级</h3>
             <div class="hint">填写已建等级，未建填 0。材料需求会随等级更新。</div>
             <div id="set-hideout-levels" class="hideout-levels">正在载入…</div>
@@ -486,7 +486,7 @@
             <label class="row"><input type="checkbox" id="set-backpack-source" /> 价格来源</label>
             <label class="row"><input type="checkbox" id="set-backpack-needs" /> 任务与藏身处需求</label>
           </section>
-          <section class="settings-card">
+          <section class="settings-card" data-collapsed>
             <h3>不检查的装备槽</h3>
             <fieldset class="backpack-slot-settings">
               <legend>跳过以下装备槽</legend>
@@ -603,63 +603,77 @@
         <b>林瞳阳地图</b>
         <span id="about-ver" class="about-ver">v-</span>
       </div>
-      <section class="about-updates" aria-labelledby="upd-heading">
-        <h3 id="upd-heading">版本管理</h3>
-        <dl class="upd-versions-info">
-          <div><dt>当前版本</dt><dd id="upd-current">—</dd></div>
-          <div><dt id="upd-latest-label">最新版本</dt><dd id="upd-latest">—</dd></div>
-        </dl>
+      <details class="about-group" open>
+        <summary id="upd-heading">版本管理</summary>
+        <section class="about-updates" aria-labelledby="upd-heading">
+          <dl class="upd-versions-info">
+            <div><dt>当前版本</dt><dd id="upd-current">—</dd></div>
+            <div><dt id="upd-latest-label">最新版本</dt><dd id="upd-latest">—</dd></div>
+          </dl>
+          <div class="upd-actions">
+            <button type="button" id="upd-check">检查更新</button>
+            <button type="button" id="upd-rollback">回退版本</button>
+            <select id="upd-versions" aria-label="选择回退版本" hidden></select>
+            <button type="button" id="upd-page">打开发布页</button>
+          </div>
+          <div id="upd-notes" class="upd-notes" hidden>
+            <header><h4>更新内容</h4><time id="upd-date"></time></header>
+            <ul id="upd-note-list"></ul>
+          </div>
+          <progress id="upd-progress" hidden aria-label="更新下载进度"></progress>
+          <span id="upd-status" class="hint" role="status"></span>
+          <div class="upd-actions upd-install">
+            <button type="button" id="upd-cancel" hidden>取消</button>
+            <button type="button" id="upd-download" hidden>下载并安装</button>
+          </div>
+        </section>
+      </details>
+      <details class="about-group" open>
+        <summary>问题反馈</summary>
+        <p class="about-desc">导出运行日志，选取与问题相关的截图，在 GitHub 附上文件后提交。Issue 公开可见，发布前请检查附件里的个人信息。</p>
         <div class="upd-actions">
-          <button type="button" id="upd-check">检查更新</button>
-          <button type="button" id="upd-rollback">回退版本</button>
-          <select id="upd-versions" aria-label="选择回退版本" hidden></select>
-          <button type="button" id="upd-page">打开发布页</button>
+          <button type="button" id="about-export-log">导出运行日志</button>
+          <button type="button" id="about-open-shots">打开截图文件夹</button>
+          <button type="button" id="about-new-issue">新建 GitHub Issue</button>
+          <a id="about-issues" href="https://github.com/SunLRikka/SunMap/issues">查看已提交的问题</a>
         </div>
-        <div id="upd-notes" class="upd-notes" hidden>
-          <header><h4>更新内容</h4><time id="upd-date"></time></header>
-          <ul id="upd-note-list"></ul>
+        <div class="hint" id="about-feedback-status" role="status" hidden></div>
+      </details>
+      <details class="about-group">
+        <summary id="mascot-options-label">林瞳阳陪伴</summary>
+        <fieldset class="mascot-options" aria-labelledby="mascot-options-label">
+          <label><input type="checkbox" id="mascotCompanions">地图侧栏空闲时，来探个头</label>
+          <label><input type="checkbox" id="mascotTreasure">背包截图发现宝物时庆祝 <small>单格价值 ≥ 估值门槛的 3 倍</small></label>
+          <label><input type="checkbox" id="mascotHealth">局内截图显示身体状态 <small>左上角状态和健康页均可识别，健康页 15 秒内再截图看下一项</small></label>
+          <small>局内提示只看新截图，短暂显示。宝物提示需开启 OCR 和背包估值，门槛为 0 时不提示。</small>
+        </fieldset>
+      </details>
+      <details class="about-group">
+        <summary>项目介绍与素材来源</summary>
+        <p class="about-desc">林瞳阳地图 (SunMap) 是《逃离塔科夫》的第三方地图工具，支持截图定位、离线识别与小队协作。</p>
+        <ul class="about-feats">
+          <li><b>日志识图</b>：启动游戏后会自动识别你所在的图；局内按 <b>你绑定的键</b> 即可在图上定位</li>
+          <li><b>悬浮小地图</b>：可拖动的圆形雷达置顶在游戏上，支持滚轮缩放与点击穿透</li>
+          <li><b>标记与图例</b>：撤离点 / Boss / 钥匙锁 / 物资箱等分类开关，还能按大类只留图标不显示文字</li>
+          <li><b>任务清单</b>：搜索勾选任务，把目标地点画在地图上，并查看中文任务描述、攻略与截图</li>
+          <li><b>资料库</b>：离线查物品价格、弹药、防具、钥匙、藏身处与制作 / 交换、BOSS</li>
+          <li><b>手动标注</b>：画笔 / 路径 / 直线 / 箭头 / 椭圆 / 矩形，按地图保存</li>
+          <li><b>房间联机</b>：填自己的服务器地址，与队友同步位置、标注、任务和「我已带」状态（可选）</li>
+          <li><b>离线识别</b>：查看撤离点、背包估值与商人等级，核对后再导入库存</li>
+        </ul>
+        <div class="about-row">
+          <span class="about-label">本项目地址</span>
+          <a id="about-myrepo" href="https://github.com/SunLRikka/SunMap">github.com/SunLRikka/SunMap</a>
         </div>
-        <progress id="upd-progress" hidden aria-label="更新下载进度"></progress>
-        <span id="upd-status" class="hint" role="status"></span>
-        <div class="upd-actions upd-install">
-          <button type="button" id="upd-cancel" hidden>取消</button>
-          <button type="button" id="upd-download" hidden>下载并安装</button>
+        <div class="about-row">
+          <span class="about-label">内容来源</span>
+          <span>地图与物品资料来自 <a id="about-tarkovdev" href="https://tarkov.dev">tarkov.dev</a>；
+            任务描述、攻略与截图来自 <a id="about-wiki" href="https://www.eftarkov.com">逃离塔科夫中文Wiki</a></span>
         </div>
-      </section>
-      <p class="about-desc">林瞳阳地图 (SunMap) 是《逃离塔科夫》的第三方地图工具，支持截图定位、离线识别与小队协作。</p>
-      <fieldset class="mascot-options">
-        <legend>林瞳阳陪伴</legend>
-        <label><input type="checkbox" id="mascotCompanions">地图侧栏空闲时，来探个头</label>
-        <label><input type="checkbox" id="mascotTreasure">背包截图发现宝物时庆祝 <small>单格价值 ≥ 估值门槛的 3 倍</small></label>
-        <label><input type="checkbox" id="mascotHealth">局内截图显示身体状态 <small>左上角状态和健康页均可识别，健康页 15 秒内再截图看下一项</small></label>
-        <small>局内提示只看新截图，短暂显示。宝物提示需开启 OCR 和背包估值，门槛为 0 时不提示。</small>
-      </fieldset>
-      <ul class="about-feats">
-        <li><b>日志识图</b>：启动游戏后会自动识别你所在的图；局内按 <b>你绑定的键</b> 即可在图上定位</li>
-        <li><b>悬浮小地图</b>：可拖动的圆形雷达置顶在游戏上，支持滚轮缩放与点击穿透</li>
-        <li><b>标记与图例</b>：撤离点 / Boss / 钥匙锁 / 物资箱等分类开关，还能按大类只留图标不显示文字</li>
-        <li><b>任务清单</b>：搜索勾选任务，把目标地点画在地图上，并查看中文任务描述、攻略与截图</li>
-        <li><b>资料库</b>：离线查物品价格、弹药、防具、钥匙、藏身处与制作 / 交换、BOSS</li>
-        <li><b>手动标注</b>：画笔 / 路径 / 直线 / 箭头 / 椭圆 / 矩形，按地图保存</li>
-        <li><b>房间联机</b>：填自己的服务器地址，与队友同步位置、标注、任务和「我已带」状态（可选）</li>
-        <li><b>离线识别</b>：查看撤离点、背包估值与商人等级，核对后再导入库存</li>
-      </ul>
-      <div class="about-row">
-        <span class="about-label">本项目地址</span>
-        <a id="about-myrepo" href="https://github.com/SunLRikka/SunMap">github.com/SunLRikka/SunMap</a>
-      </div>
-      <div class="about-row">
-        <span class="about-label">问题反馈</span>
-        <a id="about-issues" href="https://github.com/SunLRikka/SunMap/issues">GitHub Issues</a>
-      </div>
-      <div class="about-row">
-        <span class="about-label">内容来源</span>
-        <span>地图与物品资料来自 <a id="about-tarkovdev" href="https://tarkov.dev">tarkov.dev</a>；
-          任务描述、攻略与截图来自 <a id="about-wiki" href="https://www.eftarkov.com">逃离塔科夫中文Wiki</a></span>
-      </div>
-      <p class="about-note">地图与识别可离线使用。检查更新、刷新资料与加入房间时会联网。
-        本项目与 Battlestate Games 无关，游戏素材版权归 Battlestate Games 所有；
-        攻略与截图版权归原站与原作者所有，本项目开源非商业。</p>
+        <p class="about-note">地图与识别可离线使用。检查更新、刷新资料与加入房间时会联网。
+          本项目与 Battlestate Games 无关，游戏素材版权归 Battlestate Games 所有；
+          攻略与截图版权归原站与原作者所有，本项目开源非商业。</p>
+      </details>
       <div class="dialog-actions">
         <button type="button" id="about-ok">知道了</button>
       </div>

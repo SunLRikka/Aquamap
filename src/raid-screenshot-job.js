@@ -27,11 +27,11 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
   let job = null;
   let pending = null;
   function enqueue(dir, name, context) {
+    if (typeof name !== 'string' || !/\.png$/i.test(name) || path.basename(name) !== name) return false;
     const start = performance.now();
     function report(message) {
-      try { log?.(`${message} · ${Math.round(performance.now() - start)}ms`); } catch {}
+      try { log?.(`${message} · ${Math.round(performance.now() - start)}ms · 截图 ${JSON.stringify(name)}`); } catch {}
     }
-    if (typeof name !== 'string' || !/\.png$/i.test(name) || path.basename(name) !== name) return false;
     if (!eligible(context)) { report('跳过：当前不可估值'); return false; }
     if (job && !onNonBackpack) { report('跳过：上张截图仍在分析'); return false; }
     const file = path.join(dir, name);

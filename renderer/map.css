@@ -661,11 +661,8 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
    和别的设置项不同：这一块会出现"进度/结果"文字，还会按状态显示不同按钮，
    所以单独给一套窄而紧凑的样式，别把设置面板撑变形。 */
 .hint-inline { font-size: 11px; color: var(--muted); font-weight: 400; }
-.about-updates {
-  display: grid; gap: 10px; margin: 14px 0; padding: 14px;
-  border: 1px solid var(--line); border-radius: 10px; font-size: 14px; line-height: 1.5;
-}
-.about-updates h3, .about-updates h4 { margin: 0; font-size: 16px; }
+.about-updates { display: grid; gap: 10px; margin-top: 10px; font-size: 14px; line-height: 1.5; }
+.about-updates h4 { margin: 0; font-size: 16px; }
 .upd-versions-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 0; }
 .upd-versions-info dt, .upd-notes time { color: var(--muted); }
 .upd-versions-info dd { margin: 2px 0 0; font-weight: 600; }
@@ -1456,8 +1453,11 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 #mascot-avatar { border: 0; background: none; padding: 0; line-height: 0; }
 #mascot-avatar:active { transform: translateY(3px); }
 #mascot-boss[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
-.mascot-options { display: grid; gap: 9px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; margin-bottom: 14px; }
-.mascot-options legend { color: var(--accent); padding: 0 6px; }
+.about-group { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.about-group summary { cursor: pointer; font-weight: 600; }
+.about-group .about-desc { margin: 10px 0; }
+#about-feedback-status { margin-top: 8px; }
+.mascot-options { display: grid; gap: 9px; padding: 0; margin: 10px 0 0; border: 0; font-size: 13px; }
 .mascot-options label { cursor: pointer; }
 .mascot-options input { margin-right: 7px; vertical-align: middle; }
 .mascot-options small { color: var(--muted); line-height: 1.6; }
@@ -1502,8 +1502,8 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   padding: 8px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
 }
 .about-label { color: var(--muted); }
-.about-row a { color: var(--accent); cursor: pointer; text-decoration: none; }
-.about-row a:hover { text-decoration: underline; }
+.about-group a { color: var(--accent); cursor: pointer; text-decoration: none; }
+.about-group a:hover { text-decoration: underline; }
 .about-note { font-size: 11px; color: var(--muted); line-height: 1.6; margin-top: 10px; }
 
 /* ---------- 房间联机（v2.0） ---------- */

@@ -347,6 +347,46 @@ async function init() {
       if (dlg && dlg.open) renderUpdateState(u);
     });
   }
+  const feedbackStatus = $('#about-feedback-status');
+  function showFeedbackStatus(message) {
+    feedbackStatus.hidden = !message;
+    feedbackStatus.textContent = message || '';
+  }
+  $('#about-export-log').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    showFeedbackStatus('');
+    try {
+      const result = await api.exportFeedbackLog();
+      showFeedbackStatus(result.ok ? '日志已导出，可在 GitHub Issue 中附上。' : result.error);
+    } catch {
+      showFeedbackStatus('无法导出运行日志。');
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $('#about-open-shots').addEventListener('click', async () => {
+    showFeedbackStatus('');
+    try {
+      const result = await api.openPath(state.cfg.screenshotsPath);
+      showFeedbackStatus(result?.error ? '截图文件夹无法打开，请在设置中检查截图目录。' : '');
+    } catch {
+      showFeedbackStatus('无法打开截图文件夹。');
+    }
+  });
+  $('#about-new-issue').addEventListener('click', () => {
+    const url = new URL(`${$('#about-issues').href}/new`);
+    const version = $('#about-ver').textContent;
+    const sections = [
+      '## 问题描述',
+      '## 复现步骤',
+      '## 实际与预期结果',
+      `## 运行环境\n\n- SunMap ${version}\n- 游戏模式和地图`,
+      '## 附件\n\n请拖入运行日志和相关截图，并注明问题发生时间。',
+    ];
+    url.searchParams.set('body', sections.join('\n\n\n'));
+    api.openExternal(url.href);
+  });
   // 关于页里的外部链接（项目地址与反馈 / tarkov.dev / 中文 Wiki）：一律交给系统浏览器，渲染层不做任何跳转
   for (const a of document.querySelectorAll('#about-dialog a[href^="http"]')) {
     a.addEventListener('click', (e) => {
@@ -9747,7 +9787,7 @@ function initSettingsCollapse() {
       caret.textContent = on ? '▶' : '▼';
       saved[k] = on;
     };
-    apply(!!saved[k]);
+    apply(saved[k] ?? card.hasAttribute('data-collapsed'));
     h.addEventListener('click', () => {
       apply(!card.classList.contains('collapsed'));
       try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {}
