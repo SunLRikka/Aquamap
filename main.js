@@ -5114,8 +5114,7 @@ function createMainWindow() {
     width: recSize ? recSize.w : Math.min(1600, Math.max(1100, wa.width - 80)),
     height: recSize ? recSize.h : Math.min(1000, Math.max(700, wa.height - 80)),
     ...restored,
-    ...(process.platform === 'win32' && !recSize ? { titleBarStyle: 'hidden',
-      titleBarOverlay: { color: '#101822', symbolColor: '#b8e5f0', height: 32 } } : {}),
+    // 使用系统标题栏，避免覆盖层不可用时窗口按钮压住工具栏且没有拖动区。
     minWidth: 900, minHeight: 560,
     backgroundColor: '#0b0e13',
     title: APP_TITLE,
@@ -7242,6 +7241,7 @@ const update = {
   downloading: false,
   applying: false,
   error: '',
+  history: [],
   release: null,        // normalizeRelease() 的结果
   progress: null,       // { got, total }
   ready: null,          // 已下载并校验通过的 zip 路径
@@ -7262,7 +7262,9 @@ function updateState() {
     lastResult: update.lastResult,
     ready: !!update.ready,
     progress: update.progress,
-    latest: r && r.hasUpdate ? r.latest : '',
+    versions: update.history.map(entry => entry.latest),
+    rollback: !!r?.rollback,
+    latest: r && (r.hasUpdate || r.rollback) ? r.latest : '',
     notes: r && r.hasUpdate ? String(r.notes || '').slice(0, 4000) : '',
     pageUrl: UPDATE_PAGE,
   };
@@ -7284,10 +7286,17 @@ function pushUpdateState(win) {
  */
 // Keep update routing separate from rooms and data refreshes. The redirect
 // fallback must use the same session as fetch or it can bypass a manual proxy.
+let activeUpdateProxy;
 async function updateTransport() {
   const isolated = session.fromPartition('sunmap-update', { cache: false });
-  await isolated.setProxy(updateCheck.proxyConfig(settings.updateProxyMode, settings.updateProxyAddress));
-  await isolated.closeAllConnections();
+  const proxy = updateCheck.proxyConfig(settings.updateProxyMode, settings.updateProxyAddress);
+  const key = JSON.stringify(proxy);
+  // 仅在切换代理时丢弃旧连接，重复检查不打断正在收尾的网络请求。
+  if (key !== activeUpdateProxy) {
+    await isolated.setProxy(proxy);
+    if (activeUpdateProxy !== undefined) await isolated.closeAllConnections();
+    activeUpdateProxy = key;
+  }
   return { netFetch: isolated.fetch.bind(isolated),
     netRequest: options => net.request({ ...options, session: isolated }) };
 }
@@ -7295,6 +7304,7 @@ async function updateTransport() {
 async function checkForUpdates(opts = {}) {
   if (update.checking || update.downloading || update.applying) return updateState();
   // 用户关了自动检查：**手动点按钮**也允许（那是他明确要求联网），但后台定时任务不允许
+  if (!opts.manual && (update.history.length || update.ready)) return updateState();
   if (!opts.manual && settings.autoUpdateCheck === false) return updateState();
 
   // 限流：非强制时 6 小时内只查一次，避免每次开机都请求
@@ -7306,11 +7316,14 @@ async function checkForUpdates(opts = {}) {
     }
   }
 
+  if (!update.ready) update.release = null;
+  update.history = [];
   update.checking = true;
   update.error = '';
   pushUpdateState();
   try {
-    const res = await updateCheck.checkLatest({
+    const check = opts.history ? updateCheck.checkHistory : updateCheck.checkLatest;
+    const res = await check({
       ...await updateTransport(),
       currentVersion: app.getVersion(),
       allowPrerelease: !!settings.autoUpdatePrerelease,
@@ -7321,6 +7334,11 @@ async function checkForUpdates(opts = {}) {
       update.lastResult = 'error';
       update.error = res.error || 'check-failed';
       appLog('[update] 检查失败：' + update.error);
+    } else if (opts.history) {
+      update.history = res.versions;
+      update.release = update.history[0];
+      update.ready = null;
+      update.lastResult = 'history';
     } else {
       if (update.release?.sha256 !== res.sha256 || update.release?.latest !== res.latest) update.ready = null;
       update.release = res;
@@ -7350,13 +7368,14 @@ async function checkForUpdates(opts = {}) {
  * 目标文件名固定为 `update-<版本>.zip`：同版本重复下载会直接覆盖，
  * 不会在用户磁盘上堆一堆历史包（更新目录只保留当前这一个）。
  */
-async function downloadUpdate() {
-  const r = update.release;
-  if (!r || !r.hasUpdate || !r.asset) {
+async function downloadUpdate(version) {
+  if (update.checking || update.downloading || update.applying) return { ok: false, error: 'busy', state: updateState() };
+  // 渲染层只能选择本次查询已核验的版本，不能提供地址、校验和或文件名。
+  const r = version ? update.history.find(entry => entry.latest === version) : update.release;
+  if (!r || !(r.hasUpdate || r.rollback) || !r.asset) {
     return { ok: false, error: 'nothing-to-download', state: updateState() };
   }
-  if (update.checking || update.downloading || update.applying) return { ok: false, error: 'busy', state: updateState() };
-
+  update.release = r;
   update.downloading = true;
   update.ready = null;
   update.controller = new AbortController();
@@ -8212,10 +8231,10 @@ function setupIpc() {
   // 三条 IPC 分别对应"查 / 装 / 问进度"。查询是幂等的，装是一次性的（装完进程要退出）。
   ipcMain.handle('update:check', async (_e, opts) => {
     const force = !!(opts && opts.force);
-    return checkForUpdates({ force, manual: true });
+    return checkForUpdates({ force, manual: true, history: opts?.history === true });
   });
   ipcMain.handle('update:cancel', () => { update.controller?.abort(); });
-  ipcMain.handle('update:download', async () => downloadUpdate());
+  ipcMain.handle('update:download', async (_e, version) => downloadUpdate(version));
   ipcMain.handle('update:apply', async () => applyUpdateAndRestart());
   ipcMain.handle('update:status', () => updateState());
   // "打开下载页"：用户想手动下载时用（比如自动替换失败、或者他就是想自己看看）

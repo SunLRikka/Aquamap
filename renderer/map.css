@@ -638,17 +638,8 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
    和别的设置项不同：这一块会出现"进度/结果"文字，还会按状态显示不同按钮，
    所以单独给一套窄而紧凑的样式，别把设置面板撑变形。 */
 .hint-inline { font-size: 11px; color: var(--muted); font-weight: 400; }
-/* 更新条（用户 2026-12-01 定稿）：**一排**，贴在设置页最下面，不再是一张卡片。
-   左边版本号、中间状态、右边两个按钮；状态文字 flex:1 撑开，按钮就自然贴到右端，
-   状态为空时也不会把按钮拉回左边。
-   上面一条细分割线，和上面那堆设置卡片分开（它不在 .settings-grid 里，间距要自己给）。 */
-.settings-update-bar {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line);
-}
-.settings-update-bar .upd-current { font-size: 11px; color: var(--muted); margin-right: 2px; white-space: nowrap; }
-.settings-update-bar .hint { flex: 1 1 auto; min-width: 0; margin: 0; text-align: right; font-size: 11px; }
-.settings-update-bar button { font-size: 11px; padding: 4px 10px; }
+.about-updates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.about-updates .hint { flex-basis: 100%; overflow-wrap: anywhere; }
 .upd-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 4px; }
 .upd-current { font-size: 11px; color: var(--muted); margin-right: auto; }
 .upd-row button { font-size: 11px; padding: 4px 10px; }
@@ -658,7 +649,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 #upd-status.warn { color: var(--warn, #d9a441); }
 #upd-status.ok { color: var(--accent); }
 /* 状态行：和 .settings-form .hint 同一套字号，但更新卡片里要贴紧按钮，别再压负 margin */
-.settings-form #upd-status { margin: 2px 0 0; }
+#update-proxy-status { margin: 2px 0 0; }
 /* 更新说明：默认收起，展开后限高滚动，别把设置页拉成一屏半 */
 .upd-notes {
   font-size: 11px; line-height: 1.6; color: var(--muted);
@@ -2290,13 +2281,6 @@ body.bigmap #bigmap-floors button.active {
 .qcarry-packed .qcarry-chip { border-color: #4ade8066; background: #14532d55; }
 .qcarry-packed .carry-choice label { color: var(--accent); }
 
-.window-strip { display: none; }
-@media (display-mode: window-controls-overlay) {
-  body:not(.bigmap) .window-strip { display: flex; align-items: center; flex: none; gap: 9px;
-    height: env(titlebar-area-height, 32px); padding-left: 14px; font-size: 12px; color: #7c9eb7;
-    background: #101822; border-bottom: 1px solid #263845; -webkit-app-region: drag; }
-  .window-strip span { color: #d4edf3; font-weight: 600; }
-}
 .quick-shot, .quest-search { display: flex; align-items: center; gap: 5px; }
 .quick-shot img { width: 43px; height: 43px; object-fit: contain; }
 #quest-shot-add { font-size: 14px; font-weight: 600; padding: 7px 13px; color: #adf7ff; background: #103542; border-color: #21859b; }

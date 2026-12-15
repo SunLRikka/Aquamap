@@ -40,9 +40,6 @@ export const LIVE_FIELDS = [
   // ---- 提示与行为 ----
   { sel: '#set-game-mode', path: 'gameMode', kind: 'str' },
   { sel: '#set-sound', path: 'sound', kind: 'bool' },
-  // 自动更新（用户 2026-12-01）：这是本项目唯一会联网的开关，关掉后主进程连检查都不发起。
-  // 2026-12-01 二次简化：设置页只留「版本号 / 检查更新 / 打开发布页」，
-  // 这两个开关的界面已删；配置项还在，手改 settings.json 仍然生效（所以不登记成控件）。
   { sel: '#set-minimize-to-tray', path: 'minimizeToTray', kind: 'bool' },
   { sel: '#set-alert-lead', path: 'alertLeadSec', kind: 'int', min: 1, max: 10, fallback: 3 },
   { sel: '#set-nearby-reminders', path: 'nearbyReminders', kind: 'bool' },
@@ -138,10 +135,6 @@ export const LIVE_ACTIONS = [
   '#set-mini-size-up', '#set-mini-size-up-capture', '#set-mini-size-down', '#set-mini-size-down-capture',
   // 都在 map.js 里自己接线，这里只是登记一下免得被"每个控件都要有归宿"的测试拦下
   '#set-mini', '#set-bigmap-hotkey', '#set-bigmap-hotkey-capture',
-  // 更新卡片的三个按钮（用户 2026-12-01）：检查/下载安装/开发布页，都只做事不写配置。
-  // 注意不放进 LIVE_FIELDS：它们不是配置项，值应该由主进程的 update 状态推回来，
-  // 而不是从界面上"读"一个值再存进 settings。
-  '#upd-check', '#upd-download', '#upd-cancel', '#upd-page',
   // 「目录」卡片里的日志识别控件（用户 2026-12-01）：开关 / 重新读取 / 我转生了。
   // 开关本身写的是 quest.ui.logSync（任务栏那份的同一份状态），不是 settings 里的字段，
   // 所以只能登记成 action，不能进 LIVE_FIELDS。

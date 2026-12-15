@@ -392,15 +392,37 @@ async function readJson(body, limitBytes = 2 * 1024 * 1024) {
  * @param {{currentVersion:string, allowPrerelease?:boolean, timeoutMs?:number, apiUrl?:string, netFetch?:Function}} opts
  */
 async function checkLatest(opts = {}) {
+  return checkReleases(API_LATEST, opts, json => normalizeRelease(json, opts.currentVersion, opts));
+}
+
+async function checkHistory(opts = {}) {
+  return checkReleases(`https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=30`, opts, json => {
+    if (!Array.isArray(json)) return { ok: false, error: 'bad-json' };
+    const versions = [];
+    for (const item of json) {
+      if (item?.draft || item?.prerelease || !/^v?\d+\.\d+\.\d+$/.test(item?.tag_name)) continue;
+      const r = normalizeRelease(item, opts.currentVersion);
+      if (!r.ok || compareVersions(r.latest, opts.currentVersion) >= 0 ||
+          r.asset?.name !== `SunMap-${r.latest}-win-x64.zip` || !r.asset.browser_download_url || !r.sha256) continue;
+      if (r.asset.digest && r.asset.digest !== `sha256:${r.sha256}`) continue;
+      try { validateUpdateUrl(r.asset.browser_download_url); } catch { continue; }
+      versions.push({ ...r, rollback: true, delta: undefined });
+    }
+    versions.sort((a, b) => compareVersions(b.latest, a.latest));
+    return versions.length ? { ok: true, versions } : { ok: false, error: 'no-history' };
+  });
+}
+
+async function checkReleases(endpoint, opts, normalize) {
   try {
-    const res = await request(opts.apiUrl || API_LATEST, { timeoutMs: opts.timeoutMs || 15000, netFetch: opts.netFetch, netRequest: opts.netRequest });
+    const res = await request(opts.apiUrl || endpoint, { timeoutMs: opts.timeoutMs || 15000, netFetch: opts.netFetch, netRequest: opts.netRequest });
     if (res.statusCode === 404) { res.body.destroy(); return { ok: false, error: 'no-release' }; }
     if (res.statusCode !== 200) {
       res.body.destroy();
       return { ok: false, error: 'http-' + res.statusCode };
     }
     const json = await readJson(res.body);
-    return normalizeRelease(json, opts.currentVersion, opts);
+    return normalize(json);
   } catch (e) {
     return { ok: false, error: (e && e.message) || 'network' };
   }
@@ -535,5 +557,5 @@ module.exports = {
   proxyConfig, downloadRelease,
   OWNER, REPO, API_LATEST, RELEASES_PAGE,
   parseVersion, compareVersions, pickWindowsAsset, findSha256,
-  normalizeRelease, checkLatest, downloadAsset, verifyFile,
+  normalizeRelease, checkLatest, checkHistory, downloadAsset, verifyFile,
 };

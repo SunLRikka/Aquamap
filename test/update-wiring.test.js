@@ -43,26 +43,16 @@ test('preload：每个 IPC 都有对应桥接，且渲染层用的名字一致',
   assert.ok(RENDERER.includes('api.onUpdateState('), '渲染层没订阅更新状态');
 });
 
-test('map.html：更新**一排**贴在设置页最下面（版本号 / 检查更新 / 打开发布页）', () => {
-  const iBar = HTML.indexOf('class="settings-update-bar"');
-  assert.ok(iBar > 0, '找不到更新条（.settings-update-bar）');
-  const iGrid = HTML.indexOf('<div class="settings-grid">');
-  const iFormEnd = HTML.indexOf('</form>', iGrid);
-  const iHotkeys = HTML.indexOf('data-sec="hotkeys"');
-  assert.ok(iBar > iGrid && iBar > iHotkeys, '更新条必须排在所有设置卡片之后');
-  assert.ok(iBar < iFormEnd, '更新条必须还在设置表单里面，而且是最末尾那一条');
-
-  // 一排：不再有「更新」小标题（有标题就成两行了）
-  const bar = HTML.slice(iBar, HTML.indexOf('</div>', iBar));
-  assert.ok(!/<h3/.test(bar), '更新条里不该再有小标题');
-  for (const id of ['upd-current', 'upd-check', 'upd-page']) {
-    assert.ok(bar.includes(`id="${id}"`), `更新条里缺少 #${id}`);
+test('版本操作独立于设置和表单提交，关于页订阅检查与下载状态', () => {
+  const about = HTML.split('<dialog id="about-dialog">')[1].split('</dialog>')[0];
+  const settings = HTML.split('<dialog id="settings-dialog">')[1].split('</dialog>')[0];
+  for (const id of ['upd-check', 'upd-rollback', 'upd-versions', 'upd-download', 'upd-cancel', 'upd-page', 'upd-status']) {
+    assert.ok(about.includes(`id="${id}"`));
+    assert.ok(!settings.includes(`id="${id}"`));
   }
-  // 状态文字也在这排里（靠 flex 撑开，按钮才贴右端）
-  assert.ok(bar.includes('id="upd-status"'), '状态行应留在这一排里');
-
-  // 不能还套着卡片样式（那会重新变成一块方盒子）
-  assert.ok(!HTML.includes('settings-update"'), '旧的 .settings-update 卡片样式还留着');
+  assert.ok(!about.includes('<form'));
+  assert.ok(settings.includes('id="update-proxy-status"'));
+  assert.match(RENDERER, /api.onUpdateState[\s\S]{0,180}#about-dialog/);
 });
 
 test('map.html：更新条的两个开关确实没了', () => {

@@ -149,3 +149,27 @@ test('点击确认后处理 IPC 返回的失败，状态行不再用“已校验
   assert.equal(elements['#upd-status'].className, 'hint warn');
   assert.doesNotMatch(elements['#upd-status'].textContent, /private path|校验通过/);
 });
+
+test('检查失败保留页面并可重试，取消回退不会安装', async () => {
+  const code = source('renderer/map.js');
+  const part = code.slice(code.indexOf('const UPDATE_ERROR_TEXT ='), code.indexOf('async function applyMainState('));
+  let attempts = 0, prompt = '', applied = false;
+  const elements = {}, state = {};
+  const ui = vm.runInNewContext(part + '\n({queryVersions, onUpdateDownloadClick})', {
+    state, $: selector => elements[selector] ??= { removeAttribute() {} },
+    confirm: msg => { prompt = msg; return false; },
+    api: { checkUpdate: async () => {
+      if (!attempts++) throw new Error('offline');
+      return { current: '3.2.2', lastResult: 'no-update' };
+    }, applyUpdate: async () => { applied = true; } },
+  });
+  await ui.queryVersions(false);
+  assert.match(elements['#upd-status'].textContent, /重试/);
+  assert.equal(elements['#upd-check'].disabled, false);
+  await ui.queryVersions(false);
+  assert.match(elements['#upd-status'].textContent, /最新版本/);
+  state.update = { ready: true, rollback: true, current: '3.2.2', latest: '3.2.0' };
+  await ui.onUpdateDownloadClick();
+  assert.match(prompt, /3\.2\.2.*3\.2\.0/);
+  assert.equal(applied, false);
+});

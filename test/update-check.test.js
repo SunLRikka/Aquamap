@@ -279,3 +279,23 @@ test('新旧包同时发布时首选 SunMap，兼容旧 ZIP，排除服务端、
   assert.equal(uc.pickWindowsAsset([old, ...others, current]), current);
   assert.equal(uc.pickWindowsAsset([{ name: 'SunMap-2.8.1-win-x64.zip' }, current], '2.9.0'), current);
 });
+
+test('回退只列有可校验完整包的旧正式版，按版本倒序，排除跨品牌和摘要不符的包', async () => {
+  const hash = 'a'.repeat(64);
+  function release(v, extra = {}) {
+    const name = `SunMap-${v}-win-x64.zip`;
+    return { tag_name: `v${v}`, body: `${hash}  ${name}`, assets: [{ name, size: 1024,
+      browser_download_url: `https://github.com/SunLRikka/SunMap/releases/download/v${v}/${name}` }], ...extra };
+  }
+  const bad = release('3.1.5');
+  bad.assets[0].digest = 'sha256:' + 'b'.repeat(64);
+  const other = release('2.8.0');
+  other.assets[0].name = 'AquaMap-2.8.0-win-x64.zip';
+  const fetchList = rows => uc.checkHistory({ currentVersion: '3.2.2', netFetch: async () => new Response(JSON.stringify(rows)) });
+  const excluded = [bad, other, release('3.2.2'), release('3.3.0'), release('3.1.0', { draft: true }),
+    release('3.1.1', { prerelease: true }), release('3.1.2-beta'), release('3.1.3', { body: '' })];
+  assert.equal((await fetchList(excluded)).error, 'no-history');
+  const result = await fetchList([...excluded, release('3.1.9'), release('3.2.1'), release('3.1.10')]);
+  assert.deepStrictEqual(result.versions.map(v => v.latest), ['3.2.1', '3.1.10', '3.1.9']);
+  assert.ok(result.versions.every(v => v.rollback && !v.hasUpdate && !v.delta));
+});

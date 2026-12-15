@@ -306,6 +306,7 @@ async function init() {
     });
   }
   bindMascots();
+  $('#about-ok').addEventListener('click', () => $('#about-dialog').close());
   $('#btn-about').addEventListener('click', openAbout);
   // 沙箱兜底提示条的「知道了」：只隐藏，不改计数（计数只在首次显示时加，见 maybeShowSandboxBanner）
   const odClose = document.getElementById('ocr-disabled-close');
@@ -329,27 +330,16 @@ async function init() {
     $('#settings-dialog').close();
     openAbout();
   });
-  // ---- 更新（用户 2026-12-01）----
-  // 「检查更新」是**显式的联网动作**：即使用户关掉了自动检查，点它就是要求联网，
-  // 所以主进程那边 manual=true 不看开关（见 checkForUpdates）。
-  $('#upd-check')?.addEventListener('click', async () => {
-    try {
-      const u = await api.checkUpdate({ force: true });
-      renderUpdateState(u);
-    } catch (e) {
-      const st = $('#upd-status');
-      if (st) { st.textContent = `检查失败：${(e && e.message) || e}`; st.className = 'hint warn'; }
-    }
-  });
+  // 版本操作不提交 dialog 表单。网络或 IPC 失败时保留当前页，允许重试。
+  $('#upd-check').addEventListener('click', () => queryVersions(false));
+  $('#upd-rollback').addEventListener('click', () => queryVersions(true));
   $('#upd-cancel')?.addEventListener('click', () => api.cancelUpdate());
   $('#upd-download')?.addEventListener('click', onUpdateDownloadClick);
   $('#upd-page')?.addEventListener('click', () => { api.openUpdatePage().catch(() => {}); });
-  // 主进程推更新状态（检查完 / 下载进度 / 安装中）：只在设置页开着时更新 DOM，
-  // 没开就只记进 state —— 下次打开设置页 getUpdateState() 会补上。
   if (typeof api.onUpdateState === 'function') {
     api.onUpdateState((u) => {
       state.update = u;
-      const dlg = $('#settings-dialog');
+      const dlg = $('#about-dialog');
       if (dlg && dlg.open) renderUpdateState(u);
     });
   }
@@ -768,7 +758,7 @@ function renderLegend() {
       const row = document.createElement('label');
       row.className = 'legend-item';
       if (it.id === 'cultist' || it.id === 'boss' || it.id.startsWith('boss:')) {
-        const shown = state.cfg.bossAreas?.[it.id] !== false;
+        const shown = state.cfg.bossAreas?.[it.id] === true;
         row.title = shown ? '右键仅显示图钉' : '右键显示参考范围';
         row.addEventListener('contextmenu', event => {
           event.preventDefault();
@@ -947,6 +937,7 @@ function openAbout() {
   const ver = st.appVersion || '';
   $('#about-ver').textContent = ver ? `v${ver}` : '';
   $('#about-dialog').showModal();
+  refreshUpdateState();
 }
 
 // ---------------------------------------------------------------------------
@@ -1140,9 +1131,6 @@ function openSettings() {
   renderGameModeNow();
   syncModeButtons();
   $('#set-sound').checked = c.sound !== false;
-  // 更新（用户 2026-12-01）：设置页现在只有版本号 + 两个按钮，没有开关要回填；
-  // refreshUpdateState 去主进程拉一次"有没有新版"。
-  refreshUpdateState();
   if ($('#set-minimize-to-tray')) $('#set-minimize-to-tray').checked = c.minimizeToTray === true;
   $('#set-alert-lead').value = c.alertLeadSec ?? 3;
   $('#set-nearby-reminders').checked = c.nearbyReminders !== false;
@@ -1543,6 +1531,7 @@ function applyControlNow(sel) {
   const el = $(sel);
   if (!field || !el) return null;
   const value = readLiveValue(field, el);
+  if (sel === '#set-update-proxy' || sel === '#set-update-address') $('#update-proxy-status').textContent = '';
   if (sel === '#set-update-proxy') $('#set-update-address').hidden = value !== 'manual';
   if (sel === '#set-update-address' && value) {
     try {
@@ -1550,7 +1539,7 @@ function applyControlNow(sel) {
       if (!['http:', 'https:', 'socks5:'].includes(url.protocol) || url.username || url.password ||
           !/:\d+\/?$/.test(value) || url.search || url.hash || (url.pathname && url.pathname !== '/')) throw new Error();
     } catch {
-      $('#upd-status').textContent = '代理地址无效，请填写协议、主机和端口，不含账号密码';
+      $('#update-proxy-status').textContent = '代理地址无效，请填写协议、主机和端口，不含账号密码';
       return null;
     }
   }
@@ -1836,11 +1825,13 @@ function showSandboxTroubleBanner(trouble) {
 // 渲染层不重复一遍逻辑 —— 否则两边一旦不同步，用户看到的就是"说有新版但按钮点了没反应"。
 //
 // 状态来自两处：
-//   1. api.getUpdateState() —— 打开设置页时拉一次（设置页可能在任何时刻打开）
+//   1. api.getUpdateState() —— 打开关于页时拉一次
 //   2. api.onUpdateState()  —— 主进程主动推（下载进度、检查结果、安装中）
 // 两条路写同一个 renderUpdateState()，所以不会打架。
 // ---------------------------------------------------------------------------
 const UPDATE_ERROR_TEXT = {
+  'no-history': '没有可回退的正式版本',
+
   'check-failed': '检查失败，可能是网络问题（不影响使用，稍后再试）',
   'no-asset': '新版本已发布，但没找到对应的 zip 包，请点「打开发布页」手动下载',
   'download-failed': '下载失败，请检查网络后重试',
@@ -1864,9 +1855,17 @@ function fmtMB(n) {
 function renderUpdateState(u) {
   if (!u) return;
   state.update = u;
-  const cur = $('#upd-current');
-  if (cur) cur.textContent = u.current ? `当前版本 v${u.current}` : '当前版本 -';
-
+  if (u.current) $('#about-ver').textContent = `v${u.current}`;
+  const busy = !!(u.checking || u.downloading || u.applying);
+  $('#upd-rollback').disabled = busy;
+  const versions = $('#upd-versions');
+  versions.hidden = !u.rollback || !u.versions?.length || !!u.ready;
+  versions.disabled = busy;
+  if (!versions.hidden && versions.dataset.list !== u.versions.join(',')) {
+    versions.replaceChildren(...u.versions.map(v => new Option(`v${v}`, v)));
+    versions.dataset.list = u.versions.join(',');
+  }
+  if (u.rollback && u.latest) versions.value = u.latest;
   $('#upd-cancel').hidden = !u.downloading;
   const progress = $('#upd-progress');
   progress.hidden = !u.downloading;
@@ -1885,13 +1884,14 @@ function renderUpdateState(u) {
   }
   // 「下载并安装」只在真的有包时出现 —— 平时藏起来，别给用户一个永远点不动的按钮
   if (btnDl) {
-    btnDl.hidden = !(u.latest && (u.ready || (!u.downloading && !u.applying)));
+    btnDl.hidden = !u.latest || u.error === 'no-asset';
     btnDl.disabled = !!(u.downloading || u.applying || u.checking);
     if (u.applying) btnDl.textContent = '正在重启…';
     else if (u.downloading) {
       const p = u.progress && u.progress.total ? Math.floor((u.progress.got / u.progress.total) * 100) : null;
       btnDl.textContent = p == null ? '下载中…' : `下载中 ${p}%`;
-    } else if (u.ready) btnDl.textContent = '重启并安装';
+    } else if (u.ready) btnDl.textContent = u.rollback ? `重启并回退到 v${u.latest}` : '重启并安装';
+    else if (u.rollback) btnDl.textContent = '下载所选旧版';
     else btnDl.textContent = u.error ? '重试下载' : '下载并安装';
   }
   if (btnPage) btnPage.disabled = false;
@@ -1900,9 +1900,13 @@ function renderUpdateState(u) {
   if (st) {
     let text = '';
     let cls = 'hint';
-    if (u.error === 'cancelled') text = '已取消下载';
+    if (u.checking) text = '正在获取版本信息…';
+    else if (u.error === 'cancelled') text = '已取消下载';
     else if (u.error === 'invalid-proxy') text = '请检查手动代理地址与端口';
-    else if (u.error && u.latest && !u.ready) {
+    else if (u.lastResult === 'error' && u.error) {
+      text = UPDATE_ERROR_TEXT[u.error] || '获取版本信息失败，请检查网络后重试。';
+      cls = 'hint warn';
+    } else if (u.error && u.latest && !u.ready) {
       text = UPDATE_ERROR_TEXT[u.error] || `下载失败：${u.error}`;
       cls = 'hint warn';
     } else if (u.error && (u.ready || UPDATE_ERROR_TEXT[u.error])) {
@@ -1916,8 +1920,10 @@ function renderUpdateState(u) {
       text = p.layer === 'verify' ? '校验本地文件并重建更新包…'
         : `${p.layer === 'delta' ? '增量' : '完整包'} ${fmtMB(p.got)}${p.total ? ' / ' + fmtMB(p.total) : ''} · ${fmtMB(p.speed || 0)}/s`;
     } else if (u.ready) {
-      text = '更新包已下载并校验通过，点「重启并安装」即可';
+      text = `v${u.latest} 已下载并通过校验，确认后重启软件。`;
       cls = 'hint ok';
+    } else if (u.rollback) {
+      text = '选择旧版并下载完整包。回退保留数据目录，旧版可能无法读取新设置，建议先备份。';
     } else if (u.latest) {
       text = `发现新版本 v${u.latest}`;
       cls = 'hint ok';
@@ -1943,6 +1949,17 @@ function renderUpdateState(u) {
   }
 }
 
+async function queryVersions(history) {
+  try {
+    renderUpdateState(await api.checkUpdate({ force: true, history }));
+  } catch {
+    const st = $('#upd-status');
+    st.textContent = '获取版本信息失败，请稍后重试。';
+    st.className = 'hint warn';
+    $('#upd-check').disabled = $('#upd-rollback').disabled = false;
+  }
+}
+
 async function refreshUpdateState() {
   try {
     const u = await api.getUpdateState();
@@ -1958,7 +1975,9 @@ async function onUpdateDownloadClick() {
   const u = state.update || {};
   if (u.ready) {
     // 装之前再说一次：程序会关掉再起来，游戏里正在用的定位会中断
-    const ok = confirm('现在重启并安装更新？\n程序会关闭并自动重新打开，正在显示的地图会重新加载。');
+    const ok = u.rollback
+      ? confirm(`从 v${u.current} 回退到 v${u.latest} 并重启软件？请先备份 SunMap_data。`)
+      : confirm('现在重启并安装更新？\n程序会关闭并自动重新打开，正在显示的地图会重新加载。');
     if (!ok) return;
     try {
       const result = await api.applyUpdate();
@@ -1970,7 +1989,7 @@ async function onUpdateDownloadClick() {
     return;
   }
   try {
-    const r = await api.downloadUpdate();
+    const r = await api.downloadUpdate(u.rollback ? $('#upd-versions').value : undefined);
     if (r && r.state) renderUpdateState(r.state);
     if (r && !r.ok) {
       // 状态行已经写了原因，这里不再弹框打断

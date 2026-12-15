@@ -2905,7 +2905,7 @@ export class MapView {
     // 图钉优先的普通点先占位，再绘制任务标记与名称，最后才是其余普通点。
     for (const m of markers) {
       if (!m.bossInfo && m.group !== 'cultist') continue;
-      if (this.bossAreas?.[m.group] === false || m.wikiDetails?.description?.includes('全图刷新')) continue;
+      if (this.bossAreas?.[m.group] !== true || m.wikiDetails?.description?.includes('全图刷新')) continue;
       const zone = document.createElementNS(ns(), 'polygon');
       const area = m.areaPoints ||= bossArea(m, this.detail);
       zone.setAttribute('points', area.map(({ x, z }) => {
@@ -2919,6 +2919,7 @@ export class MapView {
       zone.setAttribute('stroke', color);
       zone.setAttribute('stroke-dasharray', '5 4');
       zone.setAttribute('pointer-events', 'none');
+      zone.classList.add('boss-area');
       frag.appendChild(zone);
     }
     let questsRendered = false;
@@ -3110,7 +3111,7 @@ export class MapView {
       m._el = el;
     }
     if (!questsRendered) this.#renderQuests();
-    const old = this.overlaySvg.querySelectorAll('.map-marker');
+    const old = this.overlaySvg.querySelectorAll('.map-marker, .boss-area');
     old.forEach((o) => o.remove());
     this.markerLayer.appendChild(frag);
     this.questMarkLayer.appendChild(questFrag);

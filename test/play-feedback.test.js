@@ -161,3 +161,9 @@ test('地图里的中文和别名点位按资料库 ID 匹配图例、刷新信�
   assert.deepEqual(rows.map(row => row.boss.normalizedName), [...keys, '挑衅']);
   assert.deepEqual(rows.map(row => row.chance), [...keys.map(() => 0.35), null]);
 });
+
+test('主窗口保留系统标题栏和原生边框，避免窗口按钮覆盖地图工具栏', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '..', 'main.js'), 'utf8');
+  const options = source.split('mainWin = new BrowserWindow({')[1].split('});')[0];
+  assert.doesNotMatch(options, /titleBarOverlay|titleBarStyle|frame:\s*false/);
+});

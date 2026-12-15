@@ -431,3 +431,27 @@ test('合并的撤离点保留条件、点击与两个阵营的 ID，全队纯�
   assert.equal(marker().getAttribute('data-raid-extract'), null);
   assert.match(marker().querySelector('title').textContent, /电源接通后撤离/);
 });
+
+test('范围默认关闭，反复平移缩放只留当前帧，关掉范围保留图钉', async t => {
+  const { view, flush } = await fixture(t);
+  view.setMapPreferences({});
+  view.markerCache = ['boss', 'cultist'].map(group => ({ group, bossInfo: group === 'boss', x: 0, z: 0, label: group }));
+  view.setMarkerToggles({ boss: true, cultist: true });
+  flush();
+  const zones = () => view.overlaySvg.querySelectorAll('.boss-area');
+  assert.equal(zones().length, 0);
+  view.setMapPreferences({ bossAreas: { boss: true, cultist: true } });
+  flush();
+  assert.equal(zones().length, 2);
+  const before = zones()[0].getAttribute('points');
+  for (let i = 1; i <= 30; i++) {
+    view.setViewport({ cx: i, cy: i, scale: 1 + i / 20, rot: 0 });
+    flush();
+    assert.equal(zones().length, 2);
+  }
+  assert.notEqual(zones()[0].getAttribute('points'), before);
+  view.setMapPreferences({ bossAreas: {} });
+  flush();
+  assert.equal(zones().length, 0);
+  assert.equal(view.markerLayer.querySelectorAll('.map-marker').length, 2);
+});
