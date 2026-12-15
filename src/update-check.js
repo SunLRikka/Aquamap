@@ -373,7 +373,9 @@ async function request(target, { netFetch, netRequest, signal, timeoutMs = 15000
     if (netFetch) {
       try { response = await requestElectron(netFetch, url, headers, timeoutMs, signal); }
       catch (error) {
-        if (!netRequest || signal?.aborted) throw error;
+        // Electron 33 可能把手动重定向报告为 ERR_FAILED。已知网络错误和超时无需重复发起原请求。
+        if (!netRequest || signal?.aborted ||
+            !/^(?:opaque-response|(?:net::)?ERR_FAILED)$/.test(error?.message)) throw error;
         response = await requestElectronRedirect(netRequest, url, headers, timeoutMs, signal);
       }
     }
@@ -545,6 +547,27 @@ function proxyConfig(mode = 'system', address = '') {
   return { mode: 'fixed_servers', proxyRules: `${url.protocol}//${url.hostname}:${port}` };
 }
 
+function createUpdateTransport(getSession, netRequest) {
+  let activeProxy;
+  return async (mode, address) => {
+    const isolated = getSession();
+    const proxy = proxyConfig(mode, address);
+    const key = JSON.stringify(proxy);
+    const changed = key !== activeProxy;
+    if (changed) await isolated.setProxy(proxy);
+    // 系统代理可能在程序运行期间变化，即使应用内设置仍是「跟随系统代理」。
+    if (proxy.mode === 'system') await isolated.forceReloadProxyConfig();
+    if (activeProxy !== undefined && (changed || proxy.mode === 'system')) {
+      await isolated.closeAllConnections();
+    }
+    activeProxy = key;
+    return {
+      netFetch: isolated.fetch.bind(isolated),
+      netRequest: options => netRequest({ ...options, session: isolated }),
+    };
+  };
+}
+
 async function downloadRelease(release, dest, root, opts) {
   const { restoreZip } = require('./update-delta');
   const { delta, asset, sha256, current: from, latest: to } = release;
@@ -581,7 +604,7 @@ async function downloadRelease(release, dest, root, opts) {
 }
 
 module.exports = {
-  proxyConfig, downloadRelease,
+  proxyConfig, createUpdateTransport, downloadRelease,
   OWNER, REPO, API_LATEST, RELEASES_PAGE,
   parseVersion, compareVersions, pickWindowsAsset, findSha256,
   normalizeRelease, checkLatest, checkHistory, downloadAsset, verifyFile,

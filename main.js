@@ -7359,22 +7359,10 @@ function pushUpdateState(win) {
  *
  * @param {{force?:boolean, manual?:boolean}} [opts] force 忽略"6 小时内查过"
  */
-// Keep update routing separate from rooms and data refreshes. The redirect
-// fallback must use the same session as fetch or it can bypass a manual proxy.
-let activeUpdateProxy;
-async function updateTransport() {
-  const isolated = session.fromPartition('sunmap-update', { cache: false });
-  const proxy = updateCheck.proxyConfig(settings.updateProxyMode, settings.updateProxyAddress);
-  const key = JSON.stringify(proxy);
-  // 仅在切换代理时丢弃旧连接，重复检查不打断正在收尾的网络请求。
-  if (key !== activeUpdateProxy) {
-    await isolated.setProxy(proxy);
-    if (activeUpdateProxy !== undefined) await isolated.closeAllConnections();
-    activeUpdateProxy = key;
-  }
-  return { netFetch: isolated.fetch.bind(isolated),
-    netRequest: options => net.request({ ...options, session: isolated }) };
-}
+const updateTransport = updateCheck.createUpdateTransport(
+  () => session.fromPartition('sunmap-update', { cache: false }),
+  options => net.request(options),
+);
 
 async function checkForUpdates(opts = {}) {
   if (update.checking || update.downloading || update.applying) return updateState();
@@ -7396,10 +7384,11 @@ async function checkForUpdates(opts = {}) {
   update.checking = true;
   update.error = '';
   pushUpdateState();
+  const { updateProxyMode, updateProxyAddress } = settings;
   try {
     const check = opts.history ? updateCheck.checkHistory : updateCheck.checkLatest;
     const res = await check({
-      ...await updateTransport(),
+      ...await updateTransport(updateProxyMode, updateProxyAddress),
       currentVersion: app.getVersion(),
       allowPrerelease: !!settings.autoUpdatePrerelease,
     });
@@ -7408,7 +7397,7 @@ async function checkForUpdates(opts = {}) {
       // 没网 / API 出错都算"这次没查到"，不当成错误弹给用户
       update.lastResult = 'error';
       update.error = res.error || 'check-failed';
-      appLog('[update] 检查失败：' + update.error);
+      appLog(`[update] 检查失败（网络模式 ${updateProxyMode}）：${update.error}`);
     } else if (opts.history) {
       update.history = res.versions;
       update.release = update.history[0];
@@ -7431,7 +7420,7 @@ async function checkForUpdates(opts = {}) {
     update.checking = false;
     update.error = (e && e.message) || 'check-failed';
     update.lastResult = 'error';
-    appLog('[update] 检查异常：' + update.error);
+    appLog(`[update] 检查异常（网络模式 ${updateProxyMode}）：${update.error}`);
   }
   pushUpdateState();
   return updateState();
@@ -7473,7 +7462,7 @@ async function downloadUpdate(version, mirror = false) {
     const res = await updateCheck.downloadRelease(r, dest, app.isPackaged ? path.dirname(process.execPath) : null, {
       mirror: mirror === true,
       onMirrorFallback: () => appLog('[update] 镜像下载失败，切回 GitHub'),
-      ...await updateTransport(),
+      ...await updateTransport(settings.updateProxyMode, settings.updateProxyAddress),
       signal: update.controller.signal,
       onFallback: reason => appLog(`[update] 增量不可用，切换完整包：${reason}`),
       onProgress: progress => {

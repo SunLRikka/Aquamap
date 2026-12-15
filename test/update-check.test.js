@@ -270,6 +270,48 @@ test('Electron 33 redirect fallback uses ClientRequest and revalidates the targe
     { ok: false, error: 'host-not-allowed:example.com' });
 });
 
+test('更新网络每次重新读取系统代理，两个 Electron 请求入口共用更新会话', async t => {
+  const calls = [];
+  const isolated = {
+    setProxy: async config => calls.push(['setProxy', config]),
+    forceReloadProxyConfig: async () => calls.push(['reload']),
+    closeAllConnections: async () => calls.push(['close']),
+    fetch() { return this; },
+  };
+  const request = t.mock.fn(options => options);
+  const transport = uc.createUpdateTransport(() => isolated, request);
+  const system = await transport('system');
+  assert.equal(system.netFetch(), isolated);
+  assert.equal(system.netRequest({ url: uc.API_LATEST }).session, isolated);
+  await transport('system');
+  await transport('manual', 'http://127.0.0.1:7897');
+  await transport('manual', 'http://127.0.0.1:7897');
+  await transport('direct');
+  assert.deepEqual(calls, [
+    ['setProxy', { mode: 'system' }],
+    ['reload'],
+    ['reload'],
+    ['close'],
+    ['setProxy', { mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:7897' }],
+    ['close'],
+    ['setProxy', { mode: 'direct' }],
+    ['close'],
+  ]);
+});
+
+test('检查更新保留代理错误和超时，避免用同一代理再次请求', async t => {
+  const netRequest = t.mock.fn(() => { throw new Error('unexpected retry'); });
+  for (const error of ['net::ERR_PROXY_CONNECTION_FAILED', 'net::ERR_TUNNEL_CONNECTION_FAILED']) {
+    const netFetch = async () => { throw new Error(error); };
+    assert.deepEqual(await uc.checkLatest({ netFetch, netRequest }), { ok: false, error });
+  }
+  const netFetch = async (_url, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+  assert.deepEqual(await uc.checkLatest({ netFetch, netRequest, timeoutMs: 10 }), { ok: false, error: 'timeout' });
+  assert.equal(netRequest.mock.callCount(), 0);
+});
+
 test('新旧包同时发布时首选 SunMap，兼容旧 ZIP，排除服务端、源码和错误架构', () => {
   const old = { name: 'AquaMap-2.8.0-win-x64.zip' };
   const current = { name: 'SunMap-2.9.0-win-x64.zip' };

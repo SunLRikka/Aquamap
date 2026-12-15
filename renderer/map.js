@@ -1904,6 +1904,13 @@ const UPDATE_ERROR_TEXT = {
   'no-history': '没有可回退的正式版本',
 
   'check-failed': '检查失败，可能是网络问题（不影响使用，稍后再试）',
+  'http-407': '代理需要认证，请检查代理客户端的设置',
+  ERR_PROXY_AUTH_REQUESTED: '代理需要认证，请检查代理客户端的设置',
+  ERR_PROXY_CONNECTION_FAILED: '连不上代理，请确认代理已启动，或在设置 → 更新网络中选择可用的连接方式',
+  ERR_TUNNEL_CONNECTION_FAILED: '代理无法连接 GitHub，请检查代理的 GitHub 分流规则',
+  ERR_SOCKS_CONNECTION_FAILED: 'SOCKS 代理连接失败，请检查代理地址和端口',
+  ERR_MANDATORY_PROXY_CONFIGURATION_FAILED: '无法读取代理规则，请检查系统代理设置',
+  timeout: '连接超时，请检查代理是否能访问 GitHub，或在设置 → 更新网络中选择可用的连接方式',
   'no-asset': '新版本已发布，但没找到对应的 zip 包，请点「打开发布页」手动下载',
   'download-failed': '下载失败，请检查网络后重试',
   'sha256-mismatch': '下载的文件校验不通过（可能被网络设备改过），已丢弃，请重试',
@@ -1977,17 +1984,18 @@ function renderUpdateState(u) {
   if (st) {
     let text = '';
     let cls = 'hint';
+    const errorText = UPDATE_ERROR_TEXT[u.error?.replace(/^net::/, '')];
     if (u.checking) text = '正在获取版本信息…';
     else if (u.error === 'cancelled') text = '已取消下载';
     else if (u.error === 'invalid-proxy') text = '请检查手动代理地址与端口';
     else if (u.lastResult === 'error' && u.error) {
-      text = UPDATE_ERROR_TEXT[u.error] || '获取版本信息失败，请检查网络后重试。';
+      text = errorText || '获取版本信息失败，请检查网络后重试。';
       cls = 'hint warn';
     } else if (u.error && u.latest && !u.ready) {
-      text = UPDATE_ERROR_TEXT[u.error] || `下载失败：${u.error}`;
+      text = errorText || `下载失败：${u.error}`;
       cls = 'hint warn';
-    } else if (u.error && (u.ready || UPDATE_ERROR_TEXT[u.error])) {
-      text = UPDATE_ERROR_TEXT[u.error] || UPDATE_ERROR_TEXT['apply-failed'];
+    } else if (u.error && (u.ready || errorText)) {
+      text = errorText || UPDATE_ERROR_TEXT['apply-failed'];
       cls = 'hint warn';
     } else if (u.applying) {
       text = '正在替换文件，程序会自动重启…';
