@@ -24,6 +24,18 @@
   let sortKey;
   let ascending = true;
   let scaleSetting = 1;
+  const sortStorageKey = 'sunmap.backpack-value.sort';
+  try {
+    const remembered = JSON.parse(window.localStorage.getItem(sortStorageKey));
+    if (priceHeadings.some(([key]) => key === remembered?.key) && typeof remembered.ascending === 'boolean') {
+      sortKey = remembered.key;
+      ascending = remembered.ascending;
+    }
+  } catch { /* 浏览器存储不可用时仍允许排序 */ }
+
+  function visibleSortKey() {
+    return priceHeadings.find(([key, heading]) => key === sortKey && !heading.hidden)?.[0];
+  }
 
   function resize() {
     const width = window.innerWidth || 544;
@@ -34,23 +46,24 @@
   }
 
   function updateSortHeadings() {
+    const activeKey = visibleSortKey();
     for (const [key, heading, button] of priceHeadings) {
-      const direction = key === sortKey ? (ascending ? 'ascending' : 'descending') : 'none';
+      const direction = key === activeKey ? (ascending ? 'ascending' : 'descending') : 'none';
       heading.setAttribute('aria-sort', direction);
       button.lastElementChild.textContent = direction === 'none' ? '↕' : ascending ? '↑' : '↓';
     }
   }
 
   function orderEntries(entries) {
-    if (!sortKey) return [...entries].sort((a, b) => Number(!a.itemId) - Number(!b.itemId));
-    const protectedEntries = [], priced = [], unpriced = [];
+    const key = visibleSortKey();
+    if (!key) return [...entries].sort((a, b) => Number(!a.itemId) - Number(!b.itemId));
+    const priced = [], unpriced = [];
     for (const entry of entries) {
-      if (entry.advice === 'keep') protectedEntries.push(entry);
-      else if (entry.itemId && Number.isFinite(entry[sortKey])) priced.push(entry);
+      if (entry.itemId && Number.isFinite(entry[key])) priced.push(entry);
       else unpriced.push(entry);
     }
-    priced.sort((a, b) => (a[sortKey] - b[sortKey]) * (ascending ? 1 : -1));
-    return [...protectedEntries, ...priced, ...unpriced];
+    priced.sort((a, b) => (a[key] - b[key]) * (ascending ? 1 : -1));
+    return [...priced, ...unpriced];
   }
 
   function cell(row, text, className = '') {
@@ -89,7 +102,6 @@
     const showNeeds = display.backpackHudShowNeeds !== false;
     byId('unit-heading').hidden = !showUnit;
     byId('total-heading').hidden = !showTotal;
-    if (priceHeadings.some(([key, heading]) => key === sortKey && heading.hidden)) sortKey = undefined;
     updateSortHeadings();
     scaleSetting = display.backpackHudScale || 1;
     resize();
@@ -219,6 +231,7 @@
       if (panel.hidden || heading.hidden) return;
       ascending = sortKey === key ? !ascending : true;
       sortKey = key;
+      try { window.localStorage.setItem(sortStorageKey, JSON.stringify({ key, ascending })); } catch {}
       render(current, true);
     });
   }

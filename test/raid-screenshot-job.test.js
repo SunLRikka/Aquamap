@@ -83,6 +83,12 @@ test('scan job logs analyze reason, elapsed time, and successful handoff', async
   await tick();
   assert.equal(entries[2], found);
   assert.match(entries[3], /已交付估值 · 1 项 · \d+ms/);
+
+  const health = { payload: { status: 'health', alerts: [{ art: 'heavy' }, { art: 'relief' }] } };
+  assert.equal(job.enqueue('screens', 'health.png', { result: health }), true);
+  await tick();
+  assert.equal(entries[4], health);
+  assert.match(entries[5], /已交付健康提示 · 2 项 · \d+ms/);
 });
 
 test('新截图在估值忙碌时排队，非背包关闭 HUD 且旧结果不会重新弹出', async () => {

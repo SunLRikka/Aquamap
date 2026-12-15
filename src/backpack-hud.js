@@ -71,6 +71,13 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     destroy('grid');
   }
 
+  function containsHudPoint(point) {
+    const win = windows.get('hud')?.win;
+    if (!win || win.isDestroyed() || !win.isVisible()) return false;
+    const { x, y, width, height } = win.getBounds();
+    return point.x >= x && point.y >= y && point.x < x + width && point.y < y + height;
+  }
+
   function close({ invalidate = true, keepCycle = false } = {}) {
     if (!keepCycle) cycle.reset();
     clearTimeout(mascotTimer);
@@ -217,7 +224,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     if (current && !eligible(current.context)) close();
   }
 
-  return { show, close, clearGrid, dismissFrom, manualPriceTarget, closeIfIneligible, refresh, revision: () => revision,
+  return { show, close, clearGrid, containsHudPoint, dismissFrom, manualPriceTarget, closeIfIneligible, refresh, revision: () => revision,
     gridRevision: () => gridRevision };
 }
 

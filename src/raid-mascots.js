@@ -36,15 +36,38 @@ function bodyPart(points, read) {
   return null;
 }
 
-// 形状和颜色都要吻合。取最接近的候选，低对比背景、相近候选一律不猜。
+// 校验方形图标边框。游戏背景里的墙、树叶也可能有相似的亮度分布。
+function hasEffectFrame(read, x, y, side) {
+  const edges = [
+    offset => [x + 1, y + offset, x - 1, y + offset],
+    offset => [x + side - 2, y + offset, x + side + 1, y + offset],
+    offset => [x + offset, y + 1, x + offset, y - 1],
+    offset => [x + offset, y + side - 2, x + offset, y + side + 1],
+  ];
+  let confirmed = 0;
+  for (const edge of edges) {
+    let contrast = 0;
+    for (let offset = 3; offset < side - 3; offset += 2) {
+      const [innerX, innerY, outerX, outerY] = edge(offset);
+      const inside = read(innerX, innerY), outside = read(outerX, outerY);
+      if (inside.some((value, channel) => Math.abs(value - outside[channel]) >= 38)) contrast++;
+    }
+    if (contrast >= 6) confirmed++;
+  }
+  return confirmed >= 3;
+}
+
+// 形状、颜色和边框都吻合时才接受。
 function effectAt(read, x, y, side) {
+  if (!hasEffectFrame(read, x, y, side)) return null;
   const luma = Array(16).fill(0), color = [0, 0, 0];
   for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) {
     const [r, g, b] = read(x + (i + .5) * side / 16, y + (j + .5) * side / 16);
     color[0] += r / 256; color[1] += g / 256; color[2] += b / 256;
     luma[(j >> 2) * 4 + (i >> 2)] += (r * .299 + g * .587 + b * .114) / 16;
   }
-  if (Math.max(...luma) - Math.min(...luma) < 32) return null;
+  // 低对比度仍可占用一个槽位。出血等暗色图标的模板本身也低于 32。
+  if (Math.max(...luma) - Math.min(...luma) < 12) return { match: null };
   let best = Infinity, next = Infinity, result;
   for (const [art, label, rgb, pattern] of signatures) {
     let error = 0;
@@ -53,7 +76,36 @@ function effectAt(read, x, y, side) {
     if (error < best) { next = best; best = error; result = { art, label }; }
     else if (error < next) next = error;
   }
-  return best < 665 && best < next * .72 ? { ...result, error: best } : null;
+  return { match: best < 665 && best < next * .72 ? { ...result, error: best } : null };
+}
+
+function findEffectSlot(read, x, y) {
+  let framed = false, best;
+  for (const side of [19, 20, 21, 22, 23]) {
+    for (const dx of [-2, -1, 0, 1]) for (const dy of [-1, 0, 1, 2]) {
+      const candidate = effectAt(read, x + dx, y + dy, side);
+      if (!candidate) continue;
+      framed = true;
+      const match = candidate.match;
+      if (match && (!best || match.error < best.error)) best = match;
+    }
+  }
+  return { framed, best };
+}
+
+function statusEffects(read) {
+  const originX = 148, originY = 9;
+  const first = findEffectSlot(read, originX, originY);
+  if (!first.framed) return [];
+  const effects = first.best ? [first.best] : [];
+  // 状态从人体右上角连续向下排列。仅在有边框的相邻格子中继续找。
+  for (let slot = 1; slot < 8; slot++) {
+    const candidates = [22, 23, 24].map(step => findEffectSlot(read, originX, originY + step * slot));
+    if (!candidates.some(candidate => candidate.framed)) break;
+    const best = candidates.flatMap(candidate => candidate.best || []).sort((a, b) => a.error - b.error)[0];
+    if (best && !effects.some(effect => effect.art === best.art)) effects.push(best);
+  }
+  return effects.map(({ art, label }) => ({ art, label }));
 }
 
 function detectHealth({ pixels, width, height }) {
@@ -82,16 +134,7 @@ function detectHealth({ pixels, width, height }) {
   if (injured(parts.stomach)) add('stomach', '腹部', parts.stomach);
   if (injured(parts.chest)) add('chest-hurt', '胸部', parts.chest);
   if (injured(parts.head)) add('head', '头部', parts.head);
-  // 状态图标从人体右上角向右排列，允许缩放和像素取整的偏差。
-  for (let slot = 0; slot < 8; slot++) {
-    let best;
-    for (const step of [23, 25, 27]) for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) {
-      const match = effectAt(read, 147.5 + step * slot + dx, 8.5 + dy, 21);
-      if (match && (!best || match.error < best.error)) best = match;
-    }
-    if (best && !alerts.some(item => item.art === best.art)) alerts.push({ art: best.art, label: best.label });
-  }
-  return alerts;
+  return [...alerts, ...statusEffects(read)];
 }
 
 function canValue(settings) {

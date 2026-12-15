@@ -60,6 +60,27 @@ test('黄光、纯黑背景、装备页标签与无效图不报身体异常', ()
   assert.deepEqual(detectHealth({ width: 800, height: 600, pixels: Buffer.alloc(12) }), []);
 });
 
+test('健康状态使用连续的纵向槽位，跳过未知图标与横向背景', () => {
+  const frame = silhouette();
+  const draw = (x, y, art) => {
+    const [, , rgb, pattern] = signatures.find(signature => signature[0] === art) || [];
+    const base = rgb ? rgb[0] * .299 + rgb[1] * .587 + rgb[2] * .114 : 0;
+    for (let dy = 0; dy < 20; dy++) {
+      for (let dx = 0; dx < 20; dx++) {
+        const level = pattern?.[Math.floor(dy / 5) * 4 + Math.floor(dx / 5)] ?? 0;
+        const bgr = (rgb ?? [8, 8, 8]).map(channel => Math.round(Math.max(0, Math.min(255, channel + level - base)))).reverse();
+        frame.pixels.set(bgr, ((y + dy) * frame.width + x + dx) * 4);
+      }
+    }
+  };
+  draw(171, 9, 'pain');
+  assert.deepEqual(detectHealth(frame), []);
+  draw(148, 9);
+  draw(148, 32, 'relief');
+  draw(148, 78, 'pain');
+  assert.deepEqual(detectHealth(frame), [{ art: 'relief', label: '止痛生效' }]);
+});
+
 test('23 个状态各自对应有效的局部特征和透明头像', () => {
   assert.equal(new Set(signatures.map(s => s[0])).size, 23);
   for (const [art, label, rgb, pattern] of signatures) {

@@ -19,6 +19,8 @@ function fixture() {
     win.loadURL = async () => {};
     win.showInactive = () => { win.visible = true; };
     win.isDestroyed = () => !!win.destroyed;
+    win.isVisible = () => !!win.visible;
+    win.getBounds = () => ({ x: -560, y: 669, width: 544, height: 335 });
     win.destroy = () => { win.destroyed = true; win.emit('closed'); };
     windows.push(win);
     return win;
@@ -65,6 +67,19 @@ test('HUD 始终非激活显示，失焦和无关 IPC 不收起，手动关闭�
   assert.equal(win.isDestroyed(), false);
   hud.dismissFrom({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
   assert.equal(win.isDestroyed(), true);
+});
+
+test('滚轮命中只接受已显示估值窗口内的屏幕坐标', () => {
+  const { windows, hud, show } = fixture();
+  const inside = { x: -560, y: 669 };
+  show();
+  assert.equal(hud.containsHudPoint(inside), false);
+  windows[0].webContents.emit('did-finish-load');
+  assert.equal(hud.containsHudPoint(inside), true);
+  assert.equal(hud.containsHudPoint({ x: -16, y: 669 }), false);
+  assert.equal(hud.containsHudPoint({ x: -560, y: 1004 }), false);
+  hud.close();
+  assert.equal(hud.containsHudPoint(inside), false);
 });
 
 test('在 HUD 加载前按 Esc 后旧分析与旧页面都无法重新弹出', () => {

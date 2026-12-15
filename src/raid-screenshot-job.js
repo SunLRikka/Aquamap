@@ -61,7 +61,10 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
       if (pending) { report('跳过：已有更新截图'); return; }
       publish(result);
       const rows = result.payload?.rows?.length;
-      report(Number.isSafeInteger(rows) ? `已交付估值 · ${rows} 项` : '已交付估值');
+      if (result.payload?.status === 'health') {
+        const alerts = result.payload.healthTargets || result.payload.alerts || [];
+        report(`已交付健康提示 · ${alerts.length} 项`);
+      } else report(Number.isSafeInteger(rows) ? `已交付估值 · ${rows} 项` : '已交付估值');
     }).catch(() => report('跳过：背包估值失败')).finally(() => {
       const next = pending;
       pending = null;

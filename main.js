@@ -4770,6 +4770,9 @@ function bindInputHook() {
     } catch { return false; }
   };
   uIOhook.on('wheel', (e) => {
+    try {
+      if (backpackHud.containsHudPoint(screen.getCursorScreenPoint())) return;
+    } catch { /* 无法读取光标位置时按游戏内滚动处理 */ }
     backpackHud.clearGrid();
     // 只在"点击穿透（锁定）"状态下才需要钩子兜底：未锁定时窗口本来就接收滚轮，
     // 若再转发一次会造成缩放两倍。

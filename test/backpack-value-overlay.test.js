@@ -22,14 +22,15 @@ function element(tagName) {
   };
 }
 
-function setup(code = script) {
+function setup(code = script, storage = new Map()) {
   const ids = Object.fromEntries(['panel', 'rows', 'scroll', 'empty', 'summary', 'dismiss',
     'unit-heading', 'total-heading', 'cell-heading', 'sort-unit', 'sort-total', 'sort-cell', 'marks'].map(id => [id, element(id)]));
   for (const id of ['sort-unit', 'sort-total', 'sort-cell']) ids[id].append(element('span'));
   ids['cell-heading'].hidden = false;
   const document = { ...element('document'), getElementById: id => ids[id], createElement: element, createDocumentFragment: () => element('fragment') };
   const calls = { dismissals: 0, unsubscribed: false, render: null };
-  const window = { ...element('window'), api: {
+  const localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
+  const window = { ...element('window'), localStorage, api: {
     onBackpackValue(callback) { calls.render = callback; return () => { calls.unsubscribed = true; }; },
     dismissBackpackValue() { calls.dismissals++; },
   } };
@@ -112,7 +113,7 @@ test('格子层只显示有安全坐标的标记，清理过期标记', () => {
 });
 
 
-test('三个价格列独立切换升降序，保留项按原顺序置顶，无价项置底', () => {
+test('三个价格列对有报价的物品统一排序，无价项始终沉底', () => {
   const { ids, render } = setup();
   const entry = (name, unitPrice, totalPrice, perSlot, advice = 'value') => ({ itemId: name, name, unitPrice, totalPrice, perSlot, advice });
   const rows = [entry('A', 10, 90, 25), entry('保留甲', 100, 100, 100, 'keep'),
@@ -125,15 +126,35 @@ test('三个价格列独立切换升降序，保留项按原顺序置顶，无�
     button.events.click();
     assert.equal(heading['aria-sort'], 'ascending');
     assert.equal(button.lastElementChild.textContent, '↑');
-    assert.deepEqual(titles(), ['保留甲', '保留乙', ...names, '待确认']);
+    assert.deepEqual(titles(), ['保留乙', ...names, '保留甲', '待确认']);
     button.events.click();
     assert.equal(heading['aria-sort'], 'descending');
-    assert.deepEqual(titles(), ['保留甲', '保留乙', ...names.toReversed(), '待确认']);
+    assert.deepEqual(titles(), ['保留甲', ...names.toReversed(), '保留乙', '待确认']);
   }
-  ids['sort-unit'].events.click();
-  render({ status: 'inventory', rows, display: { backpackHudShowUnitPrice: false } });
+});
+
+test('重开窗口恢复排序列和方向，临时隐藏价格列后也可恢复', () => {
+  const storage = new Map();
+  const payload = { status: 'inventory', rows: [
+    { itemId: 'low', name: '低', unitPrice: 1 },
+    { itemId: 'high', name: '高', unitPrice: 10 },
+  ] };
+  const first = setup(script, storage);
+  first.render(payload);
+  first.ids['sort-unit'].events.click();
+  first.ids['sort-unit'].events.click();
+
+  const { ids, render } = setup(script, storage);
+  const titles = () => ids.rows.children.map(row => row.children[0].children.at(-1).children[0].textContent);
+  render(payload);
+  assert.equal(ids['unit-heading']['aria-sort'], 'descending');
+  assert.deepEqual(titles(), ['高', '低']);
+  render({ ...payload, display: { backpackHudShowUnitPrice: false } });
   assert.equal(ids['unit-heading']['aria-sort'], 'none');
-  assert.deepEqual(titles(), rows.map(row => row.name));
+  assert.deepEqual(titles(), ['低', '高']);
+  render(payload);
+  assert.equal(ids['unit-heading']['aria-sort'], 'descending');
+  assert.deepEqual(titles(), ['高', '低']);
 });
 
 test('HUD 缩放随窗口尺寸更新，新增装备槽来源显示中文名', () => {
