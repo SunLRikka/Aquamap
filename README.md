@@ -12,11 +12,6 @@
 
 **[下载 Windows 免安装版](https://github.com/SunLRikka/SunMap/releases/latest)** · [更新与迁移](#更新与迁移) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/SunLRikka/SunMap/issues)
 
-**近期重点**
-
-- 自动更新支持 Ed25519 验签和多镜像测速，可在「关于 → 版本管理」调整代理和下载源。
-- v3.3.5 修复许可证变更导致增量包缺失的问题。安装目录与增量包基线匹配时，程序会优先使用增量更新。
-
 ## 第一局，先找到自己
 
 <img align="right" src="renderer/guides/camera.png" width="108" alt="林瞳阳举起相机">
@@ -189,6 +184,13 @@ PvE、常规 PvP 和赛季 PvP 的进度分开保存。任意地图的计数目�
 **回退版本**　先备份 `SunMap_data`，再打开「关于」→「回退版本」，选择旧版并下载。校验完成后确认目标版本，再重启软件。旧版可能无法读取新设置。
 
 程序会自动选择可用的增量包，校验失败时改用完整 ZIP。请给下载和解压留足空间。手动下载只选 `.zip`，无需打开 `.delta`。
+
+<details>
+<summary>3.0.0 确认安装后没有重启</summary>
+
+重新检查更新，确认目标版本至少为 **3.1.1**，再下载并安装。如果自动更新仍然失败，可按下方步骤手动安装并保留进度。
+
+</details>
 
 <details>
 <summary>自动更新失败，怎样手动安装并保留进度？</summary>
