@@ -38,6 +38,22 @@ test('raid screenshot deletion waits for bytes but does not wait for OCR', async
   assert.deepEqual(events, ['input', 'delete', 'result']);
 });
 
+test('识别失败时从已读取的字节保留截图，即使游戏原图已经清理', async () => {
+  const analyzing = deferred();
+  const outcomes = [];
+  const job = createRaidScreenshotJob({
+    read: () => Buffer.from('screenshot'), eligible: () => true,
+    analyze: () => analyzing.promise, publish: () => assert.fail('unexpected publish'),
+    retainFailure: (file, bytes, reason) => outcomes.push([path.basename(file), bytes.toString(), reason]),
+    remove: () => {},
+  });
+  job.enqueue('screens', 'raid.png', {});
+  await job.deleteFile(path.join('screens', 'raid.png'));
+  analyzing.resolve({ reason: '图片解码失败', failed: true });
+  await tick();
+  assert.deepEqual(outcomes, [['raid.png', 'screenshot', '图片解码失败']]);
+});
+
 test('late raid screenshot work cannot show a result after leaving the raid', async () => {
   const analyzing = deferred();
   let active = true;

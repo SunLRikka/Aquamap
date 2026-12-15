@@ -1,7 +1,7 @@
 {
   "name": "sunmap",
   "productName": "林瞳阳地图",
-  "version": "3.2.5",
+  "version": "3.2.6",
   "description": "林瞳阳地图 - SunMap，《逃离塔科夫》地图、任务规划、离线识别与小队协作工具",
   "main": "main.js",
   "private": true,

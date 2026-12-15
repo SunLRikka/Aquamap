@@ -267,19 +267,25 @@ test('同一任务逐目标合并，取消仅隐藏本人地点，宽度受视�
   assert.equal(questPanelWidth(900, 1920), 720);
 });
 
-test('房间任务编号在房主、迟加入队友、重连队友和不同地图视角一致', async () => {
+test('同一地图中的房间成员共享连续编号，其他地图和未接任务不编号', async () => {
   const { roomQuestNumbers, roomQuestNumberQuery } = await import('../renderer/common/quest-filter.js');
   const connected = { status: 'online', caps: ['quests'] };
   const host = { ...connected, selfQuests: [T2, T1], quests: { friend: [T2] }, map: 'customs' };
   const friend = { ...connected, selfQuests: [T2], quests: { host: [T1, T2] }, map: 'woods' };
   const observer = { ...connected, selfQuests: [], quests: { friend: [T2], host: [T2, T1] } };
-  assert.deepEqual(roomQuestNumbers(host), roomQuestNumbers(friend));
-  assert.deepEqual(roomQuestNumbers(host), roomQuestNumbers(observer));
-  assert.deepEqual([...roomQuestNumbers(host).keys()], [T1, T2].sort());
+  const tasks = new Map([
+    [T1, { maps: ['customs'] }], [T2, { maps: ['woods'] }],
+    ['unaccepted', { maps: ['customs'] }],
+  ]);
+  const customs = room => roomQuestNumbers(room, tasks, 'customs');
+  assert.deepEqual(customs(host), customs(friend));
+  assert.deepEqual(customs(host), customs(observer));
+  assert.deepEqual([...customs(host)], [[T1, 1]]);
+  assert.deepEqual([...roomQuestNumbers(friend, tasks, 'woods')], [[T2, 1]]);
   assert.equal(roomQuestNumberQuery('#1'), 1);
   assert.equal(roomQuestNumberQuery('2 号任务'), 2);
   assert.equal(roomQuestNumberQuery('任务 3'), null);
   assert.equal(roomQuestNumbers({ ...host, status: 'reconnecting' }), null);
   assert.equal(roomQuestNumbers({ ...host, caps: [] }), null);
-  assert.deepEqual([...roomQuestNumbers({ ...host, selfQuests: [] }).keys()], [T2]);
+  assert.deepEqual([...customs({ ...host, selfQuests: [] })], []);
 });

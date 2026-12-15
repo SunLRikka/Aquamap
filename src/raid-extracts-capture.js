@@ -19,7 +19,7 @@ async function readCompleteRaidPng(file) {
 }
 
 function createRaidExtractCapture({ getContext, getExtracts, getTransits, isForeground, ensureReady, request, decodeImage,
-  tempRoot, publish, log = () => {}, now = Date.now, read = readCompleteRaidPng,
+  tempRoot, publish, retainFailure, log = () => {}, now = Date.now, read = readCompleteRaidPng,
   schedule = setTimeout, cancel = clearTimeout }) {
   // On December 12, 2026, the game PNG reached the watcher about 2.4 s
   // after OO. Leave enough time for PNG encoding and watcher dispatch.
@@ -62,7 +62,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
     job.shot = true;
     readsInFlight.set(file, input);
     void input.then(() => { if (readsInFlight.get(file) === input) readsInFlight.delete(file); });
-    void run(job, 'file', input);
+    void run(job, 'file', input, file);
     return true;
   }
 
@@ -70,13 +70,13 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
     await readsInFlight.get(file);
   }
 
-  async function run(job, source, input) {
+  async function run(job, source, input, screenshot) {
     const live = source === 'live';
     if (live && job.liveStarted) return;
     if (live) job.liveStarted = true;
     const canPublish = () => current(job) && (!live || !job.filePublished);
     const canDispatch = () => canPublish() && (!live || now() - job.at <= liveWindowMs);
-    let scratch, file, inputFile, attempted = false;
+    let bytes, scratch, file, inputFile, attempted = false;
     let attempts = 0;
     try {
       if (!canDispatch()) return;
@@ -90,7 +90,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
       if (!extracts?.length) return;
       // The watcher only forwards new local game PNGs. The foreground check applies to live pixels.
       if (live && await isForeground() !== true) return;
-      const bytes = await input;
+      bytes = await input;
       if (!live && !bytes) return;
       if (!canDispatch() || !await ensureReady() || !canDispatch()) return;
       await fs.mkdir(tempRoot, { recursive: true });
@@ -129,6 +129,7 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
         image = await decodeImage(await fs.readFile(file));
         if (image) entries = await recognize(image, result);
       }
+      if (!image && screenshot) await retainFailure?.(screenshot, bytes, '撤离截图解码失败');
       if (!image || !canPublish()) return;
       if (entries.length) {
         if (!live) job.filePublished = true;
@@ -136,11 +137,14 @@ function createRaidExtractCapture({ getContext, getExtracts, getTransits, isFore
       }
       const lines = Array.isArray(result?.lines) ? result.lines.length : 0;
       const duration = now() - job.at;
-      const sampleCount = live ? ' · ' + attempts + ' 次采集' : '';
+      const sampleCount = live ? ' · ' + attempts + ' 次采集' : ` · 截图 ${JSON.stringify(path.basename(screenshot))}`;
       log([entries.length + ' 个点', source, 'map=' + job.mapId,
         image.width + '×' + image.height, duration + 'ms', 'OCR ' + lines + ' 行'].join(' · ') + sampleCount);
     } catch {
-      if (attempted && current(job)) log(`识别失败 · ${source} · map=${job.mapId}`);
+      if (attempted && current(job)) {
+        log(`识别失败 · ${source} · map=${job.mapId}${screenshot ? ` · 截图 ${JSON.stringify(path.basename(screenshot))}` : ''}`);
+        if (screenshot) await retainFailure?.(screenshot, bytes, '撤离识别失败');
+      }
     } finally {
       if (file) await fs.unlink(file).catch(() => {});
       if (inputFile) await fs.unlink(inputFile).catch(() => {});

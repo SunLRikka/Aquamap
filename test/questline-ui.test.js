@@ -190,7 +190,8 @@ test('「手动完成」是唯一入口：任务行「详情」下方 / 任务�
   const detailActs = js.slice(js.indexOf("acts.className = 'quest-detail-actions'"), js.indexOf('return wrap;'));
   assert.ok(detailActs.length > 0, '展开明细底部没有操作区（「不想做/失败」没地方放）');
   assert.ok(!detailActs.includes('qlSetTaskDone('), '展开明细底部又塞了一个「完成」按钮');
-  assert.match(detailActs, /qlSetTaskIgnored\(/, '展开明细底部没有「不想做/失败」按钮');
+  assert.match(detailActs, /acts\.append\(failBtn\)/, '展开明细底部没有「失败」按钮');
+  assert.match(rowActions, /actions\.appendChild\(doneBtn\)[\s\S]*actions\.appendChild\(skipBtn\)/);
   // 任务线弹窗：每环右侧 + 整条线
   assert.match(js, /data-toggle-done/, '任务线每环没有「完成」按钮');
   assert.match(js, /data-toggle-line/, '任务线没有整条「全部完成」按钮');

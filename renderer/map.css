@@ -1760,6 +1760,8 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-detail { padding: 0 8px 6px 26px; }
 /* 展开明细**左下角**的「不想做/失败」：看完目标发现不做了，就地把它从列表里摘掉。
    左对齐（justify-content: flex-start），虚线灰边表示"放弃"而不是"完成"。 */
+.quest-legacy-items { display: grid; gap: 8px; overflow: auto; max-height: 48vh; }
+.quest-legacy-items label { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .quest-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; padding: 6px 0 2px; }
 .quest-ignore-btn {
   font-size: 10.5px; padding: 2px 9px; line-height: 16px;
@@ -1801,6 +1803,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   font-size: 10px; padding: 0 6px; line-height: 16px;
   background: var(--panel2); color: var(--muted); border: 1px solid var(--line); border-radius: 8px;
 }
+.quest-row-actions .quest-ignore-btn { font-size: 10px; padding: 0 6px; line-height: 16px; }
 .quest-detail-btn:hover { border-color: var(--accent); color: var(--accent); }
 /* 行内「完成」：尺寸跟「详情」一模一样，只有颜色区分状态（绿=还没做，灰=已完成）。
    min-width 兜住「完成 / 已完成」两个字的宽度差，切换时整列不会抖。 */

@@ -364,14 +364,23 @@ export function mapBringList(tasks, mapId, opts = {}) {
   return { keys, items, unknown, empty: keys.length === 0 && items.length === 0 };
 }
 
-// Same published IDs produce the same numbers across peers, maps, filters and colors.
-export function roomQuestNumbers(room) {
+// 同一张图使用房间已经共享的任务 ID，不受个人列表筛选或颜色影响。
+export function roomQuestNumbers(room, tasks, mapId) {
   if (room?.status !== 'online' || !room.caps?.includes('quests')) return null;
   const ids = new Set(room.selfQuests || []);
   for (const peerIds of Object.values(room.quests || {})) {
     for (const id of peerIds) ids.add(id);
   }
-  return new Map([...ids].sort().map((id, index) => [id, index + 1]));
+  return questNumbers(ids, tasks, mapId);
+}
+
+export function questNumbers(ids, tasks, mapId) {
+  if (!mapId || !tasks) return new Map();
+  const accepted = [...ids].filter(id => {
+    const task = tasks.get(id);
+    return task?.maps?.includes(mapId) || (task && taskHasLocation(task, mapId, { showKill: true }));
+  });
+  return new Map(accepted.sort().map((id, index) => [id, index + 1]));
 }
 
 export function roomQuestNumberQuery(query) {

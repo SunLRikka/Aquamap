@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('api', {
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   // 诊断日志（写进 userData/app.log）。用于"缩放记不住"这类只在真实操作中复现的问题。
   logToApp: (msg) => ipcRenderer.send('app:log', msg),
+  openFailedScreenshots: () => ipcRenderer.invoke('diag:open-failed-shots'),
   exportFeedbackLog: () => ipcRenderer.invoke('diag:export-log'),
   listMaps: () => ipcRenderer.invoke('map:list'),
   selectMap: (sel) => ipcRenderer.invoke('map:select', sel),

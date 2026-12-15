@@ -530,7 +530,9 @@ test('「不想做\/失败」：明细左下角有按钮、筛选里有 chip、�
   const detail = js.slice(js.indexOf('function questDetail'), js.indexOf('function flashQuestStat'));
   assert.match(detail, /quest-detail-actions/, '展开明细里没有操作区');
   assert.match(detail, /quest-ignore-btn/, '展开明细里没有「不想做\/失败」按钮');
-  assert.match(detail, /qlSetTaskIgnored\(task\.id/, '按钮没走 qlSetTaskIgnored');
+  const actions = js.slice(js.indexOf("actions.className = 'quest-row-actions'"), js.indexOf('// 仅记录本次导航'));
+  assert.match(actions, /qlSetTaskIgnored\(task\.id/, '按钮没走 qlSetTaskIgnored');
+  assert.equal(actions.match(/skipBtn\.hidden = !quest\.expanded\.has\(task\.id\)/g)?.length, 2);
   assert.match(css, /\.quest-detail-actions \{[^}]*justify-content: flex-start/,
     '操作区不是左对齐（用户要的是左下角）');
   assert.match(css, /\.quest-ignore-btn \{/, '缺少 .quest-ignore-btn 样式');

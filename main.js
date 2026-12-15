@@ -6526,7 +6526,7 @@ async function locateBackpackGrid(originalSize, context, healthOnly = false) {
 
 async function runBackpackAnalysis(bytes, context) {
   const original = nativeImage.createFromBuffer(bytes);
-  if (original.isEmpty()) return { reason: '图片解码失败' };
+  if (original.isEmpty()) return { reason: '图片解码失败', failed: true };
   // Slot borders are only a few pixels wide. Locate them before interpolation
   // blends their colors, then map every OCR crop to the 1080p frame.
   const source = centerOcrFrame(original);
@@ -6539,7 +6539,7 @@ async function runBackpackAnalysis(bytes, context) {
     if (page && !alerts.length) return { reason: '健康页没有可确认的提示', nonBackpack: true };
     if (alerts.length) {
       const gridLayout = await locateBackpackGrid(original.getSize(), context, true);
-      if (!gridLayout) return { reason: '无法确定状态提示位置', nonBackpack: true };
+      if (!gridLayout) return { reason: '无法确定状态提示位置', nonBackpack: true, failed: true };
       return { context, payload: { status: 'health', ...(page ? { healthTargets: alerts } : { alerts }),
         imageSize: { width, height }, gridLayout,
         display: backpackDisplaySettings() } };
@@ -6552,7 +6552,7 @@ async function runBackpackAnalysis(bytes, context) {
   if (detection.status !== 'inventory') return { reason: '未检测到背包', nonBackpack: true };
   const gridLayout = await locateBackpackGrid(original.getSize(), context);
   if (!canValue(settings) || !canAnalyzeBackpack(context)) return { reason: '背包估值已取消' };
-  if (!ensureEconIndex() || !econByText) return { reason: '物价索引不可用' };
+  if (!ensureEconIndex() || !econByText) return { reason: '物价索引不可用', failed: true };
   const io = fs.promises;
   await io.mkdir(QUEST_SHOT_TMP_ROOT, { recursive: true });
   const scratch = await io.mkdtemp(path.join(QUEST_SHOT_TMP_ROOT, 'bag-'));
@@ -6597,7 +6597,22 @@ async function runBackpackAnalysis(bytes, context) {
   }
 }
 
+const failedScreenshotDir = path.join(USER_DATA_DIR, 'failed-screenshots');
+
+async function retainFailedScreenshot(file, bytes, reason) {
+  if (!Buffer.isBuffer(bytes) || !bytes.length) return;
+  const name = path.basename(file);
+  try {
+    await fs.promises.mkdir(failedScreenshotDir, { recursive: true });
+    await fs.promises.writeFile(path.join(failedScreenshotDir, name), bytes, { flag: 'wx' });
+    appLog(`[shots] 已保留失败截图 ${JSON.stringify(name)} · ${reason}`);
+  } catch (error) {
+    if (error.code !== 'EEXIST') appLog(`[shots] 无法保留失败截图 ${JSON.stringify(name)} · ${error.code || '写入失败'}`);
+  }
+}
+
 const raidScreenshotJob = createRaidScreenshotJob({
+  retainFailure: retainFailedScreenshot,
   eligible: canAnalyzeBackpack, analyze: runBackpackAnalysis, publish: backpackHud.show,
   onNonBackpack: () => backpackHud.close({ invalidate: false }),
   log: message => appLog(`[backpack] ${message}`),
@@ -6605,6 +6620,7 @@ const raidScreenshotJob = createRaidScreenshotJob({
 
 // 优先用游戏截图，缺失时仅采集游戏 HUD 的撤离区域。
 const raidExtractCapture = createRaidExtractCapture({
+  retainFailure: retainFailedScreenshot,
   getContext: () => settings.ocrEnabled !== false && state.raidMapId && inRaidNow() && !questShot ? {
     mapId: state.raidMapId, startedAt: raidSeenAt, session: raidSession, directory: settings.screenshotsPath,
   } : null,
@@ -8260,6 +8276,14 @@ function setupIpc() {
     if (!/^https:\/\//i.test(u)) return false;
     shell.openExternal(u).catch(() => {});
     return true;
+  });
+  ipcMain.handle('diag:open-failed-shots', async () => {
+    try {
+      await fs.promises.mkdir(failedScreenshotDir, { recursive: true });
+      return { error: await shell.openPath(failedScreenshotDir) || null };
+    } catch {
+      return { error: '无法打开识别失败截图。' };
+    }
   });
   ipcMain.handle('diag:export-log', async (event) => {
     if (event.sender !== mainWin?.webContents || event.senderFrame !== event.sender.mainFrame) {

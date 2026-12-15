@@ -4,7 +4,7 @@ import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails }
 'use strict';
 
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature } from './common/map-view.js';
-import { roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
+import { questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, showSettingsPage } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
@@ -372,6 +372,15 @@ async function init() {
       showFeedbackStatus(result?.error ? '截图文件夹无法打开，请在设置中检查截图目录。' : '');
     } catch {
       showFeedbackStatus('无法打开截图文件夹。');
+    }
+  });
+  $('#about-open-failed-shots').addEventListener('click', async () => {
+    showFeedbackStatus('');
+    try {
+      const result = await api.openFailedScreenshots();
+      showFeedbackStatus(result.error);
+    } catch {
+      showFeedbackStatus('无法打开识别失败截图。');
     }
   });
   $('#about-new-issue').addEventListener('click', () => {
@@ -3871,6 +3880,7 @@ function applyQuestProgress(mode) {
  */
 function resetQuestProgress(info) {
   try {
+    quest.byMode?.[quest.progressMode]?.hiddenObjectives.clear();
     quest.checked.clear();
     quest.hiddenObjectives.clear();
     quest.completedObjectives.clear();
@@ -4048,6 +4058,7 @@ async function handlePrestigeResult(pres) {
   // 切点定了就清空这一世之外的所有任务状态（主进程只过滤日志事件，
   // 渲染层的 quest.checked 是用户手点的、不在日志里）
   try {
+    quest.byMode?.[quest.progressMode]?.hiddenObjectives.clear();
     quest.checked.clear();
     quest.hiddenObjectives.clear();
     quest.completedObjectives.clear();
@@ -7772,7 +7783,6 @@ function saveQuestCfg(immediate = false) {
     // **必须三份都带上** —— 主进程 config:set 对 quests 是整体替换（浅合并），
     // 只传当前模式会把另外两个模式的存档抹掉。
     const byMode = serializeByMode(quest.byMode);
-    for (const slice of Object.values(byMode)) slice.hiddenObjectives = [];
     return api.setConfig({
       quests: {
         byMode,
@@ -8040,10 +8050,10 @@ const QUEST_TASK_COLORS = [
 
 function syncQuestLayer() {
   scheduleDollTracking();
-  const sharedNumbers = roomQuestNumbers(state.room);
-  quest.taskNumbers = sharedNumbers || new Map();
-  quest.roomNumbering = sharedNumbers !== null;
   const mapId = currentMapId();
+  const sharedNumbers = roomQuestNumbers(state.room, quest.tasksById, mapId);
+  quest.taskNumbers = sharedNumbers || questNumbers(quest.checked, quest.tasksById, mapId);
+  quest.roomNumbering = sharedNumbers !== null;
   if (!mapId || !quest.dump) {
     quest.taskColors = new Map();
     quest.colorCoded = false;
@@ -8090,7 +8100,6 @@ function syncQuestLayer() {
     const palette = [...QUEST_TASK_COLORS.filter(distinct), ...QUEST_TASK_COLORS.filter(color => !distinct(color))];
     for (const id of drawn) {
       quest.taskColors.set(id, palette[quest.taskColors.size % palette.length]);
-      if (!sharedNumbers) quest.taskNumbers.set(id, quest.taskColors.size);
     }
   }
   for (const item of items) {
@@ -8115,7 +8124,7 @@ function syncQuestColorStrips() {
     if (color || number) {
       strip.style.background = color || 'var(--accent)';
       strip.classList.add('show');
-      strip.title = quest.roomNumbering ? '房间任务编号' : '这个任务在地图上的颜色';
+      strip.title = number ? (quest.roomNumbering ? '本图房间任务编号' : '本图任务编号') : '这个任务在地图上的颜色';
     } else {
       strip.classList.remove('show');
       strip.style.background = '';
@@ -8183,6 +8192,54 @@ function refreshQuestStatLight() {
   if (stat) stat.textContent = stat.textContent.replace(/我已接 \d+/, `我已接 ${quest.checked.size}`);
 }
 
+const reviewedLegacyModes = new Set();
+
+function reviewLegacyObjectives() {
+  const mode = quest.progressMode;
+  const progress = quest.byMode?.[mode];
+  if (!progress?.hiddenObjectives.size || reviewedLegacyModes.has(mode) || document.querySelector('dialog[open]')) return;
+  const items = [];
+  for (const task of quest.tasksById.values()) {
+    if (progress.done.has(task.id)) continue;
+    for (const objective of task.objectives || []) {
+      if (progress.hiddenObjectives.has(objective.id) && !progress.completedObjectives.has(objective.id)) {
+        items.push({ id: objective.id, text: `${task.name} · ${objective.text}` });
+      }
+    }
+  }
+  if (!items.length) return;
+  const dialog = $('#quest-legacy-dialog');
+  const list = $('#quest-legacy-items');
+  list.replaceChildren();
+  for (const item of items) {
+    const label = document.createElement('label');
+    const select = document.createElement('select');
+    select.append(new Option('待确认', ''), new Option('本局不做', 'skip'), new Option('已完成', 'done'));
+    label.append(item.text, select);
+    list.append(label);
+    item.select = select;
+  }
+  reviewedLegacyModes.add(mode);
+  dialog.returnValue = 'later';
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue !== 'save' || quest.progressMode !== mode) return;
+    for (const { id, select } of items) {
+      if (!select.value) continue;
+      progress.hiddenObjectives.delete(id);
+      if (select.value === 'done') {
+        quest.hiddenObjectives.delete(id);
+        progress.completedObjectives.add(id);
+        progress.objectiveSubmittedCounts.delete(id);
+      } else quest.hiddenObjectives.add(id);
+    }
+    saveQuestCfg();
+    publishQuestPlan();
+    refreshQuests();
+    refreshQuestCardForMap(true);
+  }, { once: true });
+  dialog.showModal();
+}
+
 function refreshQuests({ listOnly = false } = {}) {
   refreshQuestRequirementPanels('#info-card .quest-requirements');
   const panel = $('#quest-panel');
@@ -8202,6 +8259,7 @@ function refreshQuests({ listOnly = false } = {}) {
     return;
   }
 
+  reviewLegacyObjectives();
   const tasks = quest.dump.tasks || [];
   const mapId = currentMapId();
   // 队友勾选的任务（房间共享）：筛选「队友勾选」用 ids，列表角标/展开明细用 byTask
@@ -8229,10 +8287,10 @@ function refreshQuests({ listOnly = false } = {}) {
     showFailed: Boolean(quest.ui.showFailed),
     showIgnored: Boolean(quest.ui.showIgnored),
   };
-  const sharedNumbers = roomQuestNumbers(state.room);
-  const requestedNumber = sharedNumbers && roomQuestNumberQuery(filterOpts.query);
+  const numbers = roomQuestNumbers(state.room, quest.tasksById, mapId) || questNumbers(quest.checked, quest.tasksById, mapId);
+  const requestedNumber = roomQuestNumberQuery(filterOpts.query);
   const lookupNumber = requestedNumber != null;
-  let filtered = lookupNumber ? tasks.filter(task => sharedNumbers.get(task.id) === requestedNumber) :
+  let filtered = lookupNumber ? tasks.filter(task => numbers.get(task.id) === requestedNumber) :
     filterTasks(tasks, quest.tradersById, filterOpts);
   if (!lookupNumber && quest.requirementTier) {
     const context = questRequirementContext();
@@ -8561,6 +8619,18 @@ function questRow(task, mapId, opts = {}) {
     });
     actions.appendChild(doneBtn);
   }
+  const skipBtn = document.createElement('button');
+  const ignored = questLine.ignored.has(task.id);
+  skipBtn.type = 'button';
+  skipBtn.className = 'quest-ignore-btn' + (ignored ? ' on' : '');
+  skipBtn.textContent = ignored ? '撤销不想做' : '不想做';
+  skipBtn.title = ignored ? '恢复本任务，后续任务可分别恢复' : '取消接取，并连同未完成的后续任务一起隐藏';
+  skipBtn.hidden = !quest.expanded.has(task.id);
+  skipBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    if (qlSetTaskIgnored(task.id, !ignored) && !ignored) flashQuestStat('已移至「不想做」');
+  });
+  if (!questLine.done.has(task.id)) actions.appendChild(skipBtn);
   main.append(checkHit, text, colorStrip, actions);
   row.appendChild(main);
 
@@ -8570,6 +8640,7 @@ function questRow(task, mapId, opts = {}) {
     if (e.target === box || checkHit.contains(e.target)) return;
     if (quest.expanded.has(task.id)) quest.expanded.delete(task.id);
     else quest.expanded.add(task.id);
+    skipBtn.hidden = !quest.expanded.has(task.id);
     const old = row.querySelector('.quest-detail');
     if (old) old.remove();
     else row.appendChild(questDetail(task, mapId));
@@ -9128,17 +9199,7 @@ function questDetail(task, mapId) {
 
   const acts = document.createElement('div');
   acts.className = 'quest-detail-actions';
-  const ignored = questLine.ignored.has(task.id);
   const failed = questLine.failed.has(task.id);
-  const skipBtn = document.createElement('button');
-  skipBtn.type = 'button';
-  skipBtn.className = 'quest-ignore-btn' + (ignored ? ' on' : '');
-  skipBtn.textContent = ignored ? '撤销不想做' : '不想做';
-  skipBtn.title = ignored ? '恢复本任务，后续任务可分别恢复' : '取消接取，并连同未完成的后续任务一起隐藏';
-  skipBtn.addEventListener('click', e => {
-    e.stopPropagation();
-    if (qlSetTaskIgnored(task.id, !ignored) && !ignored) flashQuestStat('已移至「不想做」');
-  });
   const failBtn = document.createElement('button');
   failBtn.type = 'button';
   failBtn.className = 'quest-ignore-btn quest-fail-btn' + (failed ? ' on' : '');
@@ -9157,7 +9218,7 @@ function questDetail(task, mapId) {
     qlRepaintSoon();
     flashQuestStat(failed ? '已撤销失败' : '已移至「失败」');
   });
-  if (!questLine.done.has(task.id)) acts.append(skipBtn, failBtn);
+  if (!questLine.done.has(task.id)) acts.append(failBtn);
   wrap.appendChild(acts);
 
   return wrap;

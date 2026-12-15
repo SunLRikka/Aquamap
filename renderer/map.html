@@ -590,6 +590,18 @@
     </form>
   </dialog>
 
+  <dialog id="quest-legacy-dialog" aria-labelledby="quest-legacy-title">
+    <form method="dialog">
+      <h2 id="quest-legacy-title">确认旧版任务目标</h2>
+      <p class="hint">旧版取消勾选同时用于临时跳过和记录完成。请确认这个模式下各目标的状态。</p>
+      <div id="quest-legacy-items" class="quest-legacy-items"></div>
+      <div class="dialog-actions">
+        <button value="later">稍后确认</button>
+        <button value="save" class="primary">保存选择</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="about-dialog">
     <div class="about-form">
       <div class="mascot-heading">
@@ -634,6 +646,7 @@
         <div class="upd-actions">
           <button type="button" id="about-export-log">导出运行日志</button>
           <button type="button" id="about-open-shots">打开截图文件夹</button>
+          <button type="button" id="about-open-failed-shots">打开识别失败截图</button>
           <button type="button" id="about-new-issue">新建 GitHub Issue</button>
           <a id="about-issues" href="https://github.com/SunLRikka/SunMap/issues">查看已提交的问题</a>
         </div>

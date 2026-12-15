@@ -23,7 +23,7 @@ async function readRaidPng(file) {
 }
 
 /** The watcher and positioning callbacks never await this job. Deletion waits only for the input read. */
-function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, onNonBackpack, remove = fs.unlink, log }) {
+function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publish, onNonBackpack, retainFailure, remove = fs.unlink, log }) {
   let job = null;
   let pending = null;
   function enqueue(dir, name, context) {
@@ -49,11 +49,14 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
   function run(current) {
     job = current;
     const { readPromise, context, report } = current;
+    let input;
     void readPromise.then(async bytes => {
+      input = bytes;
       if (bytes === undefined) return;
       if (!bytes) { report('跳过：截图格式或大小无效'); return; }
       if (!eligible(context)) { report('跳过：估值条件已变化'); return; }
       const result = await analyze(bytes, context);
+      if (result?.failed) await retainFailure?.(current.file, bytes, result.reason);
       if (!eligible(context)) { report('跳过：估值结果已过期'); return; }
       if (result?.nonBackpack) onNonBackpack?.();
       if (typeof result?.reason === 'string') { report(`跳过：${result.reason}`); return; }
@@ -65,7 +68,10 @@ function createRaidScreenshotJob({ read = readRaidPng, eligible, analyze, publis
         const alerts = result.payload.healthTargets || result.payload.alerts || [];
         report(`已交付健康提示 · ${alerts.length} 项`);
       } else report(Number.isSafeInteger(rows) ? `已交付估值 · ${rows} 项` : '已交付估值');
-    }).catch(() => report('跳过：背包估值失败')).finally(() => {
+    }).catch(async () => {
+      report('跳过：背包估值失败');
+      if (input) await retainFailure?.(current.file, input, '背包估值失败');
+    }).finally(() => {
       const next = pending;
       pending = null;
       job = null;
