@@ -54,17 +54,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # 已知抖动：Windows 上 `node --test` 偶发
-      #   "Unable to deserialize cloned data due to invalid or unsupported version"
-      # —— 挂在**文件名**上（子进程 IPC 反序列化失败），里面的子测试其实全绿，
-      # 同一份代码重跑就过。不是业务代码的问题，所以允许重跑一次；
-      # 真失败（断言红）两次都会红，不会被这里掩盖。
       - name: Unit tests
-        shell: bash
-        run: |
-          npm test && exit 0
-          echo "::warning::第一次跑挂了，重跑一次（Node 测试运行器的已知 IPC 抖动）"
-          npm test
+        run: npm test
 
       - name: Offline pipeline simulation
         run: npm run simulate

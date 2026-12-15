@@ -36,7 +36,6 @@ class QuestLogWatcher extends EventEmitter {
     this.activeSessions = new Set();
     this.pendingMode = new Map();
     this.firstTimestamp = null;
-    this.dirCache = null;
     this.nextFile = 0;
     this.diagnostic = emptyQuestLogDiagnostic();
   }
@@ -75,11 +74,8 @@ class QuestLogWatcher extends EventEmitter {
 
   sessionDirs() {
     if (!this.root) return [];
-    const { mtimeMs } = fs.statSync(this.root);
-    if (this.dirCache && this.dirCache.mtimeMs === mtimeMs) return this.dirCache.list;
-    const list = listSessionDirs(this.root);
-    this.dirCache = list.some((d) => !d.version) ? null : { mtimeMs, list };
-    return list;
+    // Windows can expose an unchanged parent mtime after a new session appears.
+    return listSessionDirs(this.root);
   }
 
   latestSession() {

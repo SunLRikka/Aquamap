@@ -191,6 +191,7 @@ function usingRoot(fn) {
 
 test('四个同日会话切换，上一会话迟到事件与新会话轮转均能增量读取', () => usingRoot(root => {
   const sessions = ['17-38-36', '19-58-09', '20-06-20', '20-40-07'];
+  const directoryTime = new Date('2026-02-01T12:00:00Z');
   const events = [];
   const watcher = new QuestLogWatcher(root, batch => events.push(...batch));
   let previous;
@@ -199,6 +200,8 @@ test('四个同日会话切换，上一会话迟到事件与新会话轮转均�
     const file = path.join(ses, 'push-notifications_000.log');
     fs.writeFileSync(file, note(i + 1));
     if (previous) fs.appendFileSync(previous, note(i + 10));
+    // 模拟 Windows 连续建目录时，监听之间观察到相同的根目录修改时间。
+    fs.utimesSync(root, directoryTime, directoryTime);
     watcher.scan();
     assert.equal(watcher.getDiagnosticSnapshot().session, path.basename(ses));
     assert.equal(watcher.getDiagnosticSnapshot().filePath, file);
