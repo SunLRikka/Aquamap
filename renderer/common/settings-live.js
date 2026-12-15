@@ -21,7 +21,6 @@ export const LIVE_FIELDS = [
   { sel: '#set-update-proxy', path: 'updateProxyMode', kind: 'str' },
   { sel: '#set-update-address', path: 'updateProxyAddress', kind: 'str' },
   { sel: '#set-update-acceleration', path: 'updateAcceleration', kind: 'bool' },
-  { sel: '#set-update-mirror', path: 'updateCustomMirror', kind: 'str' },
   // ---- 目录（文本：失焦/回车生效）----
   { sel: '#set-logs', path: 'logsPath', kind: 'str' },
   { sel: '#set-shots', path: 'screenshotsPath', kind: 'str' },
@@ -129,7 +128,7 @@ export const LIVE_ACTIONS = [
   '#set-logs-pick', '#set-logs-open', '#set-shots-pick', '#set-shots-open',
   '#set-ocr-capture', '#quest-reset', '#story-reset',
   '#set-mini-hotkey-capture',
-  '#settings-about', '#price-clear', '#price-search', '#price-filter', '#price-mode', '#show-trader',
+  '#settings-about', '#price-clear', '#price-search', '#price-filter', '#price-mode', '#price-add', '#price-value', '#price-save', '#show-trader',
   '#settings-player-status', '#settings-close',
   '#room-test', '#room-connect', '#room-disconnect',
   // 成员颜色与动态队友列表共用 map.js 的校验和即时预览。

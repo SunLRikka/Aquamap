@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('state', h);
     return () => ipcRenderer.removeListener('state', h);
   },
+  getUpdateMirrors: () => ipcRenderer.invoke('update:mirrors'),
+  getConfigDefaults: () => ipcRenderer.invoke('config:defaults'),
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   // 诊断日志（写进 userData/app.log）。用于"缩放记不住"这类只在真实操作中复现的问题。

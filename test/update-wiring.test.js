@@ -51,7 +51,9 @@ test('版本操作独立于设置和表单提交，关于页订阅检查与下�
     assert.ok(!settings.includes(`id="${id}"`));
   }
   assert.ok(!about.includes('<form'));
-  assert.ok(settings.includes('id="update-proxy-status"'));
+  assert.ok(about.includes('id="update-proxy-status"'));
+  assert.ok(about.includes('id="update-mirror-rows"'));
+  assert.ok(!settings.includes('id="update-proxy-status"'));
   assert.match(RENDERER, /api.onUpdateState[\s\S]{0,180}#about-dialog/);
 });
 
@@ -163,4 +165,12 @@ test('LICENSE 的版权行保持上游署名（不能改成自己的名字）', 
   const LICENSE = read('LICENSE');
   assert.ok(/Copyright \(c\) 20\d\d NepPure/.test(LICENSE),
     'MIT 协议要求保留原始版权声明，二次开发不能把它换成自己的名字');
+});
+
+test('关于页和 LICENSE 列出相同的第三方声明及来源地址', () => {
+  const notice = read('LICENSE').split('第三方数据与素材说明')[1];
+  const expected = notice.split(/\r?\n/).filter(line => line.startsWith('- ')).map(line => line.slice(2));
+  const html = HTML.split('id="third-party-sources">')[1].split('</ul>')[0];
+  const actual = [...html.matchAll(/<li>(.*?)<\/li>/g)].map(([, line]) => line.replace(/<a href="([^"]+)">来源<\/a>/g, '$1'));
+  assert.deepStrictEqual(actual, expected);
 });

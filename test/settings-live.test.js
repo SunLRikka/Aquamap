@@ -68,7 +68,8 @@ test('设置页的每个控件都有归宿（LIVE_FIELDS 或 LIVE_ACTIONS）', (
 
     // 反向：映射表里的选择器必须在 HTML 里真实存在（改名了要一起改）
     const idSet = new Set([...uniq, ...buttons, 'settings-dialog']);
-    const dangling = LIVE_FIELDS.map((f) => f.sel.replace(/^#/, '')).filter((id) => !idSet.has(id));
+    const dangling = LIVE_FIELDS.map((f) => f.sel.replace(/^#/, '')).filter((id) =>
+      !idSet.has(id) && !(id.startsWith('set-update-') && html.slice(html.indexOf('id="about-dialog"')).includes(`id="${id}"`)));
     assert.deepStrictEqual(dangling, [], `LIVE_FIELDS 里这些控件在设置页找不到：${dangling.join(', ')}`);
     const danglingActions = [...actions].filter((id) => !idSet.has(id));
     assert.deepStrictEqual(danglingActions, [], `LIVE_ACTIONS 里这些控件在设置页找不到：${danglingActions.join(', ')}`);

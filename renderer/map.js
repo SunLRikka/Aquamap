@@ -1,3 +1,5 @@
+import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './common/item-search.js';
+import { bindUpdateMirrors } from './common/update-mirrors-ui.js';
 import { zoneLabel } from './common/zone-names.js';
 import { appendWikiButtons, wikiLinks } from './common/wiki-links.js';
 import { bindNameSchemes } from './common/name-schemes-ui.js';
@@ -268,11 +270,11 @@ async function init() {
     if (!dialog.open) openSettings();
     showSettingsPage(dialog, 'value');
     $('#price-mode').value = normMode(mode);
-    $('#price-filter').value = 'all';
-    $('#price-search').value = itemId;
+    $('#price-filter').checked = false;
+    $('#price-picker').hidden = false;
     $('#price-editor').open = true;
-    await renderManualPrices();
-    requestAnimationFrame(() => $('#price-rows input')?.select());
+    await renderManualPrices(itemId);
+    $('#price-value').select();
   });
   const settingsDialog = $('#settings-dialog');
   for (const button of settingsDialog.querySelectorAll('[data-settings-page]')) {
@@ -990,6 +992,12 @@ function bindMascots() {
 }
 
 function openAbout() {
+  const c = state.cfg;
+  $('#set-update-proxy').value = c.updateProxyMode || 'system';
+  $('#set-update-address').hidden = c.updateProxyMode !== 'manual';
+  $('#set-update-address').value = c.updateProxyAddress || '';
+  $('#set-update-acceleration').checked = c.updateAcceleration !== false;
+  mirrorSettings.refresh();
   syncMascots();
   const st = state.applyState || {};
   const ver = st.appVersion || '';
@@ -1158,11 +1166,6 @@ async function clearSettingsStory() {
 
 function openSettings() {
   const c = state.cfg;
-  $('#set-update-proxy').value = c.updateProxyMode || 'system';
-  $('#set-update-address').hidden = c.updateProxyMode !== 'manual';
-  $('#set-update-address').value = c.updateProxyAddress || '';
-  $('#set-update-acceleration').checked = c.updateAcceleration !== false;
-  $('#set-update-mirror').value = c.updateCustomMirror || '';
   $('#set-logs').value = c.logsPath || '';
   // 首次进入且所有候选日志目录都不存在时，logsPath 是空的 —— 明确告诉用户要手动设
   const needLogs = $('#set-logs-need');
@@ -1604,7 +1607,7 @@ function applyControlNow(sel) {
   const el = $(sel);
   if (!field || !el) return null;
   const value = readLiveValue(field, el);
-  if (['#set-update-proxy', '#set-update-address', '#set-update-mirror'].includes(sel)) $('#update-proxy-status').textContent = '';
+  if (['#set-update-proxy', '#set-update-address'].includes(sel)) $('#update-proxy-status').textContent = '';
   if (sel === '#set-update-proxy') $('#set-update-address').hidden = value !== 'manual';
   if (sel === '#set-update-address' && value) {
     try {
@@ -1627,14 +1630,6 @@ function applyControlNow(sel) {
     return value;
   }
   const patch = patchFor(field, el);
-  if (sel === '#set-update-mirror') {
-    api.setConfig(patch).then(() => {
-      state.cfg = mergeSettings(state.cfg, patch);
-    }).catch(() => {
-      $('#update-proxy-status').textContent = '镜像前缀必须为 HTTPS 地址，且不能包含账号、端口、查询参数或片段';
-    });
-    return value;
-  }
   state.cfg = mergeSettings(state.cfg, patch);
   applyPatchToViews(patch);
   api.setConfig(patch).catch(() => {});
@@ -1750,57 +1745,183 @@ async function renderHideoutLevels() {
 }
 
 let priceCatalog;
-async function saveManualPrices(backpackPrices) {
-  await api.setConfig({ backpackPrices });
-  state.cfg.backpackPrices = backpackPrices;
-  renderManualPrices();
+let selectedPriceItem;
+let priceWrite = Promise.resolve();
+
+function saveManualPrices(change) {
+  priceWrite = priceWrite.catch(() => {}).then(async () => {
+    const backpackPrices = change(state.cfg.backpackPrices || {});
+    await api.setConfig({ backpackPrices });
+    state.cfg.backpackPrices = backpackPrices;
+    await renderManualPrices();
+  }).catch(error => { $('#price-status').textContent = error.message; });
 }
-async function renderManualPrices() {
-  if (!$('#price-editor').open) return;
-  priceCatalog ||= fetch('app://data/economy-dump.json').then(res => res.json()).then(data => data.items);
-  const items = await priceCatalog;
-  const mode = $('#price-mode').value;
-  const filter = $('#price-filter').value;
-  const search = $('#price-search').value.trim().toLowerCase();
-  const recent = lastMainState?.recentBackpack;
-  const ids = new Set(recent?.mode === mode ? recent.ids : []);
-  const saved = state.cfg.backpackPrices?.[mode] || {};
-  const root = $('#price-rows');
-  root.replaceChildren();
-  const matches = items.filter(item => (filter === 'all' || (filter === 'recent' ? ids.has(item.id) : saved[item.id])) &&
-    [item.id, item.short, item.name, item.nameEn].join(' ').toLowerCase().includes(search));
-  if (!matches.length) root.textContent = '暂无匹配物品，可切到「全部」搜索。';
-  for (const item of matches.slice(0, 80)) {
-    const row = document.createElement('div');
-    row.innerHTML = `<span>${escapeHtml(item.name || item.short)}</span><input aria-label="卢布单价" type="number" min="1" max="999999999" step="1"><button type="button">保存</button><button type="button">删除</button>`;
-    const input = row.querySelector('input');
-    input.value = saved[item.id] || '';
-    input.addEventListener('keydown', event => {
-      if (event.key === 'Enter') { event.preventDefault(); row.querySelector('button').click(); }
-    });
-    const update = price => {
-      const values = { ...state.cfg.backpackPrices?.[mode] };
-      if (price) values[item.id] = price;
-      else delete values[item.id];
-      saveManualPrices({ ...state.cfg.backpackPrices, [mode]: values });
-    };
-    row.querySelector('button').onclick = () => { if (input.value && input.reportValidity()) update(input.valueAsNumber); };
-    row.lastElementChild.disabled = !saved[item.id];
-    row.lastElementChild.onclick = () => update(null);
-    root.append(row);
+
+function updateManualPrice(mode, id, price) {
+  return saveManualPrices(existing => {
+    const values = { ...existing[mode] };
+    if (price === null) delete values[id];
+    else values[id] = price;
+    return { ...existing, [mode]: values };
+  });
+}
+
+function priceItemLabel(item) {
+  const label = document.createElement('span');
+  label.className = 'price-item';
+  if (item?.icon && /^[a-zA-Z0-9_.-]+$/.test(item.icon)) {
+    const icon = document.createElement('img');
+    icon.alt = '';
+    icon.loading = 'lazy';
+    icon.src = 'app://data/item-icons/' + item.icon;
+    icon.onerror = () => { icon.hidden = true; };
+    label.append(icon);
   }
-  if (matches.length > 80) root.append(`前 80 / ${matches.length} 件，请缩小搜索范围`);
+  label.append(item?.name || item?.short || item?.nameEn || item?.id || '');
+  return label;
 }
+
+function selectPriceItem(item) {
+  selectedPriceItem = item;
+  $('#price-selection').hidden = !item;
+  if (!item) return;
+  $('#price-selected').replaceChildren(priceItemLabel(item));
+  $('#price-value').value = state.cfg.backpackPrices?.[$('#price-mode').value]?.[item.id] || '';
+  $('#price-value').focus();
+}
+
+async function renderManualPrices(pickId) {
+  if (!$('#price-editor').open) return;
+  try {
+    priceCatalog ||= fetch('app://data/economy-dump.json').then(res => res.json())
+      .then(data => ({ items: data.items, byId: new Map(data.items.map(item => [item.id, item])) }))
+      .catch(error => { priceCatalog = null; throw error; });
+    const { items, byId } = await priceCatalog;
+    const mode = $('#price-mode').value;
+    const saved = state.cfg.backpackPrices?.[mode] || {};
+    const root = $('#price-rows');
+    const rows = Object.entries(saved).map(([id, price]) => [byId.get(id) || { id }, price]);
+    rows.sort(([a], [b]) => (a.name || a.id).localeCompare(b.name || b.id, 'zh-CN'));
+    root.replaceChildren();
+    if (!rows.length) root.textContent = '当前模式还没有手动价。';
+    for (const [item, price] of rows) {
+      const row = document.createElement('div');
+      row.className = 'price-row';
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.append(priceItemLabel(item));
+      edit.onclick = () => {
+        $('#price-picker').hidden = false;
+        selectPriceItem(item);
+        renderManualPrices();
+      };
+      const value = document.createElement('span');
+      value.textContent = Number(price).toLocaleString('zh-CN') + ' ₽';
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '恢复自动价';
+      remove.onclick = () => {
+        if (selectedPriceItem?.id === item.id) selectPriceItem(null);
+        updateManualPrice(mode, item.id, null);
+      };
+      row.append(edit, value, remove);
+      root.append(row);
+    }
+    if ($('#price-picker').hidden) return;
+    const query = queryTokens($('#price-search').value);
+    const recent = lastMainState?.recentBackpack;
+    const recentOnly = $('#price-filter').checked;
+    const recentIds = new Set(recent?.mode === mode ? recent.ids : []);
+    const results = $('#price-results');
+    results.replaceChildren();
+    if (query.length || recentOnly) {
+      const matches = items.filter(item => (!recentOnly || recentIds.has(item.id)) &&
+        matchFields(item, ITEM_SEARCH_KEYS, query)).slice(0, 30);
+      for (const item of matches) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.append(priceItemLabel(item));
+        button.onclick = () => selectPriceItem(item);
+        results.append(button);
+      }
+      if (!matches.length) results.textContent = '没有匹配的物品。';
+    }
+    if (pickId && byId.has(pickId)) selectPriceItem(byId.get(pickId));
+  } catch (error) {
+    $('#price-status').textContent = '物品资料读取失败：' + error.message;
+  }
+}
+
+const mirrorSettings = bindUpdateMirrors(document, api);
+
+async function resetDisplayControls(fields) {
+  const defaults = await api.getConfigDefaults();
+  const patch = {};
+  for (const field of fields) {
+    const value = field.path.split('.').reduce((obj, key) => obj?.[key], defaults);
+    if (value === undefined) continue;
+    setPath(patch, field.path, value);
+    clearTimeout(liveTimers.get(field.sel));
+    liveTimers.delete(field.sel);
+  }
+  await api.setConfig(patch);
+  state.cfg = mergeSettings(state.cfg, patch);
+  applyPatchToViews(patch);
+  for (const field of fields) {
+    const el = $(field.sel);
+    const value = field.path.split('.').reduce((obj, key) => obj?.[key], patch);
+    if (value === undefined) continue;
+    if (el.type === 'checkbox') el.checked = Boolean(value);
+    else el.value = value ?? '';
+  }
+  syncRangeVals();
+}
+
 function bindLiveSettings() {
-  $('#price-editor').ontoggle = () => { if ($('#price-editor').open) renderManualPrices(); else $('#price-rows').replaceChildren(); };
-  for (const id of ['price-filter', 'price-search', 'price-mode']) $('#' + id).oninput = renderManualPrices;
-  $('#price-clear').onclick = () => {
-    if (confirm('清空所有模式的手动单价？此操作无法撤销。')) saveManualPrices({ pve: {}, regular: {}, pvps: {} });
+  $('#price-editor').ontoggle = () => { if ($('#price-editor').open) renderManualPrices(); };
+  $('#price-add').onclick = () => {
+    $('#price-picker').hidden = !$('#price-picker').hidden;
+    if (!$('#price-picker').hidden) $('#price-search').focus();
+    renderManualPrices();
   };
+  for (const id of ['price-filter', 'price-search', 'price-mode']) $('#' + id).oninput = () => {
+    selectPriceItem(null);
+    renderManualPrices();
+  };
+  $('#price-save').onclick = () => {
+    const input = $('#price-value');
+    const price = input.valueAsNumber;
+    if (selectedPriceItem && Number.isSafeInteger(price) && input.reportValidity()) {
+      updateManualPrice($('#price-mode').value, selectedPriceItem.id, price);
+    }
+  };
+  $('#price-value').onkeydown = event => {
+    if (event.key === 'Enter') { event.preventDefault(); $('#price-save').click(); }
+  };
+  $('#price-clear').onclick = () => {
+    if (confirm('清空所有模式的手动单价？此操作无法撤销。')) {
+      selectPriceItem(null);
+      saveManualPrices(() => ({ pve: {}, regular: {}, pvps: {} }));
+    }
+  };
+  const reset = fields => resetDisplayControls(fields).catch(error => alert('恢复默认失败：' + error.message));
+  for (const card of document.querySelectorAll('#settings-dialog .settings-card')) {
+    const fields = LIVE_FIELDS.filter(field => $(field.sel)?.closest('.settings-card') === card);
+    if (!fields.some(field => ['range', 'number'].includes($(field.sel).type))) continue;
+    const header = card.querySelector('h3');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'settings-card-reset';
+    button.textContent = '恢复默认';
+    button.onkeydown = event => event.stopPropagation();
+    button.onclick = event => { event.stopPropagation(); reset(fields); };
+    header.append(button);
+  }
   for (const el of document.querySelectorAll('#settings-dialog input[type=range]')) {
-    if (el.nextElementSibling && el.nextElementSibling.classList.contains('range-val')) continue;
     const b = document.createElement('b');
     b.className = 'range-val';
+    b.title = '双击恢复默认';
+    b.ondblclick = event => { event.preventDefault(); reset([fieldOf('#' + el.id)]); };
     el.insertAdjacentElement('afterend', b);
     el.addEventListener('input', () => updateRangeVal(el));
   }
@@ -2142,7 +2263,7 @@ async function applyMainState(s) {
   }
   const recentChanged = s.recentBackpack && JSON.stringify(lastMainState?.recentBackpack) !== JSON.stringify(s.recentBackpack);
   lastMainState = s;
-  if (recentChanged && $('#price-filter').value === 'recent') renderManualPrices();
+  if (recentChanged && $('#price-filter').checked) renderManualPrices();
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;
   if (hasConfig) {
     if (s.config.nameSchemes !== undefined && JSON.stringify(state.cfg.nameSchemes) !== JSON.stringify(s.config.nameSchemes)) {

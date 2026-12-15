@@ -26,15 +26,13 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 const { foldText } = require('../src/search-fold.js');
 
 /**
- * 从 renderer/library.js 里把搜索那四个纯函数抠出来跑。
- * （library.js 是 ESM 且模块顶层就摸 DOM，直接 import 会炸，只能切片求值。）
+ * 注入 foldText，以便核对折叠调用次数。
  */
 function loadSearchHelpers() {
-  const js = read('renderer/library.js');
+  const js = read('renderer/common/item-search.js');
   const start = js.indexOf('function queryTokens(');
-  const end = js.indexOf('/* ====', start);
-  assert.ok(start > 0 && end > start, '抠不到 queryTokens..matchFields 这段');
-  const src = js.slice(start, end);
+  assert.ok(start > 0, '找不到 queryTokens');
+  const src = js.slice(start).replace(/^export /gm, '');
   // eslint-disable-next-line no-new-func
   const factory = new Function('foldText', `${src}\nreturn { queryTokens, matchText, foldedFields, matchFields, FOLDED_FIELDS };`);
   return factory(foldText);
@@ -69,11 +67,11 @@ test('折叠值确实被缓存：同一件物品第二次查询不再调 foldTex
   const it = { name: '柯尔特 M4A1', short: 'M4A1', id: '544a16dc', nameEn: 'Colt M4A1', shortEn: 'M4A1' };
   let calls = 0;
   // 换一份带计数的 foldText 重新求值，才能数到调用次数
-  const js = read('renderer/library.js');
+  const js = read('renderer/common/item-search.js');
   const start = js.indexOf('function queryTokens(');
-  const end = js.indexOf('/* ====', start);
+  const src = js.slice(start).replace(/^export /gm, '');
   // eslint-disable-next-line no-new-func
-  const counting = new Function('foldText', `${js.slice(start, end)}\nreturn { queryTokens, foldedFields };`)(
+  const counting = new Function('foldText', `${src}\nreturn { queryTokens, foldedFields };`)(
     (s) => { calls += 1; return foldText(s); },
   );
   const q = counting.queryTokens('m4a1'); // 1 次（查询串自己折一次）
@@ -93,7 +91,7 @@ test('折叠值确实被缓存：同一件物品第二次查询不再调 foldTex
 
 test('资料库热路径都走 matchFields（物品/钥匙/弹药/装备/转卖/收藏品）', () => {
   const js = read('renderer/library.js');
-  assert.match(js, /const ITEM_SEARCH_KEYS = \['name', 'short', 'id', 'nameEn', 'shortEn'\];/, '物品搜索字段表没抽出来');
+  assert.match(read('renderer/common/item-search.js'), /const ITEM_SEARCH_KEYS = \['name', 'short', 'id', 'nameEn', 'shortEn'\];/, '物品搜索字段表没抽出来');
   const hits = (js.match(/matchFields\(/g) || []).length;
   assert.ok(hits >= 6, `只有 ${hits} 处用 matchFields（物品/钥匙/弹药/装备/转卖/收藏品至少 6 处）`);
   // 每件物品 5 字段的老长链必须全部换掉

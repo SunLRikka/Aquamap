@@ -584,6 +584,20 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .settings-danger button { min-width: 114px; padding: 7px 12px; }
 .settings-danger button:hover { border-color: #fb7185; background: rgba(244,63,94,.28); }
 #settings-reset-status:not(:empty) { margin-top: 14px; font-size: 13px; color: var(--text); }
+.settings-card-reset { float: right; font-size: 12px; padding: 2px 8px; font-weight: 400; }
+.range-val[title] { cursor: pointer; }
+.update-network { margin: 10px 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: rgba(0,0,0,.15); }
+.update-network h4, #price-editor h4 { margin: 10px 0 5px; }
+.mirror-row, .price-row, .price-toolbar { display: flex; align-items: center; gap: 8px; margin: 5px 0; flex-wrap: wrap; }
+.mirror-row input[type=text] { flex: 1 1 155px; min-width: 0; }
+.mirror-row code { overflow-wrap: anywhere; }
+.price-item { display: inline-flex; align-items: center; gap: 6px; text-align: left; }
+.price-item img { width: 27px; height: 27px; object-fit: contain; }
+.price-row > button:first-child { margin-right: auto; }
+.price-results { display: grid; max-height: 210px; overflow: auto; gap: 3px; }
+.price-results button { text-align: left; }
+#price-value { max-width: 120px; }
+.price-toolbar[hidden] { display: none; }
 @media (max-width: 760px) {
   #settings-dialog { padding-inline: 12px; }
   .settings-panel[data-settings-panel="levels"] .settings-grid, .settings-panel .room-row { grid-template-columns: 1fr; }
@@ -2322,8 +2336,6 @@ body.bigmap #bigmap-floors button.active {
 
 .quest-row-color.show { width: 20px; display: grid; place-items: center; color: #081522; font-weight: bold; font-size: 11px; }
 #price-rows { overflow: auto; max-height: 240px; margin: 8px 0; }
-#price-rows > div { display: grid; grid-template-columns: 1fr 110px auto auto; gap: 4px; align-items: center; margin: 3px; }
-#price-rows input { width: 100%; min-width: 0; }
 
 #settings-player-inline fieldset { min-width: 0; border: 1px solid #355068; padding: 7px; }
 #settings-player-inline h2 { font-size: 14px; }

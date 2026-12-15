@@ -86,11 +86,12 @@ test('用户报的两条查询都能命中（拿真实数据跑）', async () =>
 
 test('资料库接线：搜索一律走 foldText', () => {
   const js = read('renderer/library.js');
+  const search = read('renderer/common/item-search.js');
   assert.match(js, /import \{ foldText \} from '\.\/common\/search-fold\.js'/, 'library.js 没引入 foldText');
   // 查询串拆成"折叠后的词数组"，matchText 要求每个词都出现
-  assert.match(js, /function queryTokens\(raw\) \{/, '没有 queryTokens（多词查询）');
-  assert.match(js, /for \(const w of q\) if \(t\.indexOf\(w\) < 0\) return false;/, 'matchText 没做"每个词都要命中"');
-  assert.match(js, /const t = foldText\(text\);/, 'matchText 没折叠文本');
+  assert.match(search, /function queryTokens\(raw\) \{/, '没有 queryTokens（多词查询）');
+  assert.match(search, /for \(const w of q\) if \(t\.indexOf\(w\) < 0\) return false;/, 'matchText 没做"每个词都要命中"');
+  assert.match(search, /const t = foldText\(text\);/, 'matchText 没折叠文本');
   // 每个页签的查询串都要拆词（漏一个页签就会出现"这个页签搜不到"）
   const folded = (js.match(/const q = queryTokens\(state\.q\);/g) || []).length;
   // 仪式圈独立为配方工具，其他搜索页仍共用折叠、分词。

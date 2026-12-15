@@ -25,9 +25,12 @@ SOFTWARE.
 
 第三方数据与素材说明（Third-party data & assets）
 
-- 游戏本体、地图底图、物品图标、赛季文件及位置参考截图的著作权归 Battlestate Games 及
-  各自权利人所有；本项目仅作学习与离线自用，不含任何游戏客户端文件。
-- 地图点位数据快照来自社区项目 tarkov.dev / the-hideout（底图源于
-  https://github.com/the-hideout/tarkov-dev-svg-maps，遵循其原始许可）。
-- 中文数据与赛季文件刷点快照取自 kaedeori 站点的公开只读接口。
-- 如需在其它项目中使用上述素材，请自行确认并遵守上游许可。
+- 《逃离塔科夫》及游戏衍生素材的权利归 Battlestate Games 和各自权利人。本项目为独立社区工具，未经 Battlestate Games 认可或背书。
+- Aquamap 与 tarkov-offline-map 是 SunMap 的上游源码项目。 https://github.com/Watermiao1/Aquamap
+- tarkov.dev / The Hideout 提供地图点位、物品、任务和经济资料。地图 SVG 另见 tarkov-dev-svg-maps 的上游许可。 https://github.com/the-hideout/tarkov-dev-svg-maps
+- kaedeori 提供中文数据、地图配置与瓦片、图标、头像及赛季文件点位和参考截图。 https://member.kaedeori.com/
+- 逃离塔科夫中文 Wiki 提供任务和剧情说明、条件、攻略与截图，以及地图、Boss、撤离点和赛季特质资料。 https://www.eftarkov.com/
+- 英文 Escape from Tarkov Wiki 提供撤离条件参考和英文条目链接。 https://escapefromtarkov.fandom.com/wiki/Escape_from_Tarkov_Wiki
+- 客户端与房间服务使用 Electron、Socket.IO、ws、uiohook-napi 和其依赖。构建工具与依赖版本见各自锁文件。
+- 截图识别使用 PP-OCRv5 模型和字典。ONNX 模型经 RapidOCR 分发，字典源自 PaddleOCR。OCR 运行时使用 ONNX Runtime、OpenCV / OpenCvSharp 和 Clipper2，旧版辅助程序也使用 PaddleOCR。Windows 包附带 Microsoft .NET 运行时与 Visual C++ Redistributable，许可证和通知见包内 OCR 第三方通知。
+- MIT 授权适用于本项目源码。第三方代码、模型、Wiki 内容与游戏素材分别适用其上游许可或权利条款。再次使用第三方内容时请依据各来源的适用许可。

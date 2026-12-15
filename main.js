@@ -2968,8 +2968,8 @@ function isGroupScale(n) {
   return n === 0.5 || (Number.isInteger(n) && n >= 1 && n <= 4);
 }
 
-function loadSettings() {
-  const defaults = {
+function settingsDefaults() {
+  return {
     // 全新安装时日志目录留空：先按 detectGameDirs() 轮询，全都没有就保持空，
     // 设置页显示「需要手动设置」。截图目录按用户要求固定给 Documents 下那个。
     logsPath: '',
@@ -3198,6 +3198,10 @@ function loadSettings() {
       shareQuests: true,        // 共享我勾选的任务（服务端支持能力协商时才发）
     },
   };
+}
+
+function loadSettings() {
+  const defaults = settingsDefaults();
   let merged = defaults;
   try {
     const raw = stripRetiredSettings(readJsonFile(SETTINGS_FILE));
@@ -7396,6 +7400,7 @@ async function checkForUpdates(opts = {}) {
       allowPrerelease: !!settings.autoUpdatePrerelease,
       acceleration: settings.updateAcceleration !== false,
       customMirror: settings.updateCustomMirror,
+      mirrors: settings.updateMirrors,
       requireSignature: true,
     });
     update.checking = false;
@@ -7468,6 +7473,7 @@ async function downloadUpdate(version) {
     const res = await updateCheck.downloadRelease(r, dest, app.isPackaged ? path.dirname(process.execPath) : null, {
       acceleration: settings.updateAcceleration !== false,
       customMirror: settings.updateCustomMirror,
+      mirrors: settings.updateMirrors,
       onMirrorFallback: (host, error) => appLog(`[update] 下载源 ${host} 失败：${error}`),
       ...await updateTransport(settings.updateProxyMode, settings.updateProxyAddress),
       signal: update.controller.signal,
@@ -7700,6 +7706,11 @@ function setupIpc() {
   // 要等到"下一个状态事件"才会出现 —— 队友不动、你也不按截图键，那就一直空着。
   ipcMain.handle('state:get', () => ({ ...state, config: settings, room: room ? room.snapshot() : null, ...envFields() }));
   ipcMain.handle('config:get', () => settings);
+  ipcMain.handle('config:defaults', () => settingsDefaults());
+  ipcMain.handle('update:mirrors', () => ({
+    rows: updateCheck.configuredMirrors(settings.updateMirrors, settings.updateCustomMirror),
+    defaults: updateCheck.defaultMirrors(),
+  }));
   // 渲染层诊断日志：像"缩放记不住"这种只发生在真实操作里的问题，光读代码猜不出来，
   // 让渲染层把关键节点打到 app.log（主窗口日志，出问题直接看这一个文件）。
   ipcMain.on('app:log', (_e, msg) => {
@@ -7710,7 +7721,7 @@ function setupIpc() {
     if (Object.hasOwn(patch || {}, 'updateProxyAddress') && patch.updateProxyAddress) {
       updateCheck.proxyConfig('manual', patch.updateProxyAddress);
     }
-    if (Object.hasOwn(patch || {}, 'updateCustomMirror')) updateCheck.mirrorPrefix(patch.updateCustomMirror);
+    if (Object.hasOwn(patch || {}, 'updateMirrors')) patch = { ...patch, updateMirrors: updateCheck.normalizeMirrors(patch.updateMirrors) };
     const tStart = Date.now();
     // 识物开关要**立即**生效（用户 2026-11-26）：关掉就杀进程，打开就重新启动。
     // 小地图换屏（用户 2026-11-26）：选完立刻把窗口挪到目标显示器的默认位置

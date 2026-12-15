@@ -66,7 +66,7 @@ const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 function mirrorPrefix(value) {
   if (!value) return '';
   let url;
-  try { url = new URL(value); } catch { throw new Error('invalid-mirror'); }
+  try { url = new URL(typeof value === 'string' ? value.trim() : value); } catch { throw new Error('invalid-mirror'); }
   if (typeof value !== 'string' || value.length > 256 || url.protocol !== 'https:' ||
       url.username || url.password || url.port || url.search || url.hash || !url.hostname.includes('.')) {
     throw new Error('invalid-mirror');
@@ -74,11 +74,36 @@ function mirrorPrefix(value) {
   return url.href.replace(/\/?$/, '/');
 }
 
+function normalizeMirrors(value) {
+  if (!Array.isArray(value) || value.length > 20) throw new Error('invalid-mirror-list');
+  const entries = new Map();
+  for (const row of value) {
+    const url = mirrorPrefix(row?.url);
+    if (!url || typeof row.enabled !== 'boolean' || ALLOWED_HOSTS.has(new URL(url).hostname)) {
+      throw new Error('invalid-mirror');
+    }
+    if (!entries.has(url)) entries.set(url, { url, enabled: row.enabled });
+  }
+  return [...entries.values()];
+}
+
+function defaultMirrors() {
+  return MIRROR_PREFIXES.map(url => ({ url, enabled: true }));
+}
+
+function configuredMirrors(value, legacy) {
+  if (Array.isArray(value)) return normalizeMirrors(value);
+  try {
+    const custom = mirrorPrefix(legacy);
+    if (custom) return normalizeMirrors([{ url: custom, enabled: true }, ...defaultMirrors()]);
+  } catch {}
+  return defaultMirrors();
+}
+
 function updateSources(official, opts) {
   if (opts.acceleration === false) return [{ url: official }];
-  const custom = mirrorPrefix(opts.customMirror);
-  return [{ url: official }, ...[...new Set([custom, ...MIRROR_PREFIXES].filter(Boolean))].map(prefix =>
-    ({ url: prefix + official, mirrorOrigin: new URL(prefix).origin }))];
+  return [{ url: official }, ...configuredMirrors(opts.mirrors, opts.customMirror)
+    .filter(row => row.enabled).map(({ url }) => ({ url: url + official, mirrorOrigin: new URL(url).origin }))];
 }
 
 /**
@@ -749,7 +774,7 @@ async function downloadRelease(release, dest, root, opts = {}) {
 }
 
 module.exports = {
-  proxyConfig, createUpdateTransport, downloadRelease, mirrorPrefix,
+  proxyConfig, createUpdateTransport, downloadRelease, mirrorPrefix, normalizeMirrors, configuredMirrors, defaultMirrors,
   OWNER, REPO, API_LATEST, RELEASES_PAGE,
   parseVersion, compareVersions, pickWindowsAsset, findSha256,
   normalizeRelease, checkLatest, checkHistory, downloadAsset, verifyFile,

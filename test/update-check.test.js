@@ -329,6 +329,26 @@ test('检查更新跳过 HTML 和缺少必填字段的 JSON，使用有效的发
   assert.deepEqual(seen, ['api.github.com', 'ghfast.top', 'gh-proxy.com']);
 });
 
+test('镜像配置去重并保留停用和删除，官方源始终独立', async () => {
+  assert.deepEqual(uc.configuredMirrors([], 'https://old.example/'), []);
+  assert.equal(uc.configuredMirrors(undefined, 'https://old.example')[0].url, 'https://old.example/');
+  assert.throws(() => uc.normalizeMirrors([{ url: 'https://github.com/', enabled: false }]), /invalid-mirror/);
+  assert.deepEqual(uc.normalizeMirrors([
+    { url: ' https://example.test ', enabled: false },
+    { url: 'https://example.test/', enabled: true },
+  ]), [{ url: 'https://example.test/', enabled: false }]);
+  const seen = [];
+  await uc.checkLatest({
+    acceleration: true,
+    mirrors: [{ url: 'https://disabled.test/', enabled: false }, { url: 'https://enabled.test/', enabled: true }],
+    netFetch: async url => {
+      seen.push(new URL(url).hostname);
+      return new Response(null, { status: 502 });
+    },
+  });
+  assert.deepEqual(seen, ['api.github.com', 'enabled.test']);
+});
+
 test('新旧包同时发布时首选 SunMap，兼容旧 ZIP，排除服务端、源码和错误架构', () => {
   const old = { name: 'AquaMap-2.8.0-win-x64.zip' };
   const current = { name: 'SunMap-2.9.0-win-x64.zip' };

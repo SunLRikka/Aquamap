@@ -90,7 +90,8 @@ test('关于弹窗：版本号 / 本项目地址 / 问题反馈 / 功能简介�
 
 test('品牌入口移除旧项目链接，赞助使用本项目的爱发电页面', () => {
   for (const file of ['renderer/map.html', 'renderer/splash.html', 'package.json', 'server/package.json', '.github/workflows/build.yml']) {
-    assert.doesNotMatch(read(file), /Aqua ?Map|淼图|原项目地址|二次开发|1048014387|ifdian|Water_?miao|NepPure/i, file);
+    const contents = read(file).replace(/<ul class="about-feats" id="third-party-sources">[\s\S]*?<\/ul>/, '');
+    assert.doesNotMatch(contents, /Aqua ?Map|淼图|原项目地址|二次开发|1048014387|ifdian|Water_?miao|NepPure/i, file);
   }
   assert.match(read('.github/FUNDING.yml'), /https:\/\/ifdian\.net\/a\/SunLRikka/);
   assert.match(read('main.js'), /shell\.openExternal\('https:\/\/ifdian\.net\/a\/SunLRikka'\)/);

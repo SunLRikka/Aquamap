@@ -483,11 +483,24 @@
               <option value="lower">最新与均价取低</option><option value="low24">24 小时低价</option>
               <option value="trader">仅商人收购价</option></select></label>
             <label class="row"><input type="checkbox" id="set-prefer-manual">优先使用本模式手动单价</label>
-            <details id="price-editor"><summary>维护手动价 · 最近背包 / 全部物品</summary>
-              <select id="price-mode"><option value="pve">PVE</option><option value="regular">PVP</option><option value="pvps">赛季</option></select>
-              <select id="price-filter"><option value="recent">最近背包</option><option value="saved">已维护</option><option value="all">全部</option></select>
-              <input id="price-search" type="search" placeholder="物品名或 ID"><div id="price-rows"></div>
-              <small>每件卢布单价，保存后下次估值生效。非手动报价会与商人收购价取高。</small>
+            <details id="price-editor" open><summary>维护手动价</summary>
+              <div class="price-toolbar">
+                <select id="price-mode" aria-label="手动价模式"><option value="pve">PVE</option><option value="regular">PVP</option><option value="pvps">赛季</option></select>
+                <button id="price-add" type="button">添加／修改物品手动价</button>
+              </div>
+              <div id="price-picker" hidden>
+                <label><input id="price-filter" type="checkbox"> 仅最近背包</label>
+                <input id="price-search" type="search" aria-label="搜索物品" placeholder="搜索中文名、简称或英文名">
+                <div id="price-results" class="price-results" role="group" aria-label="物品搜索结果"></div>
+                <div id="price-selection" class="price-toolbar" hidden>
+                  <span id="price-selected"></span>
+                  <input id="price-value" aria-label="卢布单价" type="number" min="1" max="999999999" step="1">
+                  <button id="price-save" type="button">保存手动价</button>
+                </div>
+              </div>
+              <h4>已维护</h4>
+              <div id="price-rows"></div>
+              <small id="price-status" role="status"></small>
             </details>
             <label class="row" for="set-backpack-threshold">低价值阈值（₽/格） <input type="number" id="set-backpack-threshold" min="0" max="1000000" step="1000" /></label>
             <label class="row"><input type="checkbox" id="set-backpack-close-tab" /> 按 Tab 关闭估值 HUD</label>
@@ -602,17 +615,6 @@
         </section>
       </div>
 
-      <div class="upd-row" data-sec="update">
-        <label for="set-update-proxy">更新网络</label>
-        <select id="set-update-proxy"><option value="system">跟随系统代理</option><option value="manual">手动代理</option><option value="direct">直连</option></select>
-        <input type="text" id="set-update-address" aria-label="更新代理地址" placeholder="http://127.0.0.1:7897 或 socks5://主机:端口" hidden>
-      </div>
-      <span id="update-proxy-status" class="hint warn" role="status"></span>
-      <div class="upd-row" data-sec="update">
-        <label><input type="checkbox" id="set-update-acceleration"> 自动选择下载源（关闭时仅使用 GitHub 官方源）</label>
-        <label for="set-update-mirror">自定义镜像前缀</label>
-        <input type="text" id="set-update-mirror" placeholder="https://mirror.example/" maxlength="256">
-      </div>
     </form>
   </dialog>
 
@@ -654,6 +656,28 @@
             <select id="upd-versions" aria-label="选择回退版本" hidden></select>
             <button type="button" id="upd-page">打开发布页</button>
           </div>
+          <details class="update-network">
+            <summary>更新网络</summary>
+            <label class="upd-row">网络代理
+              <select id="set-update-proxy"><option value="system">跟随系统代理</option><option value="manual">自定义代理</option><option value="direct">直连</option></select>
+            </label>
+            <input type="text" id="set-update-address" aria-label="网络代理地址" placeholder="http://127.0.0.1:7897 或 socks5://主机:端口" hidden>
+            <span id="update-proxy-status" class="hint warn" role="status"></span>
+            <label class="upd-row"><input type="checkbox" id="set-update-acceleration"> 启用镜像加速</label>
+            <h4>更新下载源列表</h4>
+            <div class="mirror-row"><input type="checkbox" checked disabled aria-label="GitHub 官方源已启用"><span>GitHub 官方源</span><code>https://github.com/</code></div>
+            <div id="update-mirror-rows"></div>
+            <div class="upd-actions">
+              <button type="button" id="update-mirror-add">新增镜像</button>
+              <button type="button" id="update-mirror-reset">恢复默认</button>
+              <button type="button" id="update-mirror-save">保存列表</button>
+              <button type="button" id="update-mirror-import">导入 TXT / JSON</button>
+              <button type="button" id="update-mirror-txt">导出 TXT</button>
+              <button type="button" id="update-mirror-json">导出 JSON</button>
+              <input id="update-mirror-file" type="file" accept=".txt,.json" hidden>
+            </div>
+            <div id="update-mirror-status" class="hint" role="status"></div>
+          </details>
           <div id="upd-notes" class="upd-notes" hidden>
             <header><h4>更新内容</h4><time id="upd-date"></time></header>
             <ul id="upd-note-list"></ul>
@@ -705,11 +729,18 @@
           <span class="about-label">本项目地址</span>
           <a id="about-myrepo" href="https://github.com/SunLRikka/SunMap">github.com/SunLRikka/SunMap</a>
         </div>
-        <div class="about-row">
-          <span class="about-label">内容来源</span>
-          <span>地图与物品资料来自 <a id="about-tarkovdev" href="https://tarkov.dev">tarkov.dev</a>；
-            任务描述、攻略与截图来自 <a id="about-wiki" href="https://www.eftarkov.com">逃离塔科夫中文Wiki</a></span>
-        </div>
+        <h4>第三方数据与素材说明</h4>
+        <ul class="about-feats" id="third-party-sources">
+          <li>《逃离塔科夫》及游戏衍生素材的权利归 Battlestate Games 和各自权利人。本项目为独立社区工具，未经 Battlestate Games 认可或背书。</li>
+          <li>Aquamap 与 tarkov-offline-map 是 SunMap 的上游源码项目。 <a href="https://github.com/Watermiao1/Aquamap">来源</a></li>
+          <li>tarkov.dev / The Hideout 提供地图点位、物品、任务和经济资料。地图 SVG 另见 tarkov-dev-svg-maps 的上游许可。 <a href="https://github.com/the-hideout/tarkov-dev-svg-maps">来源</a></li>
+          <li>kaedeori 提供中文数据、地图配置与瓦片、图标、头像及赛季文件点位和参考截图。 <a href="https://member.kaedeori.com/">来源</a></li>
+          <li>逃离塔科夫中文 Wiki 提供任务和剧情说明、条件、攻略与截图，以及地图、Boss、撤离点和赛季特质资料。 <a href="https://www.eftarkov.com/">来源</a></li>
+          <li>英文 Escape from Tarkov Wiki 提供撤离条件参考和英文条目链接。 <a href="https://escapefromtarkov.fandom.com/wiki/Escape_from_Tarkov_Wiki">来源</a></li>
+          <li>客户端与房间服务使用 Electron、Socket.IO、ws、uiohook-napi 和其依赖。构建工具与依赖版本见各自锁文件。</li>
+          <li>截图识别使用 PP-OCRv5 模型和字典。ONNX 模型经 RapidOCR 分发，字典源自 PaddleOCR。OCR 运行时使用 ONNX Runtime、OpenCV / OpenCvSharp 和 Clipper2，旧版辅助程序也使用 PaddleOCR。Windows 包附带 Microsoft .NET 运行时与 Visual C++ Redistributable，许可证和通知见包内 OCR 第三方通知。</li>
+          <li>MIT 授权适用于本项目源码。第三方代码、模型、Wiki 内容与游戏素材分别适用其上游许可或权利条款。再次使用第三方内容时请依据各来源的适用许可。</li>
+        </ul>
         <p class="about-note">地图与识别可离线使用。检查更新、刷新资料与加入房间时会联网。
           本项目与 Battlestate Games 无关，游戏素材版权归 Battlestate Games 所有；
           攻略与截图版权归原站与原作者所有，本项目开源非商业。</p>
