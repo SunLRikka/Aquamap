@@ -67,7 +67,7 @@
   }
 
   function landmarkLabels(mapId, upstream, communityNames = true) {
-    if (mapId !== streetsId || communityNames === false) return upstream;
+    if (mapId !== streetsId || communityNames === false || originalNames) return upstream;
     return [
       ...upstream.map(label => {
         const alias = streetsAliases.get(label.text);
@@ -83,12 +83,20 @@
   }
 
   const bosses = {
-    reshala: '雷沙拉', knight: '骑士', partisan: '游击队员', shturman: '舒特曼',
-    sanitar: '卫生员', glukhar: '格鲁哈', killa: '基拉', tagilla: '塔吉拉',
-    kaban: '卡班', kollontay: '葛朗台', zryachiy: '灯塔守卫',
-    'cultist-priest': '邪教徒', 'shadow-of-tagilla': '塔吉拉之影',
-    'the-wedge': '楔子', rogue: '游荡者', raider: '掠夺者', 'black-div': '黑色军团',
+    reshala: 'Reshala', knight: 'Knight', partisan: 'Partisan', shturman: 'Shturman',
+    sanitar: 'Sanitar', glukhar: 'Glukhar', killa: 'Killa', tagilla: 'Tagilla',
+    kaban: 'Kaban', kollontay: 'Kollontay', zryachiy: 'Zryachiy',
+    'cultist-priest': '邪教徒祭司', 'shadow-of-tagilla': 'Shadow of Tagilla',
+    'the-wedge': 'The Wedge', rogue: '游荡者', raider: '掠夺者', 'black-div': '黑色军团',
     af: '俄军', 'terminal-boss': '随机 Boss',
+  };
+  // These Chinese titles appear as page titles in data/wiki-boss-details.json.
+  const chineseBosses = {
+    'cultist-priest': '邪教徒祭司', rogue: '游荡者', raider: '掠夺者', 'black-div': '黑色军团', af: '俄军',
+  };
+  const englishBosses = {
+    'cultist-priest': 'Cultist Priest', rogue: 'Rogue', raider: 'Scav Raider',
+    'black-div': 'Black Division', af: 'Armed Forces',
   };
   const wikiBossKeys = {
     ...Object.fromEntries(Object.keys(bosses).map(key => [key, key])),
@@ -100,20 +108,120 @@
     return Object.hasOwn(wikiBossKeys, key) ? wikiBossKeys[key] : null;
   }
 
-  function bossName(key, fallback, communityNames = true) {
-    const id = wikiBossKey(key);
-    return (communityNames && id ? bosses[id] : null) || fallback || bosses[id] || key || 'Boss';
+  const entryLimit = 1000;
+  const textLimit = 160000;
+  const valueLimit = 48;
+  const schemeLimit = 12;
+  const banned = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}<>&]/u;
+  const entryKey = /^(?:boss\/[a-z0-9][a-z0-9-]{0,79}|task\/[a-z0-9][a-z0-9_-]{0,79}|place\/[a-z0-9-]{1,64}(?:\/[^\u0000-\u0020=]{1,600})?)$/;
+  let activeNames = new Map();
+  let originalNames = false;
+
+  function safeName(value, limit = valueLimit) {
+    const name = typeof value === 'string' ? value.trim().normalize('NFC') : '';
+    return name && name.length <= limit * 2 && [...name].length <= limit && !banned.test(name) ? name : '';
   }
 
-  function locationName(mapId, name, communityNames = true) {
-    if (communityNames && mapId === streetsId && streetsAliases.has(name)) {
+  function parseNameEntries(text) {
+    if (typeof text !== 'string' || text.length > textLimit) throw new Error('译名文本超过 160,000 字符');
+    const entries = new Map();
+    for (const [index, line] of text.split(/\r?\n/).entries()) {
+      if (!line.trim()) continue;
+      const split = line.indexOf('=');
+      const key = line.slice(0, split).trim();
+      const name = safeName(line.slice(split + 1));
+      if (split < 0 || !entryKey.test(key) || banned.test(key) || !name) {
+        throw new Error(`第 ${index + 1} 行格式有误，译名最多 48 个字符`);
+      }
+      if (entries.has(key)) throw new Error(`第 ${index + 1} 行的对象重复`);
+      entries.set(key, name);
+      if (entries.size > entryLimit) throw new Error('每套方案最多 1,000 条译名');
+    }
+    return entries;
+  }
+
+  function readNameSchemes(raw) {
+    const schemes = [];
+    for (const item of (Array.isArray(raw?.schemes) ? raw.schemes.slice(0, schemeLimit) : [])) {
+      const name = safeName(item?.name, 24);
+      if (!name || name === 'default' || name === 'original' || schemes.some(scheme => scheme.name === name)) continue;
+      try {
+        const entries = parseNameEntries(item.text);
+        const text = [...entries].map(([key, value]) => `${key} = ${value}`).join('\n');
+        if (text.length <= textLimit) schemes.push({ name, text });
+      } catch { /* Ignore an invalid saved scheme. */ }
+    }
+    const active = raw?.active === 'original' || schemes.some(scheme => scheme.name === raw?.active) ? raw.active : 'default';
+    return { active, schemes };
+  }
+
+  function setNameScheme(raw) {
+    const { active, schemes } = readNameSchemes(raw);
+    originalNames = active === 'original';
+    activeNames = parseNameEntries(schemes.find(scheme => scheme.name === active)?.text || '');
+  }
+
+  function activeNameSignature(raw) {
+    return JSON.stringify([raw?.active, raw?.schemes?.find?.(scheme => scheme.name === raw.active)?.text]);
+  }
+
+  function bossKey(value) {
+    const key = String(value || '').trim().toLowerCase().replace(/[ _]+/g, '-');
+    return wikiBossKey(key) || key;
+  }
+
+  function bossName(key, fallback) {
+    const id = bossKey(key);
+    const original = (Object.hasOwn(englishBosses, id) && englishBosses[id]) ||
+      (Object.hasOwn(bosses, id) && bosses[id]) || fallback || key || 'Boss';
+    return activeNames.get('boss/' + id) || (!originalNames && Object.hasOwn(chineseBosses, id) && chineseBosses[id]) || original;
+  }
+
+  function placeKey(mapId, name) {
+    return 'place/' + mapId + (name ? '/' + encodeURIComponent(String(name).toWellFormed()) : '');
+  }
+
+  function locationName(mapId, name, communityNames = true, localized = name) {
+    const custom = activeNames.get(placeKey(mapId, name));
+    if (custom) return custom;
+    if (communityNames && !originalNames && mapId === streetsId && streetsAliases.has(name)) {
       const [wikiTitle, , alias = wikiTitle] = streetsAliases.get(name);
       return alias;
     }
-    return name;
+    return communityNames && !originalNames ? localized : name;
   }
 
-  const names = Object.freeze({ traderName, landmarkLabels, bossName, wikiBossKey, locationName });
+  const englishMaps = {
+    'ground-zero': 'Ground Zero', 'streets-of-tarkov': 'Streets of Tarkov', customs: 'Customs',
+    factory: 'Factory', interchange: 'Interchange', 'the-lab': 'The Lab', lighthouse: 'Lighthouse',
+    reserve: 'Reserve', shoreline: 'Shoreline', woods: 'Woods', terminal: 'Terminal',
+    icebreaker: 'Icebreaker', 'the-labyrinth': 'The Labyrinth',
+  };
+  function mapName(mapId, name, key) {
+    const english = Object.hasOwn(englishMaps, key) ? englishMaps[key] : '';
+    const original = english && name?.endsWith('疫区') ? 'Infected ' + english : english;
+    return activeNames.get(placeKey(mapId)) || (originalNames && original) || name || original || '';
+  }
+
+  function taskOriginal(task) {
+    if (task.nameEn) return task.nameEn;
+    try {
+      const wiki = new URL(task.wiki);
+      if (wiki.hostname === 'escapefromtarkov.fandom.com' && /^\/wiki\/[^/]+$/.test(wiki.pathname)) {
+        return decodeURIComponent(wiki.pathname.slice(6)).replaceAll('_', ' ');
+      }
+    } catch { /* The local title is the fallback. */ }
+    return task.name;
+  }
+
+  function taskName(task) {
+    return activeNames.get('task/' + task.id) || (originalNames ? taskOriginal(task) : task.name);
+  }
+
+  const names = Object.freeze({
+    traderName, landmarkLabels, bossName, bossKey, wikiBossKey, locationName, placeKey, mapName, taskName, taskOriginal,
+    safeName, parseNameEntries, readNameSchemes, setNameScheme, activeNameSignature, textLimit, schemeLimit,
+  });
   if (typeof module === 'object' && module.exports) module.exports = names;
   globalThis.AquaDisplayNames = names;
 })();

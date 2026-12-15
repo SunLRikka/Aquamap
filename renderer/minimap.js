@@ -218,7 +218,7 @@ async function syncQuestLayer(mapId, key, cfg) {
       if (!participants) continue;
       const tr = traders.get(task.trader);
       for (const { owners, zones, spots } of questLocationGroups(task, mapId, participants, suppressed, cfg.showKill)) {
-        items.push({ id: task.id, label: `${task.name}${tr ? ` · ${tr.name}` : ''}`, zones, spots,
+        items.push({ id: task.id, label: `${globalThis.AquaDisplayNames.taskName(task)}${tr ? ` · ${tr.name}` : ''}`, zones, spots,
           mine: owners.has(''), peers: [...owners].filter(Boolean), ownersText: owners.has('') ? '我已接' : '队友已接' });
       }
       if (items.length >= MAX_MINI_QUESTS) break;
@@ -240,7 +240,7 @@ async function syncQuestLayer(mapId, key, cfg) {
  */
 async function maybeSyncQuests(mapId) {
   const hidden = questCfg.hiddenObjectives ? [...questCfg.hiddenObjectives].sort().join(',') : '';
-  const want = `${mapId}|${questCfg.mode}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}|${JSON.stringify(questCfg.peerPlans)}`;
+  const want = `${mapId}|${questCfg.mode}|${questCfg.checked.slice().sort().join(',')}|${questCfg.showKill ? 1 : 0}|${questsFingerprint(questCfg.peerQuests)}|${hidden}|${JSON.stringify(questCfg.peerPlans)}|${questCfg.names}`;
   if (want === questKey) return;
   questKey = want; // 先记下：同一张图/同一份勾选的并发推送只算一次
   await syncQuestLayer(mapId, want, questCfg);
@@ -338,6 +338,7 @@ async function applyState(s, superseded) {
   const room = pruneRoomToOnline(s.room);
   // 配置先落地（RADIUS_M 影响标准视野的缩放）
   if (s.config) {
+    view.setNameScheme(s.config.nameSchemes);
     autoZoom = { enabled: s.config.miniMapAutoZoom, defaultZoom: s.config.miniMapDefaultZoom,
       indoorZoom: s.config.miniMapIndoorZoom };
     view.setMarkerToggles(s.config.markerToggles);
@@ -359,6 +360,7 @@ async function applyState(s, superseded) {
     const q = s.config.quests || {};
     questCfg = {
       mode: s.gameMode || 'regular',
+      names: globalThis.AquaDisplayNames.activeNameSignature(s.config.nameSchemes),
       checked: checkedOf(q, s.gameMode),
       showKill: !!q.showKill,
       hiddenObjectives: suppressedObjectives({ ...progressOf(q, s.gameMode), hiddenObjectives: s.questSkipped || [] }),

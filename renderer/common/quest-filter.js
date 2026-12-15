@@ -477,7 +477,7 @@ function norm(s) {
 export function matchesQuery(task, query, trader) {
   const q = norm(query).trim();
   if (!q) return true;
-  const hay = [task.name, task.id];
+  const hay = [task.name, task.nameEn, task.sourceName, task.id];
   if (task.prestigeStage) {
     const stage = ["", "一", "二", "三", "四", "五", "六"][task.prestigeStage] || task.prestigeStage;
     hay.push(`${stage}转`, `${task.prestigeStage}转`, `转生${task.prestigeStage}`, `新起点${task.prestigeStage}转`, `${stage}转新起点`, `新起点（${stage}转）`);

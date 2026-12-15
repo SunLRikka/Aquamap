@@ -378,7 +378,13 @@ function collectionLevels() { return state.collection.hideoutLevels?.[state.coll
 
 // 位置等高频 state 广播不触发资料库 IO；只有模式或任务完成进度改变才刷新。
 function collectionStateChanged(st) {
+  let namesChanged = false;
   if (st?.config) {
+    if (Object.hasOwn(st.config, 'nameSchemes') && state.nameSchemes !== st.config.nameSchemes) {
+      state.nameSchemes = st.config.nameSchemes;
+      globalThis.AquaDisplayNames.setNameScheme(state.nameSchemes);
+      namesChanged = true;
+    }
     const enabled = st.config.mascotBossUnlocked === true && st.config.mascotBoss === true;
     if (state.costumes !== enabled) {
       state.costumes = enabled;
@@ -403,7 +409,8 @@ function collectionStateChanged(st) {
     changed = true;
     if (!collectionTab() && state.tab !== 'player-status' && !OFFER_TABS.includes(state.tab)) render();
   }
-  if (changed) invalidateCollection();
+  if (changed || namesChanged) invalidateCollection();
+  if (namesChanged && state.tab === 'boss') render();
 }
 function invalidateCollection(playerStatusMode) {
   state.collectionDirty = true;
@@ -1535,7 +1542,7 @@ const UNLOCK_COLUMN = {
       const message = type === 'station' ? stationLabel(id) + ' Lv ' + level
         : type === 'trader' ? traderName(id) + ' LL ' + formatTraderLevel(level)
           : type === 'pmc' ? '跳蚤需要 PMC Lv ' + level
-          : type === 'task' ? '完成任务：' + (taskNamesById?.get(id) || id)
+          : type === 'task' ? '完成任务：' + (taskNamesById?.has(id) ? globalThis.AquaDisplayNames.taskName(taskNamesById.get(id)) : id)
             : type === 'offer-unknown' ? '报价缺少解锁条件'
               : '角色进度暂不可用';
       let content = escapeHtml(message);
@@ -1808,7 +1815,7 @@ function renderBoss() {
       if (!r.maps.length) return '<span class="muted">无地图数据</span>';
       let html = '';
       for (const m of r.maps) {
-        html += '<span class="tag">' + escapeHtml(m.mapName || m.mapKey || m.mapId) + ' <b>' + pctInt(m.spawnChance) + '</b></span>';
+        html += '<span class="tag">' + escapeHtml(globalThis.AquaDisplayNames.mapName(m.mapId, m.mapName, m.mapKey) || m.mapId) + ' <b>' + pctInt(m.spawnChance) + '</b></span>';
       }
       return html;
     } },
@@ -1856,7 +1863,9 @@ function collectEntries() {
 function taskNamesText(tasks) {
   const names = [];
   for (const t of tasks) {
-    const n = t && t.name ? String(t.name) : '';
+    if (!t) continue;
+    const task = taskNamesById?.get(t.questId) || { id: t.questId, name: t.name };
+    const n = globalThis.AquaDisplayNames.taskName(task);
     if (n && names.indexOf(n) < 0) names.push(n);
   }
   if (!names.length) return '';
@@ -1948,7 +1957,8 @@ function showCollectDetail(id) {
   else {
     html += '<table class="mini-table"><thead><tr><th>任务</th><th>商人</th><th class="num">数量</th><th>要求</th></tr></thead><tbody>';
     for (const t of e.tasks) {
-      const taskName = escapeHtml(t.name || '');
+      const task = state.data.quests?.tasks?.find(task => task.id === t.questId);
+      const taskName = escapeHtml(globalThis.AquaDisplayNames.taskName(task || { id: t.questId, name: t.name || '' }));
       const label = taskName + wikiButtonsHtml({ type: 'task', id: t.questId,
         en: state.data.quests?.tasks?.find(task => task.id === t.questId)?.wiki }, 'requirement-link');
       html += '<tr><td>' + label + '</td><td>' + escapeHtml(t.trader || '—') + '</td>' +
@@ -2647,7 +2657,7 @@ async function render() {
         await Promise.all([ensureDump('quests'), ...(tab.id === 'resale' ? [ensureDump('cashUnlocks')] : [])]);
         if (seq !== renderSeq) return;
         if (!taskNamesById && state.data.quests) {
-          taskNamesById = new Map((state.data.quests.tasks || []).map(task => [task.id, task.name]));
+          taskNamesById = new Map((state.data.quests.tasks || []).map(task => [task.id, task]));
         }
         state.offerContext = context ? unlockContext(context, hideoutModules()) : null;
       }

@@ -111,7 +111,7 @@ test('Wiki 卡片 URL 准入和安全 DOM，旧数据仍可打开', async () => 
   assert.equal(section.childNodes.length, 2);
   assert.equal(section.childNodes[0].textContent, '<img onerror=alert(1)>');
   assert.equal(section.childNodes[0].innerHTML, undefined);
-  assert.equal(section.childNodes[1].childNodes.length, 2);
+  assert.equal(section.childNodes[1].childNodes.length, 1);
   section.childNodes[1].childNodes[0].click();
   assert.deepEqual(opened, ['https://www.eftarkov.com/item/abcdef']);
 });

@@ -139,7 +139,7 @@ const { createHideoutLevelStore } = require('./src/hideout-level-store');
 const { normalizePlayerStatus, mergePlayerStatusReview } = require('./renderer/common/player-state');
 const { recognizeTraderStatusCrops } = require('./src/trader-status-ocr');
 const { prepareOcrFrame, centerOcrFrame, prepareTraderOcrFrame, mapOcrBox } = require('./src/ocr-frame');
-const { traderName: resolveTraderName } = require('./renderer/common/display-names');
+const { traderName: resolveTraderName, readNameSchemes } = require('./renderer/common/display-names');
 const { normalizeRitualPresets } = require('./renderer/common/ritual-plan');
 const { buildConversionIndex, bestConversionHint, withBackpackConversionHints } = require('./src/profitable-conversions');
 const { recognizeHideoutBar, mergeHideoutCards } = require('./src/hideout-shot');
@@ -3067,6 +3067,7 @@ function loadSettings() {
     playerStatusByMode: {},
     ritualPresets: [],
     communityNames: true,
+    nameSchemes: { active: 'default', schemes: [] },
     showHostCallouts: true,
     profitableConversionHints: true,
     gameModeDefaultRev: 0,      // 老存档一次性迁移标记（见 loadSettings），别删
@@ -3333,6 +3334,7 @@ function loadSettings() {
   Object.assign(merged, normalizeBackpackSettings(merged));
   merged.backpackHudBounds = savedBackpackHudBounds(merged.backpackHudBounds);
   merged.ritualPresets = normalizeRitualPresets(merged.ritualPresets);
+  merged.nameSchemes = readNameSchemes(merged.nameSchemes);
   merged.playerStatusByMode = Object.fromEntries(INVENTORY_MODES.map(mode =>
     [mode, normalizePlayerStatus(merged.playerStatusByMode?.[mode])]));
   return merged;
@@ -7702,6 +7704,7 @@ function setupIpc() {
     try { appLog(String(msg).slice(0, 400)); } catch {}
   });
   ipcMain.handle('config:set', (_e, patch) => {
+    if (Object.hasOwn(patch || {}, 'nameSchemes')) patch = { ...patch, nameSchemes: readNameSchemes(patch.nameSchemes) };
     if (Object.hasOwn(patch || {}, 'updateProxyAddress') && patch.updateProxyAddress) {
       updateCheck.proxyConfig('manual', patch.updateProxyAddress);
     }

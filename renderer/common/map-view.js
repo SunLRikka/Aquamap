@@ -2175,6 +2175,15 @@ export class MapView {
     this.#renderOverlay();
   }
 
+  setNameScheme(config) {
+    if (this.nameSchemeConfig === config && this.nameSchemeInitialized) return;
+    this.nameSchemeConfig = config;
+    this.nameSchemeInitialized = true;
+    globalThis.AquaDisplayNames.setNameScheme(config);
+    this.markerCache = null;
+    this.#renderOverlay();
+  }
+
   setQuestOpacity(opacity) {
     this.questOpacity = Math.max(0.05, Math.min(0.6, Number(opacity) || 0.25));
     this.#renderOverlay();
@@ -3923,7 +3932,8 @@ export class MapView {
       // 条件由 src/extract-conditions.js 在数据加载时标注好（applyExtractConditions
       // 会把 condition / conditionShort / isRandomExtract 写进每条 extract）——
       // 三层来源：上游 conditions 字符串 + data/extract-conditions.json 人工表 + switches/名字推导。
-      const shortLabel = e.conditionShort ? `${e.name} · ${e.conditionShort}` : e.name;
+      const name = globalThis.AquaDisplayNames.locationName(detail.id, e.name, this.communityNames);
+      const shortLabel = e.conditionShort ? `${name} · ${e.conditionShort}` : name;
       // 「这个撤离点要拉哪个闸」：上游的 extracts[].switches 永远是空数组，只能查人工表
       // （见 renderer/common/extract-switch-links.js）。查到了就把闸的世界坐标挂在标记上，
       // 点这个撤离点时渲染层据此画一条黄色虚线过去。
@@ -3933,9 +3943,9 @@ export class MapView {
         arr.push({ name: e.name, x: e.position.x, z: e.position.z, y: e.position.y });
         switchToExtracts.set(swLink.switchName, arr);
       }
-      push(group, e.position.x, e.position.z, e.position.y, `撤离点[${e.faction}]: ${e.name}`,
+      push(group, e.position.x, e.position.z, e.position.y, `撤离点[${e.faction}]: ${name}`,
         {
-          outline: e.outline, wikiDetails: e.wikiDetails,
+          outline: e.outline, wikiDetails: e.conditionWiki ? { ...e.wikiDetails, wikiEn: e.conditionWiki } : e.wikiDetails,
           shortLabel,
           condition: e.condition || null,              // 完整句子（信息卡里展示）
           conditionShort: e.conditionShort || null,    // 短标签（地图文字后面拼）
@@ -3949,7 +3959,8 @@ export class MapView {
     for (const e of detail.transits || []) {
       const q = p(e.position) || p(e);
       // 文字写清目的地：description 有地名就用它，只写"前往"的用地名表补（"前往塔科夫街区"）
-      const label = transitLabel(e, this.mapNames);
+      const transit = transitLabel(e, this.mapNames);
+      const label = e.name ? globalThis.AquaDisplayNames.locationName(detail.id, e.name, this.communityNames, transit) : transit;
       if (q) push('transit', q.x, q.z, q.y, label, { dashed: true, shortLabel: label, wikiDetails: e.wikiDetails });
     }
     const bossSpawns = detail.bosses?.length || detail.wikiBossRanges?.length ? resolveBossSpawns(detail) : [];
@@ -3958,7 +3969,8 @@ export class MapView {
       if (bossGuides.has(g)) continue;
       const group = g.kind === 'task' ? 'wikiTask' : ['cultist', 'sniperScav'].includes(g.kind) ? g.kind : 'wikiOther';
       const q = g.position;
-      push(group, q.x, q.z, q.y, g.name, { wikiFloorLayer: g.wikiFloorLayer, wikiDetails: g, shortLabel: g.name });
+      const name = globalThis.AquaDisplayNames.locationName(detail.id, g.name, this.communityNames);
+      push(group, q.x, q.z, q.y, name, { wikiFloorLayer: g.wikiFloorLayer, wikiDetails: g, shortLabel: name });
     }
     if (bossSpawns.length) {
       // 取点规则见 resolveBossSpawns：一个 zone 取「最大簇的质心」，不是数组最后一个点。
@@ -4092,7 +4104,7 @@ export class MapView {
       const color = override ? (override.origin === 'host' ? '#fbbf24' : '#60d8ff') : 'rgba(255,255,255,0.75)';
       // Room and landmark heights come from the upstream interval. Keep the two legend groups.
       const height = labelHeight(lb);
-      const defaultName = lb.displayName || lb.text;
+      const defaultName = globalThis.AquaDisplayNames.locationName(detail.id, lb.text, this.communityNames, lb.displayName);
       const wikiFloorLayer = lb.wikiFloorLayer;
       let callout;
       if (override) {
@@ -4101,7 +4113,8 @@ export class MapView {
         callout = { ...override, x, y: height, z, floor: floor || undefined };
       }
       push(isUpperLabel(lb) ? 'labelUpper' : 'label', x, z, height, callout?.name || defaultName,
-        { color, size: 'label', landmarkKey, defaultName, callout, wikiFloorLayer });
+        { color, size: 'label', landmarkKey, defaultName, callout, wikiFloorLayer,
+          wikiDetails: lb.wikiMarkerId ? { wikiZh: 'https://www.eftarkov.com/map/' + detail.id + '?marker=' + lb.wikiMarkerId } : null });
     }
     for (const entry of callouts) {
       if (usedOverrides.has(entry.id)) continue;
@@ -4109,9 +4122,11 @@ export class MapView {
       push('callout', entry.x, entry.z, entry.y, entry.name, { callout: entry, color, shortLabel: entry.name });
     }
     for (const room of roomLabelMarkers(detail.roomLabels)) {
-      push('roomLabel', room.x, room.z, room.y, room.label, {
+      const name = globalThis.AquaDisplayNames.locationName(detail.id, room.label, this.communityNames);
+      push('roomLabel', room.x, room.z, room.y, name, {
         size: 'label', roomLabel: true, wikiFloorLayer: room.wikiFloorLayer,
         labelAngle: room.labelAngle, labelWidth: room.labelWidth,
+        wikiDetails: { wikiZh: 'https://www.eftarkov.com/map/' + detail.id },
       });
     }
     this.markerCounts = counts;

@@ -25,6 +25,12 @@ const fs = require('fs');
 const path = require('path');
 
 const CONDITIONS_FILE = 'extract-conditions.json';
+const wikiMaps = {
+  customs: 'Customs', factory: 'Factory', woods: 'Woods', shoreline: 'Shoreline',
+  interchange: 'Interchange', reserve: 'Reserve', lighthouse: 'Lighthouse',
+  'the-lab': 'The_Lab', 'ground-zero': 'Ground_Zero', 'streets-of-tarkov': 'Streets_of_Tarkov',
+  terminal: 'Terminal', icebreaker: 'Icebreaker', 'the-labyrinth': 'The_Labyrinth',
+};
 
 // **信号棒撤离**（玩家自己朝天打绿色信号弹）：名字里带"信号弹"的那几个点。
 // 短标签统一「需信号弹」（原来叫「绿信号弹」，跟人工表里的「绿烟」「需绿烟」混着用）。
@@ -168,6 +174,9 @@ function applyExtractConditions(maps, dataRoot, file = CONDITIONS_FILE) {
       if (!cond) continue;
       e.condition = cond.text;
       e.conditionShort = cond.short;
+      if (curatedFor(e, entry)?.text && Object.hasOwn(wikiMaps, detail.key)) {
+        e.conditionWiki = 'https://escapefromtarkov.fandom.com/wiki/' + wikiMaps[detail.key] + '#Extractions';
+      }
       // 渲染层据此在信息卡里挂红色「随机」标签（map.js）
       if (cond.random) e.isRandomExtract = true;
       else delete e.isRandomExtract;

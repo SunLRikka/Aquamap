@@ -1,5 +1,6 @@
 import { zoneLabel } from './common/zone-names.js';
 import { appendWikiButtons, wikiLinks } from './common/wiki-links.js';
+import { bindNameSchemes } from './common/name-schemes-ui.js';
 import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails } from './common/boss-wiki-details.js';
 'use strict';
 
@@ -174,11 +175,17 @@ try {
 // ---------------------------------------------------------------------------
 async function init() {
   state.maps = await api.listMaps();
-  // 转移点文字要用"地图 id -> 中文名"（数据里 description 只写"前往"时靠它补目的地）
-  const mapNames = new Map();
-  for (const m of state.maps) if (m.id && m.name && !mapNames.has(m.id)) mapNames.set(m.id, m.name);
-  view.setMapNames(mapNames);
   state.cfg = await api.getConfig();
+  applyNameScheme();
+  bindNameSchemes({
+    getConfig: () => state.cfg.nameSchemes,
+    saveConfig: async nameSchemes => {
+      const config = await api.setConfig({ nameSchemes });
+      state.cfg.nameSchemes = config?.nameSchemes || nameSchemes;
+      applyPatchToViews({ nameSchemes: state.cfg.nameSchemes });
+    },
+    getEntries: nameSchemeEntries,
+  });
   view.setCommunityNames(state.cfg.communityNames !== false);
   calloutUI.sync();
   state.applyState = await api.getState();
@@ -1528,6 +1535,18 @@ function applyPatchToViews(patch) {
     $('#set-host-callouts').checked = patch.showHostCallouts !== false;
     calloutUI.sync();
   }
+  if ('nameSchemes' in patch) {
+    applyNameScheme();
+    renderMapSelect();
+    if (state.detail) $('#st-map').textContent = `地图: ${mapNameOf(state.detail.id)}`;
+    if (quest.dump) {
+      selectQuestCatalog(quest.progressMode);
+      refreshQuests();
+      if ($('#questline-dialog').open) qlRender();
+      refreshQuestCardForMap(true);
+    }
+    renderLegend();
+  }
   if ('profitableConversionHints' in patch) $('#set-profitable-conversion-hints').checked = patch.profitableConversionHints !== false;
   // 其它楼层的标记：下拉框（offFloorStyle）是主，勾选框（showAllMarkers）是它的两个极端取值。
   // 两个都改时以下拉框为准（同一次补丁里 applyControlNow 只带其中一个，不会打架）。
@@ -2099,6 +2118,10 @@ async function applyMainState(s) {
   if (recentChanged && $('#price-filter').value === 'recent') renderManualPrices();
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;
   if (hasConfig) {
+    if (s.config.nameSchemes !== undefined && JSON.stringify(state.cfg.nameSchemes) !== JSON.stringify(s.config.nameSchemes)) {
+      state.cfg.nameSchemes = s.config.nameSchemes;
+      applyPatchToViews({ nameSchemes: state.cfg.nameSchemes });
+    }
     const backpackSettings = new Set(LIVE_FIELDS.map(field => field.path.split('.')[0])
       .filter(key => key.startsWith('backpack') || ['excludedEquipment', 'protectFirNeeds', 'protectNonFirNeeds'].includes(key)));
     backpackSettings.add('backpackPrices');
@@ -2346,7 +2369,7 @@ async function applyMainState(s) {
 
   // 4) 状态栏
   if (state.detail) {
-    $('#st-map').textContent = `地图: ${state.detail.name}`;
+    $('#st-map').textContent = `地图: ${mapNameOf(state.detail.id)}`;
     $('#st-source').textContent = `识别: ${s.lastMapSource === 'logs' ? '游戏日志'
       : s.lastMapSource === 'manual' ? '手动'
       : s.lastMapSource === 'startup' ? '上次打开' : '-'}`;
@@ -2702,7 +2725,7 @@ function showInfoCard(m, preInfo) {
     }
     const wikiId = m.bossInfo?.wikiId || state.detail?.bossPoints?.find(p => p.name === m.wikiDetails?.name)?.bossId;
     const links = document.createElement('div');
-    const linkOptions = { type: 'boss', slug: id, id: wikiId, zh: m.wikiDetails?.wikiZh, en: m.wikiDetails?.wikiEn };
+    const linkOptions = { type: 'boss', slug: id, id: wikiId, en: m.wikiDetails?.wikiEn };
     const openExternal = url => api.openExternal(url);
     appendWikiButtons(links, linkOptions, openExternal);
     section.append(links);
@@ -2732,7 +2755,7 @@ function showInfoCard(m, preInfo) {
       });
     });
   }
-  appendWikiDetails(card, m.bossInfo && m.wikiDetails ? { ...m.wikiDetails, wikiZh: null, wikiEn: null } : m.wikiDetails, (url) => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
+  appendWikiDetails(card, m.wikiDetails, (url) => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
   card.classList.remove('hidden');
   card.querySelector('#info-close').addEventListener('click', () => {
     card.classList.add('hidden');
@@ -3049,8 +3072,47 @@ function fmtNum(n) {
 // ---------------------------------------------------------------------------
 /** 地图 id -> 中文名（任务行角标/切换提示里显示地图名用） */
 function mapNameOf(mapId) {
-  const m = quest.dump && quest.dump.maps && quest.dump.maps[mapId];
-  return (m && m.name) || state.maps?.find(map => map.id === mapId)?.name || '未知地图';
+  const entry = state.maps?.find(map => map.id === mapId);
+  return globalThis.AquaDisplayNames.mapName(mapId, entry?.name || quest.dump?.maps?.[mapId]?.name, entry?.key) || '未知地图';
+}
+
+function applyNameScheme() {
+  view.setNameScheme(state.cfg.nameSchemes);
+  view.setMapNames(new Map(state.maps.map(map => [map.id, mapNameOf(map.id)])));
+}
+
+let nameSchemeBosses;
+async function nameSchemeEntries(kind) {
+  const names = globalThis.AquaDisplayNames;
+  if (kind === 'task') {
+    await ensureQuestData();
+    return quest.allTasks.map(task => ({ key: 'task/' + task.id, label: task.name }));
+  }
+  if (kind === 'boss') {
+    nameSchemeBosses ||= fetch('app://data/bosses-dump.json').then(async response => {
+      if (!response.ok) throw new Error('Boss 数据缺失');
+      const { modes } = await response.json();
+      const entries = Object.values(modes).flat().filter(boss => boss.normalizedName);
+      return [...new Map(entries.map(boss => {
+        const key = 'boss/' + names.bossKey(boss.normalizedName);
+        return [key, { key, label: boss.name }];
+      })).values()];
+    }).catch(error => { nameSchemeBosses = null; throw error; });
+    return nameSchemeBosses;
+  }
+  const entries = state.maps.map(map => ({ key: names.placeKey(map.id), label: map.name }));
+  const detail = state.detail;
+  if (detail) {
+    const labels = [...(detail.labels || []).map(label => label.text),
+      ...(detail.extracts || []).map(exit => exit.name),
+      ...(detail.transits || []).map(exit => exit.name),
+      ...(detail.roomLabels || []).map(room => room.name),
+      ...(detail.wikiGuides || []).map(guide => guide.name),
+      ...(detail.wikiBossRanges || []).map(guide => guide.landmark),
+      ...(detail.bosses || []).flatMap(boss => (boss.spawnLocations || []).map(location => location.name))];
+    for (const label of new Set(labels.filter(Boolean))) entries.push({ key: names.placeKey(detail.id, label), label });
+  }
+  return entries;
 }
 
 function questItemName(id) {
@@ -3374,6 +3436,7 @@ async function openGoonReport() {
 
 $('#btn-goon')?.addEventListener('click', () => { openGoonReport(); });
 $('#goon-alert-refresh')?.addEventListener('click', () => { openGoonReport(); });
+$('#goon-alert-source')?.addEventListener('click', () => api.openExternal('https://www.eftarkov.com/goon?mode=pve'));
 
 // 关闭按钮：确认 / 不再提示（不再提示 = 直接把这个功能关掉，设置里可以再打开）
 $('#goon-alert-ok')?.addEventListener('click', () => { $('#goon-alert')?.close(); });
@@ -4479,7 +4542,7 @@ function renderMapSelect() {
       const n = counts.get(m.id) || 0;
       const tail = n ? `（${n}）` : '';
       const title = n ? ` title="本图已接 ${n} 个任务"` : '';
-      return `<option value="${m.id}"${title}>${escapeHtml(m.name)}${tail}</option>`;
+      return `<option value="${m.id}"${title}>${escapeHtml(mapNameOf(m.id))}${tail}</option>`;
     })
     .join('');
   // 内容没变就别重建：每次重建都会把用户正在展开的下拉框关掉
@@ -4503,7 +4566,10 @@ function renderQuestTraderOptions() {
 
 /** 载入任务库（只需一次；走 app:// 静态协议，和图标/地图同一套） */
 function selectQuestCatalog(mode) {
-  quest.dump.tasks = tasksForMode(quest.allTasks, mode);
+  quest.dump.tasks = tasksForMode(quest.allTasks, mode).map(task => {
+    const names = globalThis.AquaDisplayNames;
+    return { ...task, name: names.taskName(task), nameEn: names.taskOriginal(task), sourceName: task.name };
+  });
   quest.tasksById = new Map(quest.dump.tasks.map(task => [task.id, task]));
   questLine.lines = questLine.graph = null;
   renderQuestTraderOptions();
@@ -7508,6 +7574,11 @@ function openStory(id) {
   $('#story-list').classList.add('hidden');
   $('#story-detail').classList.remove('hidden');
   $('#story-detail-title').textContent = sl.name;
+  const wiki = $('#story-wiki');
+  wiki.replaceChildren();
+  if (/^[a-f0-9]{24}$/i.test(sl.id)) {
+    appendWikiButtons(wiki, { zh: 'https://www.eftarkov.com/storyline/' + sl.id, sourcesOnly: true }, url => api.openExternal(url));
+  }
   renderStorySteps(sl);
 }
 
@@ -8394,7 +8465,7 @@ function refreshQuests({ listOnly = false } = {}) {
   }
 
   // 状态栏
-  const mapName = state.detail ? state.detail.name : null;
+  const mapName = state.detail ? mapNameOf(state.detail.id) : null;
   const checkedOnMap = [...quest.checked].filter((id) => {
     const t = tasks.find((x) => x.id === id);
     return t && mapId && (t.maps || []).includes(mapId);
@@ -8812,7 +8883,7 @@ function questObjectives(task, mapId, focus = null) {
   toggle.type = 'button';
   toggle.className = 'quest-objectives-toggle';
   toolbar.append(heading, toggle);
-  if (task.name === '新起点' && task.objectives?.some(dollCategoryForObjective)) {
+  if ((task.sourceName || task.name) === '新起点' && task.objectives?.some(dollCategoryForObjective)) {
     const track = document.createElement('button');
     track.type = 'button';
     track.className = 'quest-obj-go quest-doll-track';

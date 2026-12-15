@@ -166,7 +166,7 @@ test('applyExtractConditions 真的把 isRandomExtract / condition 写到撤离�
 
 test('渲染层读的是数据加载时标注好的字段，不再自己算一套', () => {
   const mv = read('renderer/common/map-view.js');
-  assert.match(mv, /e\.conditionShort \? `\$\{e\.name\} · \$\{e\.conditionShort\}`/, '地图标签没拼短条件');
+  assert.match(mv, /e\.conditionShort \? `\$\{name\} · \$\{e\.conditionShort\}`/, '地图标签没拼短条件');
   assert.match(mv, /condition: e\.condition \|\| null/, '没把完整条件挂到标记上');
   assert.match(mv, /isRandomExtract: e\.isRandomExtract === true/, '没把随机标记挂到标记上');
   assert.ok(!/extractConditionOf/.test(mv), '渲染层不该自己实现一套条件推导（会和 src/extract-conditions.js 打架）');

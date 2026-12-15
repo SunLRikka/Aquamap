@@ -2366,3 +2366,6 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
 .mascot-space img { pointer-events: auto; }
 #quest-shot-dialog summary[data-change=mixed] { color: #ebc778; }
 #quest-shot-dialog details > summary[data-change] { cursor: pointer; padding: 5px 0; }
+#name-schemes textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+#name-entry-pick { min-width: 0; max-width: min(100%, 20rem); }
+#name-schemes .row { flex-wrap: wrap; }

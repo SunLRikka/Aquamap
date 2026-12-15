@@ -65,7 +65,7 @@ export function appendWikiDetails(card, details, openExternal, openImage, openIt
     }
   }
   if (details.wikiZh || details.wikiEn) {
-    appendWikiButtons(section, { zh: details.wikiZh, en: details.wikiEn }, openExternal, doc);
+    appendWikiButtons(section, { zh: details.wikiZh, en: details.wikiEn, sourcesOnly: true }, openExternal, doc);
   }
   if (section.childNodes.length) card.append(section);
 }

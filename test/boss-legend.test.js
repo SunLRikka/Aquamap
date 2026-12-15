@@ -135,9 +135,9 @@ test('已注册地图的 Wiki Boss 多边形保持独立、地名与楼层，缺
   maps.load(path.join(ROOT, 'data/maps-dump.json'));
   const { resolveBossSpawns, bossArea } = await import('../renderer/common/map-view.js');
   const { bossName } = require('../renderer/common/display-names');
-  assert.equal(bossName('kollontay', 'Kollontay'), '葛朗台');
-  assert.equal(bossName('kaban', 'Kaban'), '卡班');
-  assert.equal(bossName('kaban', 'Kaban', false), 'Kaban');
+  assert.equal(bossName('kollontay', 'Kollontay'), 'Kollontay');
+  assert.equal(bossName('kaban', 'Kaban'), 'Kaban');
+  assert.equal(bossName('cultist-priest', 'Cultist Priest'), '邪教徒祭司');
   const ranges = require('../data/wiki-boss-ranges.json').maps;
   assert.equal(Object.keys(ranges).length, 13);
   let polygons = 0;

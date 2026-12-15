@@ -21,9 +21,9 @@ function detailUrl(raw, hosts, pattern) {
   return null;
 }
 
-export function wikiLinks({ type = 'map', id, slug, zh, en } = {}) {
+export function wikiLinks({ type = 'map', id, slug, zh, en, sourcesOnly = false } = {}) {
   const [zhPath, enPage] = categories[type] || categories.map;
-  const suppliedZh = detailUrl(zh, ['www.eftarkov.com', 'eftarkov.com'], /^\/(?:boss|task|item|map)\/[^/]+/);
+  const suppliedZh = detailUrl(zh, ['www.eftarkov.com', 'eftarkov.com'], /^\/(?:boss|task|item|map|storyline)\/[^/]+/);
   const suppliedEn = detailUrl(en, ['escapefromtarkov.fandom.com'], /^\/wiki\/[^/]+/);
   const keyedZh = zhPath !== 'map' && /^[a-f0-9]{24}$/i.test(id) ? zhSite + '/' + zhPath + '/' + id : null;
   const bossPage = type === 'boss' && Object.hasOwn(bossPages, slug) ? enSite + bossPages[slug] : null;
@@ -32,7 +32,7 @@ export function wikiLinks({ type = 'map', id, slug, zh, en } = {}) {
   return [
     { label: '中文 Wiki', url: zhDetail || zhSite + '/' + zhPath, fallback: !zhDetail },
     { label: '英文 Wiki', url: enDetail || enSite + enPage, fallback: !enDetail },
-  ];
+  ].filter(link => !sourcesOnly || !link.fallback);
 }
 
 export function wikiButtonsHtml(input, className = 'wiki-link') {

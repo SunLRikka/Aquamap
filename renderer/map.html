@@ -427,6 +427,27 @@
             <label class="row">图标与地名文字大小 <input type="range" id="set-label-scale" min="0.1" max="4" step="0.1" /></label>
             <label class="row">图标名字大小 <input type="range" id="set-marker-label-scale" min="0.4" max="3" step="0.1" /></label>
             <label class="row"><input type="checkbox" id="set-community-names" /> 使用社区叫法</label>
+            <details class="settings-fold" id="name-schemes">
+              <summary>译名方案（Boss、地名、任务名）</summary>
+              <label class="row">正在使用 <select id="name-scheme-active"></select></label>
+              <label class="row">方案名称 <input id="name-scheme-title" maxlength="48" placeholder="输入名称可另存为新方案"></label>
+              <label class="row">添加条目 <select id="name-entry-kind">
+                <option value="boss">Boss</option><option value="place">地名</option><option value="task">任务名</option>
+              </select><input id="name-entry-filter" type="search" maxlength="48" placeholder="搜索名称"><select id="name-entry-pick" aria-label="选择条目"></select>
+                <button id="name-entry-add" type="button">加入编辑区</button>
+              </label>
+              <textarea id="name-scheme-text" rows="6" maxlength="160000" spellcheck="false"
+                        aria-label="译名映射文本" placeholder="每行一个对应关系，例如 boss/reshala = 沙拉哥"></textarea>
+              <p>可粘贴文本或导入 TXT。每个译名最多 48 字，每套最多 1,000 条。</p>
+              <div class="row">
+                <button id="name-scheme-save" type="button">保存并使用</button>
+                <button id="name-scheme-import" type="button">导入 TXT</button>
+                <button id="name-scheme-export" type="button">导出 TXT</button>
+                <button id="name-scheme-delete" type="button">删除方案</button>
+                <input id="name-scheme-file" type="file" accept=".txt,text/plain" hidden>
+                <span id="name-scheme-status" role="status"></span>
+              </div>
+            </details>
             <label class="row"><input type="checkbox" id="set-bigmap-resident" /> 大地图常驻内存，加快打开速度</label>
           </section>
           <section class="settings-card">
@@ -828,6 +849,7 @@
       <p class="goon-alert-note">数据来自 eftarkov 玩家上报，仅供参考。PVE <b>线上</b>模式因为预创建房间，三狗可能同时刷在多张图。</p>
       <div class="dialog-actions">
         <button type="button" id="goon-alert-refresh" hidden>刷新</button>
+        <button type="button" id="goon-alert-source">中文 Wiki</button>
         <button type="button" id="goon-alert-never">不再提示</button>
         <button type="button" id="goon-alert-enable" hidden title="重新开启开始匹配时的三狗提醒">打开提示</button>
         <button type="button" id="goon-alert-ok" class="primary">确认</button>
@@ -849,6 +871,7 @@
           <button type="button" id="story-back">← 返回</button>
           <span id="story-detail-title" class="story-detail-title"></span>
           <span id="story-detail-progress" class="story-detail-progress"></span>
+          <span id="story-wiki"></span>
         </div>
         <div id="story-steps" class="story-steps"></div>
       </div>

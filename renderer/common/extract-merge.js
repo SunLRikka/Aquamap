@@ -98,6 +98,8 @@ export function mergeExtractFactions(extracts, opts = {}) {
       // 撤离点条件（储备站 D-2 拉闸这类）：两条里任意一条带了就保留，别合丢
       condition: a.condition || b.condition || undefined,
       conditionShort: a.conditionShort || b.conditionShort || undefined,
+      conditionWiki: a.conditionWiki || b.conditionWiki,
+      wikiDetails: a.wikiDetails || b.wikiDetails,
       mergedFactions: [factionKind(a), factionKind(b)],
     };
     // top / bottom 取包络（原来有值才写，避免 undefined -> Infinity）
