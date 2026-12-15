@@ -1,3 +1,4 @@
+import { appendWikiButtons, wikiLinks } from './common/wiki-links.js';
 'use strict';
 
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature } from './common/map-view.js';
@@ -42,6 +43,7 @@ const BIGMAP = new URLSearchParams(location.search).has('bigmap');
 if (BIGMAP) document.body.classList.add('bigmap');
 
 const api = window.api;
+document.body.classList.toggle('has-window-strip', api.windowStrip === true);
 const questInventory = createQuestInventory(document, api, {
   canSubmit: questId => quest.checked.has(questId) && !questLine.done.has(questId),
   setSubmitted: setQuestItemSubmitted,
@@ -878,9 +880,9 @@ function renderLegend() {
 // 关于
 // ---------------------------------------------------------------------------
 function setPortrait(el, slug) {
-  el.hidden = state.cfg.showTrader === false || !/^[\w-]+$/.test(slug || '') || (!state.cfg.mascotTrader && slug === 'survivor');
+  el.hidden = state.cfg.showTrader === false || !/^[\w-]+$/.test(slug || '') || slug === 'survivor';
   el.onerror = () => { el.hidden = true; };
-  if (!el.hidden) el.src = `app://data/trader-portraits/${state.cfg.mascotTrader ? 'cos_' : ''}${slug}.webp`;
+  if (!el.hidden) el.src = `app://data/trader-portraits/${slug}.webp`;
 }
 function traderPortrait(trader) {
   const img = document.createElement('img');
@@ -898,8 +900,6 @@ function syncMascots() {
     box.checked = box.id === 'mascotCompanions' ? cfg[box.id] !== false : cfg[box.id] === true;
   }
   $('#show-trader').checked = cfg.showTrader !== false;
-  $('#mascot-trader').setAttribute('aria-pressed', String(!!cfg.mascotTrader));
-  $('#mascot-trader').textContent = `商人换装 · ${cfg.mascotTrader ? '开' : '关'}`;
   for (const el of document.querySelectorAll('.trader-portrait')) setPortrait(el, el.dataset.slug);
   const boss = $('#mascot-boss');
   boss.hidden = cfg.mascotBossUnlocked !== true;
@@ -925,7 +925,6 @@ function bindMascots() {
     }
   });
   $('#show-trader').onchange = e => save({ showTrader: e.target.checked });
-  $('#mascot-trader').onclick = () => save({ mascotTrader: !state.cfg.mascotTrader });
   $('#mascot-boss').addEventListener('click', () => {
     if (state.cfg.mascotBossUnlocked) save({ mascotBoss: !state.cfg.mascotBoss });
   });
@@ -1855,7 +1854,13 @@ function fmtMB(n) {
 function renderUpdateState(u) {
   if (!u) return;
   state.update = u;
-  if (u.current) $('#about-ver').textContent = `v${u.current}`;
+  if (u.current) {
+    $('#about-ver').textContent = 'v' + u.current;
+    $('#upd-current').textContent = 'v' + u.current;
+  }
+  $('#upd-latest-label').textContent = u.rollback ? '所选旧版' : '最新版本';
+  $('#upd-latest').textContent = u.latest || u.lastResult === 'no-update'
+    ? 'v' + (u.latest || u.current) : '—';
   const busy = !!(u.checking || u.downloading || u.applying);
   $('#upd-rollback').disabled = busy;
   const versions = $('#upd-versions');
@@ -1943,9 +1948,22 @@ function renderUpdateState(u) {
   }
   // 更新说明：有新版才显示，太长就在框里滚
   if (notes) {
-    const txt = String(u.notes || '').trim();
-    notes.textContent = txt;
-    notes.hidden = !txt;
+    const lines = Array.isArray(u.notes) ? u.notes : [];
+    const list = $('#upd-note-list');
+    const key = JSON.stringify(lines);
+    if (list && list.dataset.notes !== key) {
+      list.replaceChildren(...lines.map(text => {
+        const item = document.createElement('li');
+        item.textContent = text;
+        return item;
+      }));
+      list.dataset.notes = key;
+    }
+    const time = $('#upd-date');
+    const date = /^\d{4}-\d{2}-\d{2}(?=T|$)/.exec(u.publishedAt || '')?.[0] || '';
+    time.dateTime = date;
+    time.textContent = date;
+    notes.hidden = !lines.length;
   }
 }
 
@@ -2038,7 +2056,7 @@ async function applyMainState(s) {
       state.cfg.playerStatusByMode = s.config.playerStatusByMode;
     }
     const displayPatch = {};
-    for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotCompanions', 'mascotHealth', 'mascotTreasure', 'showTrader', 'mascotTrader', 'bossAreas', 'nearbyReminders', 'carryReminder']) {
+    for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotCompanions', 'mascotHealth', 'mascotTreasure', 'showTrader', 'bossAreas', 'nearbyReminders', 'carryReminder']) {
       if (Object.hasOwn(s.config || {}, key) && JSON.stringify(state.cfg[key]) !== JSON.stringify(s.config[key])) displayPatch[key] = s.config[key];
     }
     for (const key of ['communityNames', 'showHostCallouts', 'profitableConversionHints']) {
@@ -2616,24 +2634,19 @@ function showInfoCard(m, preInfo) {
     const notes = [locations.length && `可能区域 · ${locations.join(' / ')}`,
       Number.isFinite(odds) && `快照刷新率 ${Math.round(odds * 100)}%`,
       (m.bossInfo?.nightOnly || cultist) && '夜间留意，具体时段以 Wiki 为准',
+      m.wikiDetails?.areaPoints ? '虚线为中文 Wiki 标注的出生范围。' :
       !m.wikiDetails?.description?.includes('全图刷新') && '虚线为估算范围，缺少样本时按点位周边约 30 米提示。'];
     for (const text of notes.filter(Boolean)) {
       const line = document.createElement('div');
       line.textContent = text;
       section.append(line);
     }
-    const link = document.createElement('button');
-    link.textContent = '查看 Wiki 详情';
-    const pages = { 'cultist-priest': 'Cultists', knight: 'The_Goons', rogue: 'Rogues', raider: 'Scav_Raiders',
-      glukhar: 'Glukhar', partisan: 'Partisan', 'shadow-of-tagilla': 'Shadow_of_Tagilla', 'black-div': 'Black_Division',
-      'the-wedge': 'The_Wedge', af: 'Bosses' };
-    const name = info?.boss?.name || m.bossInfo?.boss?.name || '';
-    const page = pages[id] || (/^[A-Za-z ]+$/.test(name) ? name.replaceAll(' ', '_') : 'Bosses');
-    link.onclick = () => api.openExternal(`https://escapefromtarkov.fandom.com/wiki/${encodeURIComponent(page)}`);
-    section.append(link);
+    const wikiId = m.bossInfo?.wikiId || state.detail?.bossPoints?.find(p => p.name === m.wikiDetails?.name)?.bossId;
+    appendWikiButtons(section, { type: 'boss', slug: id, id: wikiId, zh: m.wikiDetails?.wikiZh, en: m.wikiDetails?.wikiEn },
+      url => api.openExternal(url));
     card.querySelector('h4').after(section);
   }
-  appendWikiDetails(card, m.wikiDetails, (url) => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
+  appendWikiDetails(card, m.bossInfo && m.wikiDetails ? { ...m.wikiDetails, wikiZh: null, wikiEn: null } : m.wikiDetails, (url) => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
   card.classList.remove('hidden');
   card.querySelector('#info-close').addEventListener('click', () => {
     card.classList.add('hidden');
@@ -2973,9 +2986,9 @@ function openQuestCatalogItem(id) {
   const icon = taskWikiItemIcon(item);
   img.hidden = !icon;
   if (icon) { img.src = icon; img.alt = item.name; } else img.removeAttribute('src');
-  dialog.querySelector('[data-item-wiki]').onclick = () => {
-    if (/^[a-f0-9]{24}$/.test(id)) api.openExternal(`https://www.eftarkov.com/item/${id}`);
-  };
+  const links = dialog.querySelector('[data-item-wiki]');
+  links.replaceChildren();
+  appendWikiButtons(links, { type: 'item', id }, url => api.openExternal(url));
   if (!dialog.open) dialog.showModal();
 }
 
@@ -3021,26 +3034,26 @@ function showQuestCard(item, zone) {
     rows.push(`<div class="row desc">可交/可拾取（共 ${obj.itemTotal || obj.itemIds.length} 件）: ${names.join('、')}${(obj.itemTotal || obj.itemIds.length) > 6 ? ' 等' : ''}</div>`);
   }
   const guide = guideOf(task.id);
-  const zhUrl = zhWikiUrl(task.id);
+  const wiki = { type: 'task', id: task.id, en: task.wiki };
+  const zhUrl = wikiLinks(wiki)[0].url;
   card.dataset.taskId = task.id;
   card.questZone = zone;
   card.questDone = questLine.done?.has(task.id);
   card.innerHTML = `
     <button class="close" id="info-close">×</button>
-    <h4>${escapeHtml(task.name)}</h4>
+    <div class="quest-identity"><div><h4>${escapeHtml(task.name)}</h4>${rows.shift()}</div></div>
     ${questBringHtml(questCarryForTask(task, mapId))}
     ${rows.join('\n')}
     ${obj ? '<section id="qc-focus" class="quest-point-focus"></section>' : ''}
     ${questGuideHtml(guide)}
     <div class="info-actions">
-      <button id="qc-wiki">中文 Wiki</button>
-      ${task.wiki ? '<button id="qc-wiki-en">英文 Wiki</button>' : ''}
+      <span data-task-wiki></span>
       <button id="qc-check">${quest.checked.has(task.id) ? '取消接取' : '标为已接'}</button>
     </div>
     <div class="row muted qg-src">任务来自 tarkov.dev · 攻略与截图来自 <a href="${zhUrl}" id="qc-src">逃离塔科夫中文Wiki</a>${guide && guide.updatedAt ? `（更新于 ${escapeHtml(guide.updatedAt)}）` : ''}${guide ? '' : '（本任务暂无 Wiki 页）'}</div>`;
   card.classList.remove('hidden');
 
-  if (trader?.slug) card.querySelector('h4')?.after(traderPortrait(trader));
+  if (trader?.slug) card.querySelector('.quest-identity').prepend(traderPortrait(trader));
   const pointGuide = nearestTaskGuide(state.detail?.wikiGuides, task.id, zone);
   if (pointGuide) {
     appendWikiDetails(card, pointGuide, url => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
@@ -3072,9 +3085,7 @@ function showQuestCard(item, zone) {
     card.classList.add('hidden');
     view.clearSwitchLink();   // 卡关了，撤离点→闸那条黄虚线也一起收掉
   });
-  card.querySelector('#qc-wiki').addEventListener('click', () => api.openExternal(zhUrl));
-  const wikiEn = card.querySelector('#qc-wiki-en');
-  if (wikiEn) wikiEn.addEventListener('click', () => api.openExternal(task.wiki));
+  appendWikiButtons(card.querySelector('[data-task-wiki]'), wiki, url => api.openExternal(url));
   const srcLink = card.querySelector('#qc-src');
   if (srcLink) srcLink.addEventListener('click', (e) => { e.preventDefault(); api.openExternal(zhUrl); });
   wireGuideContent(card, task, mapId, guide, focus);
@@ -4495,28 +4506,26 @@ function qsThumbBox(f, i) {
   return box;
 }
 
+function qsGrid() {
+  return $(questShot.tab === 'traders' ? '#trader-shot-grid' : '#qs-grid');
+}
+
+function qsUpdateTraderScan() {
+  const run = $('#trader-shot-run');
+  run.disabled = questShot.busy || questShot.switching || !questShot.capturing || !questShot.files.length;
+  run.textContent = questShot.files.length > 1 ? '识别最后一张' : '开始识别';
+}
+
 function qsRenderGrid() {
-  const grid = $('#qs-grid');
-  if (!grid) return;
-  grid.innerHTML = '';
-  if (questShot.mode === 'story' && !questShot.files.length) {
-    const hint = document.createElement('div');
-    hint.className = 'qs-empty';
-    hint.textContent = '请截全章节名和目标列表，可连续收集多个章节。';
-    grid.appendChild(hint);
-    return;
-  }
+  const grid = qsGrid();
+  grid.replaceChildren();
   if (!questShot.files.length) {
-    const empty = document.createElement('div');
-    empty.className = 'qs-empty';
-    const where = questShot.mode === 'hideout' ? '打开藏身处并滚动底部设施栏' : questShot.mode === 'trader'
-      ? '先切到 商人 → 任务 那一栏，把左侧任务列表整列截下来'
-      : '先切到 角色 → 任务 那一栏，边滚边截';
-    empty.innerHTML = `按<b>游戏截图键</b>手动截图，图片会显示在这里。<br>${where}。`;
-    grid.appendChild(empty);
+    window.SunMapShotPanel.empty(grid);
+    qsUpdateTraderScan();
     return;
   }
   questShot.files.forEach((f, i) => grid.appendChild(qsThumbBox(f, i)));
+  qsUpdateTraderScan();
 }
 
 /**
@@ -4524,7 +4533,8 @@ function qsRenderGrid() {
  * 拆了重建会越截越卡（O(n²) 次 DOM 创建），这里是唯一走增量的入口。
  */
 function qsAppendThumb(f) {
-  const grid = $('#qs-grid');
+  const grid = qsGrid();
+  qsUpdateTraderScan();
   if (!grid) return;
   const empty = grid.querySelector('.qs-empty');
   if (empty) empty.remove();
@@ -4533,7 +4543,7 @@ function qsAppendThumb(f) {
 
 function qsCollectHint() {
   if (questShot.stage !== 'collect') return;
-  qsSetStatus(questShot.files.length ? `已收 ${questShot.files.length} 张（不限张数），点「确定」开始识别` : '');
+  qsSetStatus(questShot.files.length ? `已收 ${questShot.files.length} 张（不限张数），点「开始识别」继续` : '');
 }
 
 /** 模式按钮 + 对应的说明文字；识别中/已出结果时不许换模式（会丢掉撤销清单） */
@@ -4549,6 +4559,8 @@ function qsRenderMode() {
     b.setAttribute('aria-selected', String(selected));
     b.disabled = locked;
   });
+  $('#qs-import').disabled = locked || !questShot.capturing;
+  $('#trader-shot-pick').disabled = locked || !questShot.capturing;
   $('#qs-task-modes').hidden = questShot.tab !== 'task';
   $('#qs-capture-panel').hidden = !['task', 'story', 'hideout'].includes(questShot.tab);
   $('#stash-shot-panel').hidden = questShot.tab !== 'stash';
@@ -4690,6 +4702,7 @@ function qsEntryPending(entry) {
 }
 
 function qsUpdateActions() {
+  qsUpdateTraderScan();
   if (questShot.switching || questShot.busy) return;
   const ok = $('#qs-ok');
   ok.disabled = questShot.stage === 'collect' && qsEntryPending(questShot.tab);
@@ -5148,7 +5161,7 @@ async function qsConfirm() {
     return;
   }
   if (!questShot.files.length) {
-    qsSetStatus('还没有截图，请先在游戏里按游戏截图键。', 'bad');
+    qsSetStatus('请先导入截图，或在游戏中按截图键。', 'bad');
     return;
   }
   if (questShot.tab === 'story' && questShot.storyMode !== qsEntryMode(entry)) {
@@ -5203,6 +5216,22 @@ function wireQuestShot() {
   document.querySelectorAll('.qs-mode').forEach((b) => {
     b.addEventListener('click', () => qsSwitchMode(b.dataset.qsMode));
   });
+  for (const [selector, trader] of [['#qs-import', false], ['#trader-shot-pick', true]]) {
+    window.SunMapShotPanel.wireImport($(selector), {
+      available: () => !questShot.switching && !questShot.busy && questShot.capturing &&
+        questShot.stage === 'collect' && (questShot.tab === 'traders') === trader,
+      capture: api.importQuestShots,
+      isCurrent: () => {
+        const generation = questShot.captureGeneration;
+        return () => generation === questShot.captureGeneration;
+      },
+      report: message => trader ? qsTabStatus(message) : qsSetStatus(message, 'bad'),
+    });
+  }
+  $('#trader-shot-run').addEventListener('click', () => {
+    const file = questShot.files.at(-1);
+    if (file?.token) void questShot.scanTraderFile?.(file.token);
+  });
   const ok = $('#qs-ok');
   if (ok) ok.addEventListener('click', qsConfirm);
   const cancel = $('#qs-cancel');
@@ -5221,17 +5250,11 @@ function wireQuestShot() {
   // 新截图进弹窗（主进程在收到文件后推送；不是"收集阶段"就忽略）
   api.onQuestShotFile((f) => {
     if (!questShot.capturing || questShot.switching || questShot.tab === 'stash' || questShot.stage !== 'collect' || !f) return;
-    if (questShot.tab === 'traders') return questShot.scanTraderFile?.(f.token);
     questShot.files.push(f);
     qsAppendThumb(f);
     qsCollectHint();
   });
 
-}
-
-/** 中文 Wiki 任务页地址（任务 id 与 tarkov.dev 同源，可直接拼） */
-function zhWikiUrl(taskId) {
-  return `https://www.eftarkov.com/task/${taskId}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -7656,8 +7679,7 @@ function wireGuideContent(card, task, mapId, guide, focus = null) {
     a.addEventListener('click', (e) => {
       e.preventDefault();
       const id = a.getAttribute('data-item') || a.getAttribute('data-quest-item');
-      if (api.openLibrary) openQuestCatalogItem(id);
-      else api.openExternal(`https://www.eftarkov.com/item/${id}`);
+      openQuestCatalogItem(id);
     });
   }
   for (const a of card.querySelectorAll('.qg-rich a[data-task]')) {
@@ -8356,7 +8378,7 @@ function questRow(task, mapId, opts = {}) {
   const name = document.createElement('div');
   name.className = 'quest-row-name';
   name.textContent = task.prestigeStage ? `${task.name}（${task.prestigeStage}转）` : task.name;
-  name.title = `${name.textContent}\n${zhWikiUrl(task.id)}${task.wiki ? `\n${task.wiki}` : ''}`;
+  name.title = `${name.textContent}\n${wikiLinks({ type: 'task', id: task.id })[0].url}${task.wiki ? `\n${task.wiki}` : ''}`;
   const sub = document.createElement('div');
   sub.className = 'quest-row-sub';
   const masks = [];
@@ -8991,7 +9013,12 @@ function questDetail(task, mapId) {
   const wrap = document.createElement('div');
   wrap.className = 'quest-detail';
   const portraitTrader = quest.tradersById.get(task.trader);
-  if (portraitTrader?.slug) wrap.append(traderPortrait(portraitTrader));
+  if (portraitTrader?.slug) {
+    const identity = document.createElement('div');
+    identity.className = 'quest-identity';
+    identity.append(traderPortrait(portraitTrader), traderDisplayName(portraitTrader, state.cfg.communityNames !== false));
+    wrap.append(identity);
+  }
   // 最上面先给「进图要带」：钥匙 / 要带进图放置·使用的物品（黄色高亮，一眼能看到）
   const bring = questCarryForTask(task, mapId);
   if (!bring.empty) wrap.appendChild(questBringBox(bring));

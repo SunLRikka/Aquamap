@@ -43,18 +43,18 @@ test('cash offer selection considers all offers when the cheapest is locked', as
 
 test('商人总览全选和全不选覆盖所有截图及 PMC，不自动保存', async () => {
   const { mountTraderStatusScan } = await import('../renderer/common/player-status-editor.js');
-  const scan = {}, message = {}, inputs = [{}, {}, {}];
+  const scan = { id: 'trader-shot-run' }, message = {}, inputs = [{}, {}, {}];
   const buttons = ['all', 'none'].map(select => ({ dataset: { select }, addEventListener(type, fn) { this[type] = fn; } }));
   const review = { replaceChildren() {}, querySelector() { return { addEventListener() {} }; },
     querySelectorAll(sel) { return ({ '[data-select]': buttons, '[name="apply"]': inputs })[sel] || []; } };
-  const panel = { querySelector(sel) { return ({ '#trader-shot-pick': scan, '[role="status"]': message,
+  const panel = { querySelector(sel) { return ({ '#trader-shot-run': scan, '[role="status"]': message,
     '.player-status-review': review })[sel] || {}; } };
   let saved = false;
-  mountTraderStatusScan(panel, { mode: 'regular', traderName: id => id, onBusy() {}, api: {
+  const recognize = mountTraderStatusScan(panel, { mode: 'regular', traderName: id => id, onBusy() {}, api: {
     recognizeTraderStatus: async () => ({ screenshots: [{ pmcLevel: 26, traders: [{ level: 2 }] }, { traders: [{ level: 1 }] }] }),
     applyTraderStatusScan() { saved = true; },
   } });
-  await scan.onclick();
+  await recognize();
   assert.equal(message.textContent, '');
   assert.equal(review.innerHTML.match(/name="apply"/g).length, inputs.length);
   for (const button of buttons) {

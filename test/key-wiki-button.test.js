@@ -28,18 +28,18 @@ function fnBody(name) {
   return SRC.slice(at, next > 0 ? next : at + 3000);
 }
 
-test('钥匙详情有「打开中文 Wiki」，URL 用 id 拼', () => {
-  const body = fnBody('showKeyDetail');
-  assert.match(body, /data-act="open-url"/, '按钮没走 open-url 委托');
-  assert.match(body, /data-url="https:\/\/www\.eftarkov\.com\/item\/' \+ escapeHtml\(k\.id\) \+ '/,
-    '钥匙的 wiki 链接不是用 id 拼的（用名字会 404）');
-  assert.match(body, /打开中文 Wiki/, '按钮文案不见了');
-});
-
-test('物品详情用的是同一条 URL 规则（两边别各写一套）', () => {
-  const body = fnBody('showItemDetail');
-  assert.match(body, /https:\/\/www\.eftarkov\.com\/item\/' \+ escapeHtml\(it\.id\)/,
-    '物品详情的 wiki 链接规则变了 —— 钥匙那边要跟着改');
+test('物品和钥匙详情共用双语按钮、详情校验和分类回退', async () => {
+  const { wikiButtonsHtml, wikiLinks } = await import('../renderer/common/wiki-links.js');
+  assert.match(fnBody('showKeyDetail'), /wikiButtonsHtml\(\{ type: 'key', id: k\.id/);
+  assert.match(fnBody('showItemDetail'), /wikiButtonsHtml\(\{ type: 'item', id: it\.id/);
+  const id = '5780d0532459777a5108b9a2';
+  const [zh, en] = wikiLinks({ type: 'key', id, en: 'javascript:alert(1)' });
+  assert.equal(zh.url, 'https://www.eftarkov.com/item/' + id);
+  assert.equal(en.fallback, true);
+  assert.match(wikiButtonsHtml({ type: 'item', id }), /中文 Wiki.*英文 Wiki（分类）/);
+  assert.match(wikiButtonsHtml({ type: 'item', id }), /data-act="open-url"/);
+  assert.match(wikiLinks({ type: 'boss', slug: 'knight' })[1].url, /\/wiki\/Knight$/);
+  assert.match(wikiLinks({ type: 'boss', slug: 'cultist-priest' })[1].url, /\/wiki\/Cultists$/);
 });
 
 test('靠 document 上的 data-act 委托，不单独绑事件（innerHTML 会整块换）', () => {

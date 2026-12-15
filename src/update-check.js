@@ -196,6 +196,18 @@ function findSha256(body, assetName) {
  *            hasUpdate?:boolean, asset?:object|null, sha256?:string|null,
  *            notes?:string, pageUrl?:string, publishedAt?:string}}
  */
+function releaseNotes(body) {
+  const text = String(body || '');
+  const marked = text.match(/<!--\s*CHANGELOG:START\s*-->([\s\S]*?)<!--\s*CHANGELOG:END\s*-->/i);
+  const source = marked ? marked[1] : text;
+  return source.split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line && !/^(?:#{1,6}\s|<!--|[~\x60]{3}|[-=_*]{3,}$)/.test(line))
+    .filter(line => !/sha\s*-?\s*256|[a-f0-9]{64}|[^\s]+\.zip\b|(?:electron-builder|GitHub Actions|\b(?:latest|files)\.json\b)/i.test(line))
+    .map(line => line.replace(/^[-*+]\s+/, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/(\*\*|__|\x60)/g, ''))
+    .slice(0, 40);
+}
+
 function normalizeRelease(release, currentVersion, opts) {
   const allowPre = !!(opts && opts.allowPrerelease);
   if (!release || typeof release !== 'object') return { ok: false, error: 'empty-release' };
@@ -209,7 +221,7 @@ function normalizeRelease(release, currentVersion, opts) {
   // 用户不接收预发布版本：本程序自己发的“测试版”不该推给普通用户
   if (vLatest.isPre && !allowPre) {
     return { ok: true, latest, current, hasUpdate: false, asset: null, sha256: null,
-      notes: String(release.body || ''), pageUrl: release.html_url || RELEASES_PAGE,
+      notes: releaseNotes(release.body), pageUrl: release.html_url || RELEASES_PAGE,
       publishedAt: release.published_at || '', skipped: 'prerelease' };
   }
 
@@ -226,7 +238,7 @@ function normalizeRelease(release, currentVersion, opts) {
     ...(deltaHash ? { delta: { ...delta, sha256: deltaHash } } : {}),
     // CI 以后会单独上传 latest.json；拿不到就从正文里找
     sha256: findSha256(release.body, asset && asset.name),
-    notes: String(release.body || ''),
+    notes: releaseNotes(release.body),
     pageUrl: release.html_url || RELEASES_PAGE,
     publishedAt: release.published_at || '',
   };

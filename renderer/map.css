@@ -20,6 +20,15 @@ body {
   user-select: none;
 }
 
+.window-strip { display: none; }
+.has-window-strip .window-strip {
+  display: flex; align-items: center; flex: none; gap: 9px; padding: 0 0 0 14px;
+  width: env(titlebar-area-width, calc(100% - 140px));
+  height: max(32px, env(titlebar-area-height, 32px)); -webkit-app-region: drag;
+  background: #101822; border-bottom: 1px solid #263845; color: #7c9eb7; font-size: 12px;
+}
+.window-strip span { pointer-events: none; color: #d4edf3; font-weight: 600; }
+
 /* ---------- 滚动条 ----------
    暗色面板上原生滚动条又宽又亮（浅灰轨道 + 方角滑块），很扎眼。这里统一成
    "细一点、圆角、悬停才亮"的样式（Electron = Chromium，只用 ::-webkit-scrollbar 最可控；
@@ -638,25 +647,27 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
    和别的设置项不同：这一块会出现"进度/结果"文字，还会按状态显示不同按钮，
    所以单独给一套窄而紧凑的样式，别把设置面板撑变形。 */
 .hint-inline { font-size: 11px; color: var(--muted); font-weight: 400; }
-.about-updates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
-.about-updates .hint { flex-basis: 100%; overflow-wrap: anywhere; }
-.upd-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 4px; }
-.upd-current { font-size: 11px; color: var(--muted); margin-right: auto; }
-.upd-row button { font-size: 11px; padding: 4px 10px; }
-/* 有新版本时的"下载并安装"用主色，让它一眼能看见 */
+.about-updates {
+  display: grid; gap: 10px; margin: 14px 0; padding: 14px;
+  border: 1px solid var(--line); border-radius: 10px; font-size: 14px; line-height: 1.5;
+}
+.about-updates h3, .about-updates h4 { margin: 0; font-size: 16px; }
+.upd-versions-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 0; }
+.upd-versions-info dt, .upd-notes time { color: var(--muted); }
+.upd-versions-info dd { margin: 2px 0 0; font-weight: 600; }
+.upd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.upd-install { justify-content: flex-end; }
+.upd-install:not(:has(button:not([hidden]))) { display: none; }
 #upd-download { border-color: var(--accent); color: var(--accent); }
 #upd-download[disabled] { opacity: .55; cursor: default; }
+#upd-status { margin: 0; overflow-wrap: anywhere; font-size: 14px; }
 #upd-status.warn { color: var(--warn, #d9a441); }
 #upd-status.ok { color: var(--accent); }
-/* 状态行：和 .settings-form .hint 同一套字号，但更新卡片里要贴紧按钮，别再压负 margin */
 #update-proxy-status { margin: 2px 0 0; }
-/* 更新说明：默认收起，展开后限高滚动，别把设置页拉成一屏半 */
-.upd-notes {
-  font-size: 11px; line-height: 1.6; color: var(--muted);
-  max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word;
-  border-left: 2px solid var(--line, #333); padding: 6px 0 6px 10px; margin: 6px 0 2px;
-  background: rgba(255, 255, 255, .02);
-}
+.upd-notes { border-top: 1px solid var(--line); padding-top: 10px; }
+.upd-notes header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.upd-notes ul { max-height: 170px; overflow: auto; overflow-wrap: anywhere; margin: 6px 0 0; padding-left: 22px; line-height: 1.7; }
+.wiki-links { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 /* 设置页的「关于 / 关闭」放在右上角（用户 2026-11-15："设置的关闭按钮放在设置右上角"）。
    h2 留出右侧空间，按钮绝对定位，不参与标题的换行。 */
 .settings-form h2 {
@@ -715,7 +726,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 /* ---------- 截图添加任务 ---------- */
 #quest-shot-dialog { width: min(760px, 94vw); }
 .qs-wrap h2 { font-size: 15px; margin-bottom: 6px; }
-.qs-lead { font-size: 12px; color: var(--muted); line-height: 1.6; margin-bottom: 10px; }
+.qs-lead { font-size: 13px; color: #b6c6d9; line-height: 1.8; margin-bottom: 10px; }
 .qs-lead b { color: var(--accent); }
 /* 两种截图来源：角色页只认名字，商人页按行底色判状态 */
 .qs-modes { display: flex; gap: 6px; margin: 2px 0 10px; }
@@ -741,17 +752,8 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .qs-status li .qs-tag.t-done { color: #67b7e8; border-color: rgba(103,183,232,0.4); }
 .qs-status li .qs-tag.t-failed { color: #f87171; border-color: rgba(248,113,113,0.4); }
 /* 空白区：截图缩略图按小卡片排，不限张数，多了滚动 */
-.qs-grid {
-  min-height: 260px; max-height: 52vh; overflow: auto;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px; padding: 8px;
-  background: var(--panel2); border: 1px dashed var(--line); border-radius: 8px;
-  align-content: start;
-}
-.qs-empty {
-  grid-column: 1 / -1; display: grid; place-items: center;
-  min-height: 240px; color: var(--muted); font-size: 12px; text-align: center; line-height: 1.7;
-}
+.qs-actions { flex-wrap: wrap; }
+.qs-actions .qs-import { color: var(--accent); border-color: #286775; margin-right: auto; }
 .qs-thumb { position: relative; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #0b0e13; }
 .qs-thumb img { display: block; width: 100%; height: auto; }
 .qs-thumb .qs-no {
@@ -2254,7 +2256,7 @@ body.bigmap #bigmap-floors button.active {
 #quest-restore, #qcarry-reset { color:#93c5fd; background:#152332; border:1px solid var(--line); padding:3px 6px; cursor:pointer; }
 
 #set-update-address { min-width: 220px; flex:1; }
-#upd-progress { width: 92px; accent-color: var(--accent); }
+#upd-progress { width: 100%; accent-color: var(--accent); }
 
 /* 状态筛选保留同组，窄面板允许自然换行。 */
 .quest-chips .chip { padding: 3px 7px; border-radius: 6px; white-space: nowrap; }
@@ -2291,7 +2293,10 @@ body.bigmap #bigmap-floors button.active {
 #quest-clear { flex: none; height: 30px; min-width: 50px; }
 @media (max-width: 1150px) { .quick-shot img { display: none; } }
 
-.trader-portrait { float: right; width: min(24%, 104px); height: 94px; object-fit: contain; margin: 0 6px 6px 10px; cursor: zoom-in; border-radius: 9px; }
+.quest-identity { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; overflow-wrap: anywhere; }
+.quest-identity > div { min-width: 0; }
+.quest-identity h4 { margin: 0; }
+.trader-portrait { flex: none; width: 48px; height: 48px; object-fit: cover; cursor: zoom-in; border-radius: 8px; }
 .trader-portrait[hidden] { display: none; }
 
 .quest-row-color.show { width: 20px; display: grid; place-items: center; color: #081522; font-weight: bold; font-size: 11px; }

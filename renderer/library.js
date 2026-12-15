@@ -1,3 +1,4 @@
+import { wikiButtonsHtml } from './common/wiki-links.js';
 import { bindReferenceViewer } from './common/phase6-map-ui.js';
 import { bossCostume } from './common/boss-costume.js';
 'use strict';
@@ -924,7 +925,7 @@ function showItemDetail(id) {
   html += '<h4>跳蚤市场（' + escapeHtml(modeLabel()) + '）</h4>' + fleaBlockHtml(it);
   html += '<h4>各商人收购价</h4>' + sellTableHtml(it);
   html += '<div class="detail-actions">' +
-    '<button type="button" class="link-btn" data-act="open-url" data-url="https://www.eftarkov.com/item/' + escapeHtml(it.id) + '" title="在浏览器中打开中文 Wiki 的物品页">打开中文 Wiki</button>' +
+    wikiButtonsHtml({ type: 'item', id: it.id, en: it.wiki }, 'link-btn') +
     '</div>';
   showDetail(html);
 }
@@ -1188,7 +1189,7 @@ function showKeyDetail(id) {
   // eftarkov.com 的物品页对钥匙同样适用（`/item/<id>`）：里面正好有刷点、任务开锁需求、商人售价
   // —— 这三样资料库里只算了一部分（刷点靠 maps-dump 的锁、需求靠任务数据），想看全的还是得去 wiki。
   html += '<div class="detail-actions">' +
-    '<button type="button" class="link-btn" data-act="open-url" data-url="https://www.eftarkov.com/item/' + escapeHtml(k.id) + '" title="在浏览器中打开中文 Wiki 的钥匙页（刷点 / 任务开锁需求 / 商人售价都在那儿）">打开中文 Wiki</button>' +
+    wikiButtonsHtml({ type: 'key', id: k.id, en: itemById(k.id)?.wiki }, 'link-btn') +
     '</div>';
   showDetail(html);
   loadKeyExtra(id);
@@ -1542,8 +1543,7 @@ const UNLOCK_COLUMN = {
         content = '<button type="button" class="requirement-link" data-act="open-unlock" data-kind="' + type +
           '" data-id="' + escapeHtml(id) + '">' + content + '</button>';
       } else if (type === 'task' && /^[a-f0-9]{24}$/i.test(id)) {
-        content = '<button type="button" class="requirement-link" data-act="open-url" data-url="https://www.eftarkov.com/task/' +
-          escapeHtml(id) + '">' + content + '</button>';
+        content += wikiButtonsHtml({ type: 'task', id, en: state.data.quests?.tasks?.find(task => task.id === id)?.wiki }, 'requirement-link');
       }
       return '<li>' + content + '</li>';
     }).join('') + '</ul>';
@@ -1949,9 +1949,8 @@ function showCollectDetail(id) {
     html += '<table class="mini-table"><thead><tr><th>任务</th><th>商人</th><th class="num">数量</th><th>要求</th></tr></thead><tbody>';
     for (const t of e.tasks) {
       const taskName = escapeHtml(t.name || '');
-      const label = /^[a-f0-9]{24}$/i.test(t.questId ?? '')
-        ? '<button type="button" class="requirement-link" data-act="open-url" data-url="https://www.eftarkov.com/task/' +
-          escapeHtml(t.questId) + '">' + taskName + '</button>' : taskName;
+      const label = taskName + wikiButtonsHtml({ type: 'task', id: t.questId,
+        en: state.data.quests?.tasks?.find(task => task.id === t.questId)?.wiki }, 'requirement-link');
       html += '<tr><td>' + label + '</td><td>' + escapeHtml(t.trader || '—') + '</td>' +
         '<td class="num">' + countText(t.count) + '</td><td>' + (t.fir ? 'FIR' : '任意') + '</td></tr>';
     }

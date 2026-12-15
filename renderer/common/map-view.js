@@ -3952,7 +3952,10 @@ export class MapView {
       const label = transitLabel(e, this.mapNames);
       if (q) push('transit', q.x, q.z, q.y, label, { dashed: true, shortLabel: label, wikiDetails: e.wikiDetails });
     }
+    const bossSpawns = detail.bosses?.length ? resolveBossSpawns(detail) : [];
+    const bossGuides = new Set(bossSpawns.map(spawn => spawn.guide).filter(Boolean));
     for (const g of detail.wikiGuides || []) {
+      if (bossGuides.has(g)) continue;
       const group = g.kind === 'task' ? 'wikiTask' : ['cultist', 'sniperScav'].includes(g.kind) ? g.kind : 'wikiOther';
       const q = g.position;
       push(group, q.x, q.z, q.y, g.name, { wikiFloorLayer: g.wikiFloorLayer, wikiDetails: g, shortLabel: g.name });
@@ -3962,17 +3965,18 @@ export class MapView {
       // 概率可能是未知的（boss-fixes.json 里补回来的条目，上游没给数值）：
       // 这时候别显示 0%，干脆不写百分比 —— 标个假的 0% 比不标更误导
       const hasCultistGuides = detail.wikiGuides?.some(g => g.kind === 'cultist');
-      for (const it of resolveBossSpawns(detail)) {
+      for (const it of bossSpawns) {
         const pct = it.chance == null ? null : Math.round(it.chance * 100);
         const name = it.boss && it.boss.name;
         const isCultist = /sectantPriest|cultist-priest|邪教徒/i.test([it.boss?.id, it.boss?.normalizedName, name].join(' '));
-        if (isCultist && hasCultistGuides) continue; // 同一据点只在独立图例中显示一次。
+        if (isCultist && hasCultistGuides && !it.guide) continue; // 同一据点只在独立图例中显示一次。
         const bossLabel = isCultist
           ? `邪教徒据点（祭司${it.cultistWarriors ? ` + ${it.cultistWarriors} 战士` : ''}）${it.nightOnly ? ' · 限定夜间' : ''}${pct == null ? '' : ` · ${pct}%`}`
           : pct == null ? `Boss: ${name}` : `Boss[${pct}%]: ${name}`;
         push(bossGroupKey(it.boss && it.boss.normalizedName, name), it.pos.x, it.pos.z, it.pos.y, bossLabel, {
           boss: (it.boss && (it.boss.normalizedName || it.boss.id)) || undefined,
           bossInfo: it,
+          wikiDetails: it.guide,
           shortLabel: isCultist ? '邪教徒据点' : name,
         });
       }
@@ -4727,7 +4731,17 @@ export function resolveBossSpawns(detail) {
       if (n) metaByName.set(String(n).toLowerCase(), b);
     }
     const seen = new Set();
-    for (const p of detail.bossPoints) {
+    // 同名的多个据点按 Wiki 独立保留，不按旧图钉的远近猜测对应关系。
+    const areas = (detail.wikiGuides || []).filter(g => g.areaPoints && ['other', 'cultist'].includes(g.kind));
+    const replaced = new Set();
+    const points = detail.bossPoints.flatMap(p => {
+      const matches = areas.filter(g => g.name === p.name);
+      if (!matches.length) return [p];
+      if (replaced.has(p.name)) return [];
+      replaced.add(p.name);
+      return matches.map(g => ({ ...p, ...g.position, guide: g }));
+    });
+    for (const p of points) {
       if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
       const key = `${Math.round(p.x)},${Math.round(p.z)}`;
       if (seen.has(key)) continue;
@@ -4737,6 +4751,7 @@ export function resolveBossSpawns(detail) {
       out.push({
         boss: meta ? meta.boss : { name: p.name, normalizedName },
         wikiId: p.bossId,
+        ...(p.guide && { guide: p.guide }),
         locName: p.name || null,
         pos: { x: p.x, z: p.z },
         chance: meta && meta.spawnChance != null ? meta.spawnChance : null,
@@ -4944,6 +4959,7 @@ function headingScreenAngle(detail, yawDeg, proj) {
 
 // 只取同一候选区、靠近 Wiki 锚点的样本，避免把跨区同名点连成一整块。
 export function bossArea(marker, detail) {
+  if (marker.wikiDetails?.areaPoints) return marker.wikiDetails.areaPoints;
   const name = marker.group === 'cultist' ? 'cultist-priest' : marker.boss;
   const info = detail?.bosses?.find(b => b.boss?.normalizedName === name);
   const locations = new Set((info?.spawnLocations || []).map(loc => bossZoneKey(loc.spawnKey)).filter(Boolean));

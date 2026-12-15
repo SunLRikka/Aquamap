@@ -3,6 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  windowStrip: process.argv.includes('--sunmap-window-strip'),
   localHotkey: (key) => ipcRenderer.send('hotkey:local', key),
   getState: () => ipcRenderer.invoke('state:get'),
   setLocalRoute: route => ipcRenderer.invoke('route:local', route),
@@ -170,6 +171,7 @@ contextBridge.exposeInMainWorld('api', {
   // 截图添加任务：开一轮收集 → 玩家在游戏里按 Print Screen → 图片自动出现在弹窗里
   // → 点「确定」由主进程 OCR 每张图的左半侧并匹配任务名
   questShotStart: (mode) => ipcRenderer.invoke('quest-shot:start', mode),
+  importQuestShots: () => ipcRenderer.invoke('quest-shot:import'),
   questShotStop: () => ipcRenderer.invoke('quest-shot:stop'),
   questShotState: () => ipcRenderer.invoke('quest-shot:state'),
   questShotRemove: (name) => ipcRenderer.invoke('quest-shot:remove', name),

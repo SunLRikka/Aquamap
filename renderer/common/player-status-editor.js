@@ -113,7 +113,7 @@ export function mountPlayerStatusEditor(container, { mode, context, api, traderN
 }
 
 export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, currentStatus }) {
-  const scan = panel.querySelector('#trader-shot-pick');
+  const scan = panel.querySelector('#trader-shot-run');
   const message = panel.querySelector('[role="status"]');
   const review = panel.querySelector('.player-status-review');
   panel.querySelector('#trader-shot-mode').textContent = labels[mode] || mode;
@@ -127,7 +127,6 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
     if (fields) fields.disabled = value;
     onBusy(value);
   }
-  scan.onclick = () => recognize();
   return recognize;
   async function recognize(token) {
     if (busy || (token && review.querySelector('form'))) {
@@ -135,7 +134,7 @@ export function mountTraderStatusScan(panel, { mode, api, traderName, onBusy, cu
       return;
     }
     setBusy(true);
-    message.textContent = '正在选择和识别截图…';
+    message.textContent = '正在识别截图…';
     try {
       const result = token ? await api.recognizeTraderStatus(token) : await api.recognizeTraderStatus();
       if (result?.canceled) { message.textContent = ''; return; }

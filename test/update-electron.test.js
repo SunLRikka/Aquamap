@@ -138,7 +138,7 @@ test('点击确认后处理 IPC 返回的失败，状态行不再用“已校验
   const part = code.slice(code.indexOf('const UPDATE_ERROR_TEXT ='), code.indexOf('async function applyMainState('));
   const elements = {}, notices = [], state = { update: { ready: true, latest: '3.1.1' } };
   const render = vm.runInNewContext(part + '\n({renderUpdateState, onUpdateDownloadClick})', {
-    state, $: selector => elements[selector] ??= { removeAttribute() {} }, confirm: () => true,
+    state, $: selector => elements[selector] ??= { dataset: {}, replaceChildren() {}, removeAttribute() {} }, confirm: () => true,
     alert: msg => notices.push(msg), api: { applyUpdate: async () => ({ ok: false, error: 'extract-failed', state: { ...state.update, error: 'extract-failed' } }) },
   });
   await render.onUpdateDownloadClick();
@@ -156,7 +156,7 @@ test('检查失败保留页面并可重试，取消回退不会安装', async ()
   let attempts = 0, prompt = '', applied = false;
   const elements = {}, state = {};
   const ui = vm.runInNewContext(part + '\n({queryVersions, onUpdateDownloadClick})', {
-    state, $: selector => elements[selector] ??= { removeAttribute() {} },
+    state, $: selector => elements[selector] ??= { dataset: {}, replaceChildren() {}, removeAttribute() {} },
     confirm: msg => { prompt = msg; return false; },
     api: { checkUpdate: async () => {
       if (!attempts++) throw new Error('offline');

@@ -299,3 +299,17 @@ test('回退只列有可校验完整包的旧正式版，按版本倒序，排�
   assert.deepStrictEqual(result.versions.map(v => v.latest), ['3.2.1', '3.1.10', '3.1.9']);
   assert.ok(result.versions.every(v => v.rollback && !v.hasUpdate && !v.delta));
 });
+
+test('界面更新说明优先使用标记区，旧正文过滤发布资产和校验信息', () => {
+  const release = { tag_name: 'v3.2.4', published_at: '2026-12-15T08:00:00Z' };
+  const marked = uc.normalizeRelease({ ...release, body: [
+    '发布资产与构建参数', '<!-- CHANGELOG:START -->', '## 3.2.4',
+    '- **恢复标题栏**', '- [更新说明](https://example.test)', '<!-- CHANGELOG:END -->', '开发者备注',
+  ].join('\n') }, '3.2.3');
+  assert.deepEqual(marked.notes, ['恢复标题栏', '更新说明']);
+  assert.equal(marked.publishedAt, release.published_at);
+  const legacy = uc.normalizeRelease({ ...release, body: [
+    '## 变更', '- 新增手动导入', 'SHA256: ' + 'a'.repeat(64), 'SunMap-3.2.4-win-x64.zip',
+  ].join('\n') }, '3.2.3');
+  assert.deepEqual(legacy.notes, ['新增手动导入']);
+});

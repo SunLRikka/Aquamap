@@ -162,8 +162,40 @@ test('地图里的中文和别名点位按资料库 ID 匹配图例、刷新信�
   assert.deepEqual(rows.map(row => row.chance), [...keys.map(() => 0.35), null]);
 });
 
-test('主窗口保留系统标题栏和原生边框，避免窗口按钮覆盖地图工具栏', () => {
+test('Windows 主窗口保留系统按钮和独立拖动带，录制窗口沿用系统边框', () => {
   const source = fs.readFileSync(path.resolve(__dirname, '..', 'main.js'), 'utf8');
   const options = source.split('mainWin = new BrowserWindow({')[1].split('});')[0];
-  assert.doesNotMatch(options, /titleBarOverlay|titleBarStyle|frame:\s*false/);
+  assert.match(source, /const windowStrip = process\.platform === 'win32' && !recSize/);
+  assert.match(options, /titleBarStyle: 'hidden'[\s\S]*titleBarOverlay[\s\S]*--sunmap-window-strip/);
+  assert.doesNotMatch(options, /frame:\s*false|resizable:\s*false/);
+  const css = fs.readFileSync(path.resolve(__dirname, '..', 'renderer/map.css'), 'utf8');
+  assert.match(css, /\.has-window-strip \.window-strip\s*\{[^}]*-webkit-app-region: drag/);
+  assert.match(css, /env\(titlebar-area-width/);
+});
+
+test('海关五处真实多边形保留原顶点和独立图钉，旧点仍能估算', async () => {
+  maps.load(data('maps-dump.json'));
+  const detail = maps.getById(customs);
+  const { bossArea, resolveBossSpawns } = await import('../renderer/common/map-view.js');
+  const rows = resolveBossSpawns(detail).filter(row => ['reshala', 'knight', 'cultist-priest'].includes(row.boss.normalizedName));
+  assert.deepEqual(rows.map(row => [row.boss.normalizedName, row.guide.areaPoints.length]).sort(), [
+    ['cultist-priest', 14], ['knight', 7], ['reshala', 14], ['reshala', 7], ['reshala', 8],
+  ]);
+  assert.equal(new Set(rows.map(row => row.guide.id)).size, 5);
+  for (const row of rows) {
+    assert.equal(row.pos.x, row.guide.position.x);
+    assert.equal(row.pos.z, row.guide.position.z);
+    assert.strictEqual(bossArea({ ...row.pos, boss: row.boss.normalizedName, wikiDetails: row.guide }, null), row.guide.areaPoints);
+  }
+});
+
+test('商人头像使用独立弹性布局，固定 48 像素并随头像开关隐藏', () => {
+  const css = fs.readFileSync(path.resolve(__dirname, '..', 'renderer/map.css'), 'utf8');
+  const source = fs.readFileSync(path.resolve(__dirname, '..', 'renderer/map.js'), 'utf8');
+  assert.match(css, /\.quest-identity\s*\{[^}]*display:\s*flex/);
+  assert.match(css, /\.trader-portrait\s*\{[^}]*width:\s*48px;[^}]*height:\s*48px/);
+  assert.doesNotMatch(css, /\.trader-portrait\s*\{[^}]*float:/);
+  assert.match(css, /\.trader-portrait\[hidden\]\s*\{\s*display:\s*none/);
+  assert.match(source, /querySelector\('\.quest-identity'\)\.prepend\(traderPortrait\(trader\)\)/);
+  assert.match(source, /identity\.append\(traderPortrait\(portraitTrader\)/);
 });

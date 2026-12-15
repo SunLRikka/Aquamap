@@ -29,11 +29,11 @@ function captureHarness() {
   const context = vm.createContext({
     questShot, $, localStorage: { setItem: (key, value) => storage.set(key, value) },
     api: {
-      async questShotStart(mode) { calls.push('quest:start:' + mode); return { files: [] }; },
+      async questShotStart(mode) { calls.push('quest:start:' + mode); return { active: true, mode, files: [] }; },
       async questShotStop() { calls.push('quest:stop'); },
     },
     hideoutMode: () => 'regular', qsEmptyChanges: () => ({}), qsRenderMode() {},
-    qsRenderGrid() {}, qsCollectHint() {}, renderShotKeyHints() {},
+    qsUpdateTraderScan() {}, qsRenderGrid() {}, qsCollectHint() {}, renderShotKeyHints() {},
   });
   const start = source.indexOf('function qsRememberTaskMode(');
   const end = source.indexOf('/** 撤销：', start);
@@ -60,7 +60,7 @@ test('截图一级 Tab：等待旧捕获停止，记忆任务模式，关闭仓�
   stop.resolve(true);
   await switching;
   assert.equal(questShot.mode, 'trader');
-  assert.deepEqual(calls, ['quest:stop', 'quest:start:trader', 'quest:start:hideout', 'stash:start', 'stash:stop', 'quest:start:trader']);
+  assert.deepEqual(calls, ['quest:stop', 'quest:start:trader', 'quest:stop', 'quest:start:hideout', 'quest:stop', 'stash:start', 'stash:stop', 'quest:start:trader']);
   await context.qsSwitchTab('stash');
   questShot.stash.deactivate = async () => false;
   await context.qsClose();
@@ -106,13 +106,14 @@ test('Wiki 卡片 URL 准入和安全 DOM，旧数据仍可打开', async () => 
   const opened = [];
   appendWikiDetails(card, undefined, url => opened.push(url));
   assert.equal(card.childNodes.length, 0);
-  appendWikiDetails(card, { description: '<img onerror=alert(1)>', imageUrl: 'javascript:alert(1)', wikiZh: 'https://example.test/item', wikiEn: 'http://example.test' }, url => opened.push(url));
+  appendWikiDetails(card, { description: '<img onerror=alert(1)>', imageUrl: 'javascript:alert(1)', wikiZh: 'https://www.eftarkov.com/item/abcdef', wikiEn: 'http://example.test' }, url => opened.push(url));
   const [section] = card.childNodes;
   assert.equal(section.childNodes.length, 2);
   assert.equal(section.childNodes[0].textContent, '<img onerror=alert(1)>');
   assert.equal(section.childNodes[0].innerHTML, undefined);
-  section.childNodes[1].click();
-  assert.deepEqual(opened, ['https://example.test/item']);
+  assert.equal(section.childNodes[1].childNodes.length, 2);
+  section.childNodes[1].childNodes[0].click();
+  assert.deepEqual(opened, ['https://www.eftarkov.com/item/abcdef']);
 });
 
 test('房间标注仅对应当前楼层，旧数据及异常坐标兼容', async () => {
@@ -245,6 +246,7 @@ async function objectiveHarness(guide = null) {
   const state = { map: 'mapA', maps: task.maps.map(id => ({ id, name: id })) }, calls = [];
   const view = { clearKeyLink() {}, clearSwitchLink() {}, player: null, setQuestFocus(pin) { this.questFocus = pin; }, clearQuestFocus() { this.questFocus = null; } };
   const ctx = vm.createContext({
+    ...await import('../renderer/common/wiki-links.js'), appendWikiButtons() {},
     document: doc, $: () => doc.card, traderDisplayName: trader => trader?.name || '',
     createQuestRequirementPanel, normMode: mode => mode || 'regular',
     quest: { dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), completedObjectives: new Set(), guides: {}, priceIndex: {} },

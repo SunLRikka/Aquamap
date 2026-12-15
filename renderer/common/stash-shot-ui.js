@@ -33,17 +33,18 @@
     const fileCount = make('span', '', '等待截图');
     const fileList = make('div', 'stash-shot-files');
     const capture = make('div', 'stash-shot-capture');
-    const scan = button('识别所选截图', () => preview([...selectedFiles]));
-    fileHeader.append(fileCount, scan); capture.append(fileHeader, fileList);
-    pick.parentElement.prepend(controls); pick.parentElement.after(capture);
-    const intro = panel.querySelector('p');
-    if (intro) intro.textContent = '按 Print Screen 收图，或手动选图。核对后覆盖库存数量。滚动截图重叠去重，无法对齐时取最大值。';
+    const scan = button('开始识别', () => preview([...selectedFiles]));
+    fileHeader.append(fileCount); capture.append(fileHeader, fileList);
+    rows.before(controls);
+    rows.before(capture);
+    confirm.before(scan);
     const compare = make('div', 'stash-shot-comparison');
     const summary = make('span');
     const all = button('全选', () => setAll(true));
     const none = button('全不选', () => setAll(false));
     compare.append(summary, all, none); rows.before(compare); compare.hidden = true;
     const selectedFiles = new Set();
+    let captureGeneration = 0;
     let files = [], cards = [], result = null, active = false, capturing = false, busy = false, unsubscribe = null;
     const report = message => { status.textContent = message || ''; onStatus(message || ''); };
     function updateButtons() {
@@ -78,6 +79,7 @@
     function renderFiles() {
       fileList.replaceChildren();
       fileCount.textContent = files.length ? `已收 ${files.length} 张 · 已选 ${selectedFiles.size} 张` : '等待截图';
+      if (!files.length) root.SunMapShotPanel.empty(fileList);
       for (const file of files) {
         const tile = make('div', 'stash-shot-file');
         const checked = make('input'); checked.type = 'checkbox'; checked.checked = selectedFiles.has(file.name);
@@ -178,7 +180,15 @@
       report(cards.length ? '请核对数量。库存减少或堆叠数量待核对时，默认未选。' : '无可同步物品，请检查截图。');
       return true;
     }
-    pick.addEventListener('click', () => preview());
+    root.SunMapShotPanel.wireImport(pick, {
+      available: () => active && capturing && !busy,
+      capture: api.importQuestShots,
+      isCurrent: () => {
+        const current = captureGeneration;
+        return () => active && capturing && current === captureGeneration;
+      },
+      report,
+    });
     countMode.addEventListener('change', () => {
       if (result) {
         for (const card of cards) {
@@ -216,6 +226,7 @@
       catch (error) { report(`已同步 ${count} 种，关闭失败：${error?.message || error || '请手动关闭'}`); }
     });
     async function activate() {
+      captureGeneration++;
       if (active) return;
       active = true; busy = true; clearPreview(); report('');
       try {

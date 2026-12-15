@@ -1,0 +1,11 @@
+.qs-grid, .qs-wrap .stash-shot-files:has(.qs-empty) {
+  min-height: min(218px, 34vh); max-height: 48vh; overflow: auto;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px; padding: 8px; align-content: start;
+  background: var(--panel2); border: 1px dashed var(--line); border-radius: 8px;
+}
+.qs-empty {
+  grid-column: 1 / -1; display: grid; place-items: center;
+  min-height: min(200px, 30vh); color: var(--muted); font-size: 13px;
+  text-align: center; line-height: 1.7;
+}

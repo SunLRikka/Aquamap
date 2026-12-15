@@ -1,3 +1,4 @@
+require('../renderer/common/shot-recognition-panel');
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -267,10 +268,11 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   const { wire } = require('../renderer/common/stash-shot-ui');
   const { panel, pick, rows, confirm } = uiFixture();
   const requests = [], confirmed = [];
-  let listener, stopped = 0, unsubscribed = 0;
+  let listener, stopped = 0, unsubscribed = 0, imported = 0;
   const api = {
     stashShotState: async () => ({ active: false, files: [] }),
     stashShotStart: async () => ({ active: true, files: [{ name: 'first.png' }] }),
+    importQuestShots: async () => { imported++; listener({ name: 'import-1.jpg' }); },
     stashShotStop: async () => { stopped++; return { active: false, files: [] }; },
     stashShotRemove: async () => ({ active: true, files: [] }),
     onStashShotFile: cb => { listener = cb; return () => { unsubscribed++; }; },
@@ -300,7 +302,7 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   const fileTiles = panel.querySelectorAll('.stash-shot-file');
   assert.equal(fileTiles.length, 2);
   const fileToggle = fileTiles[1].querySelector('input'); fileToggle.checked = false; fileToggle.dispatch('change');
-  const scan = panel.querySelectorAll('button').find(btn => btn.textContent === '识别所选截图');
+  const scan = panel.querySelectorAll('button').find(btn => btn.textContent === '开始识别');
   // The fake DOM doesn't initialize select.value automatically.
   panel.querySelector('select').value = 'container';
   await scan.dispatch('click');
@@ -325,7 +327,11 @@ test('仓库 UI：自动收图可选择，手选保留，数量编辑、选中�
   await state.activate();
   await pick.dispatch('click');
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(requests[1], { mode: 'pve', roiMode: 'container', requestId: 'stash-2' });
+  assert.equal(imported, 1);
+  assert.equal(requests.length, 1);
+  await scan.dispatch('click');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests[1], { mode: 'pve', roiMode: 'container', requestId: 'stash-2', screenshotIds: ['first.png', 'import-1.jpg'] });
   assert.equal(await state.deactivate(), true);
   assert.equal(stopped, 0); assert.equal(unsubscribed, 2);
   assert.equal(rows.children.length, 0);
@@ -519,7 +525,7 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
   const { panel, pick, rows, confirm } = uiFixture();
   const submitted = [];
   const api = {
-    stashShotState: async () => ({ active: true, files: [] }),
+    stashShotState: async () => ({ active: true, files: [{ name: 'first.png' }] }),
     onStashShotFile: () => () => {},
     questInventoryStashPreview: async () => ({ mode: 'pve', rows: [
       { itemId: 'a', name: 'A', count: 5, foundInRaidCount: 2, requiresFirOnly: true, expected: { total: 3, fir: 3 } },
@@ -533,7 +539,7 @@ test('独立 UI 智能、带√及全部同步口径，保留库存下降和堆�
   const jobs = createScanJobs({ makeId: () => 'stash-1' });
   const state = wire({ api, panel, jobs, getMode: () => 'pve' });
   await state.activate();
-  await pick.dispatch('click');
+  await panel.querySelectorAll('button').find(btn => btn.textContent === '开始识别').dispatch('click');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(state.openReview(jobs.get('stash')), true);
   const select = panel.querySelector('.stash-shot-count-mode');

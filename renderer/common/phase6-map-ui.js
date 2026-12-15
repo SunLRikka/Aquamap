@@ -1,3 +1,4 @@
+import { appendWikiButtons } from './wiki-links.js';
 import { isEditableKeyEvent } from './keyboard-input.js';
 // UI 数据适配：不依赖主进程或地图全局状态。
 import { locationsByMap, mapBringList } from './quest-filter.js';
@@ -63,14 +64,8 @@ export function appendWikiDetails(card, details, openExternal, openImage, openIt
       section.append(link);
     }
   }
-  for (const [label, raw] of [['中文 Wiki', details.wikiZh], ['英文 Wiki', details.wikiEn]]) {
-    const url = safeWikiLink(raw);
-    if (!url) continue;
-    const button = doc.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.addEventListener('click', () => openExternal(url));
-    section.append(button);
+  if (details.wikiZh || details.wikiEn) {
+    appendWikiButtons(section, { zh: details.wikiZh, en: details.wikiEn }, openExternal, doc);
   }
   if (section.childNodes.length) card.append(section);
 }

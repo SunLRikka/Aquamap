@@ -238,13 +238,24 @@ function exportMap(detail, config, indexes) {
     const y = reference?.y ?? height(marker, layer, projected);
     const position = { x: +x.toFixed(3), y: +y.toFixed(3), z: +z.toFixed(3) };
     let description = clean(marker.description);
-    if (marker.marker_type === 'area') {
-      // Guide has no polygon geometry. Use the site's anchor, never the first vertex.
+    let areaPoints;
+    if (marker.marker_type === 'area' && detail.key === 'customs' &&
+        /^出生点 - (Knight|Reshala|邪教徒)$/.test(marker.category_path)) {
+      // 边界整体沿用海关底图变换，避免跨宿舍局部校准区时折断边线。
+      areaPoints = marker.area_points?.map(p => {
+        if (!(p.x >= 0 && p.x <= source.width && p.y >= 0 && p.y <= source.height)) throw new Error('Invalid area: ' + marker.id);
+        const pos = transform(+p.x, +p.y);
+        if (!inWorld(detail, pos)) throw new Error('Outside map: ' + marker.id);
+        return { x: +pos.x.toFixed(3), z: +pos.z.toFixed(3) };
+      });
+      if (!(areaPoints?.length >= 3)) throw new Error('Missing area: ' + marker.id);
+      stats.areas++;
+    } else if (marker.marker_type === 'area') {
       description = [description, 'Wiki 标记为区域，图钉仅表示该区域的大致位置。'].filter(Boolean).join('\n');
       stats.areas++;
     }
     const guide = { id: marker.id, kind, name: clean(marker.title), position, wikiFloorLayer: layer.layer,
-      ...(description && { description }), ...(images.length && { images }), ...(items.length && { items }),
+      ...(areaPoints && { areaPoints }), ...(description && { description }), ...(images.length && { images }), ...(items.length && { items }),
       ...(taskIds.length && { taskIds }) };
     if (!validPoint(guide)) throw new Error('Invalid Wiki guide: ' + marker.id);
     rows.push({ guide, marker });

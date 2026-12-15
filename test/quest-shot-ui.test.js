@@ -184,5 +184,5 @@ test('界面逻辑：模式切换、按状态落进度、任务线同步、一�
 test('截图添任务的空态提示使用游戏截图键', () => {
   const js = fs.readFileSync(path.join(ROOT, 'renderer', 'map.js'), 'utf-8');
   assert.ok(!/还没有截图：先在游戏里按 Print Screen/.test(js), '还写死 Print Screen');
-  assert.match(js, /还没有截图，请先在游戏里按游戏截图键/);
+  assert.match(js, /请先导入截图，或在游戏中按截图键/);
 });

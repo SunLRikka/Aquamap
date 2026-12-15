@@ -2203,7 +2203,7 @@ async function disposeScanCapture({ shot, originalDir }) {
   if (!shot) return;
   // 采用采集时的原始路径。改设置或切换采集入口不能清理另一轮的截图。
   if (originalDir && originalDir === shot.originalDir) {
-    for (const file of shot.files) await fs.promises.unlink(path.join(originalDir, file.name)).catch(() => {});
+    for (const file of shot.files) if (isDisposableGameShot(shot, file)) await fs.promises.unlink(path.join(originalDir, file.name)).catch(() => {});
   }
   const expected = questShotTempDir(shot.id);
   if (shot.dir !== expected || !/^\d+-\d+$/.test(String(shot.id))) return;
@@ -2216,6 +2216,10 @@ async function disposeScanCapture({ shot, originalDir }) {
   }
 }
 
+function isDisposableGameShot(shot, file) {
+  return !file.imported && !shot.importedOriginals?.has(path.resolve(shot.originalDir, file.name).toLowerCase());
+}
+
 function questShotTempDir(id) {
   return path.join(QUEST_SHOT_TMP_ROOT, String(id));
 }
@@ -2226,7 +2230,7 @@ function questShotSnapshot() {
     limit: 0,                         // 0 = 不限张数
     mode: questShot ? questShot.mode : 'character',
     gameMode: questShot?.gameMode,
-    files: questShot ? questShot.files.map((f) => ({ name: f.name, thumb: f.thumb, w: f.w, h: f.h, at: f.at })) : [],
+    files: questShot ? questShot.files.map((f) => ({ name: f.name, thumb: f.thumb, w: f.w, h: f.h, at: f.at, token: f.token })) : [],
   };
 }
 
@@ -2267,7 +2271,7 @@ function questShotStart(mode) {
   const dir = questShotTempDir(id);
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { appLog(`[quest-shot] 建临时目录失败：${e.message}`); }
   const m = ['trader', 'traders', 'hideout', 'stash', 'story'].includes(mode) ? mode : 'character';
-  questShot = { id, dir, mode: m, gameMode: currentGameMode(), originalDir: settings.screenshotsPath, files: [] };
+  questShot = { id, dir, mode: m, gameMode: currentGameMode(), originalDir: settings.screenshotsPath, files: [], importedOriginals: new Set() };
   appLog(`[quest-shot] 开始收集截图（${m}，不限张数）dir=${dir}`);
   return questShotSnapshot();
 }
@@ -2279,6 +2283,7 @@ function questShotStop() {
   if (settings?.autoDeleteScreenshots && questShot?.files.length && questShot.originalDir === settings.screenshotsPath) {
     let n = 0;
     for (const f of questShot.files) {
+      if (!isDisposableGameShot(questShot, f)) continue;
       const src = path.join(settings.screenshotsPath, f.name);
       try { fs.unlinkSync(src); n++; } catch {}
     }
@@ -2294,10 +2299,30 @@ function questShotStop() {
  * 注意：这里必须先复制文件再返回 —— 设置里开了"自动删除截图"时，
  * applyPosition 会在同一轮事件里把原图删掉。
  */
-function questShotTakeFile(fileName) {
+async function importQuestShots(event) {
+  const session = questShot;
+  if (!mainWin || event.sender !== mainWin.webContents || event.senderFrame !== event.sender.mainFrame ||
+      !session || (session.mode === 'stash' && stashShotOwner !== event.sender)) return;
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWin, {
+    title: '导入截图', properties: session.mode === 'traders' ? ['openFile'] : ['openFile', 'multiSelections'],
+    filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }],
+  });
+  if (canceled || session !== questShot) return;
+  for (const file of filePaths) session.importedOriginals.add(path.resolve(file).toLowerCase());
+  let failed = 0;
+  for (const file of filePaths) {
+    if (session !== questShot) return;
+    if (!/\.(png|jpe?g|bmp)$/i.test(file) || !questShotTakeFile(path.basename(file), file)) failed++;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  return { failed };
+}
+
+function questShotTakeFile(fileName, importedPath) {
   if (!questShot) return;
-  const src = path.join(settings.screenshotsPath, fileName);
-  const idx = questShot.files.length + 1;
+  const src = importedPath || path.join(settings.screenshotsPath, fileName);
+  const idx = questShot.nextIndex = (questShot.nextIndex || 0) + 1;
+  if (importedPath) fileName = `import-${idx}${path.extname(fileName).toLowerCase()}`;
   const dst = path.join(questShot.dir, `${String(idx).padStart(2, '0')}-${fileName}`);
   try {
     fs.copyFileSync(src, dst);
@@ -2317,14 +2342,19 @@ function questShotTakeFile(fileName) {
   } catch (e) {
     appLog(`[quest-shot] 生成缩略图失败：${e.message}`);
   }
+  if (importedPath && !thumb) {
+    try { fs.unlinkSync(dst); } catch {}
+    return false;
+  }
   const entry = { name: fileName, thumb, w, h, at: Date.now(), token: `${questShot.id}:${idx}` };
-  questShot.files.push({ ...entry, path: dst, gameMode: currentGameMode() });
+  questShot.files.push({ ...entry, imported: !!importedPath, path: dst, gameMode: currentGameMode() });
   appLog(`[quest-shot] 收到第 ${idx} 张：${fileName} (${w}x${h})`);
   if (questShot.mode === 'stash') {
     try { if (stashShotOwner && !stashShotOwner.isDestroyed()) stashShotOwner.send('stash-shot:file', entry); } catch {}
   } else if (mainWin && !mainWin.isDestroyed()) {
     try { mainWin.webContents.send('quest-shot:file', entry); } catch {}
   }
+  return true;
 }
 
 /** 懒加载任务表（只读 data/quests-dump.json，和渲染层同一份数据） */
@@ -3046,7 +3076,7 @@ function loadSettings() {
     mascotHealth: false,
     mascotBossUnlocked: false,
     mascotBoss: false,
-    showTrader: true, mascotTrader: false,
+    showTrader: true,
     markerMinSize: 4,           // 图标最小像素（缩小时图标不低于此，避免看不见）
     markerMaxSize: 13,          // 图标最大像素（放大时图标不超过此，避免挡完地图）
     labelScale: 0.8,            // 地名文字大小乘数
@@ -5110,16 +5140,19 @@ function createMainWindow() {
   const { restoreLayout, rememberLayout } = require('./src/main-window-layout');
   const restored = !recSize && restoreLayout(settings.mainLayout, screen.getAllDisplays(), screen.getPrimaryDisplay());
   const maximize = !recSize && (!restored || settings.mainLayout.maximized);
+  const windowStrip = process.platform === 'win32' && !recSize;
   mainWin = new BrowserWindow({
     width: recSize ? recSize.w : Math.min(1600, Math.max(1100, wa.width - 80)),
     height: recSize ? recSize.h : Math.min(1000, Math.max(700, wa.height - 80)),
     ...restored,
-    // 使用系统标题栏，避免覆盖层不可用时窗口按钮压住工具栏且没有拖动区。
+    ...(windowStrip ? { titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#101822', symbolColor: '#b8e5f0', height: 32 } } : {}),
     minWidth: 900, minHeight: 560,
     backgroundColor: '#0b0e13',
     title: APP_TITLE,
     show: false, // 等第一帧画好再 show，避免切换时闪白
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { additionalArguments: windowStrip ? ['--sunmap-window-strip'] : [],
+      preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   if (recSize) {
     // setContentSize：构造参数算的是**外框**，Windows 上还差着标题栏高度；
@@ -7265,7 +7298,8 @@ function updateState() {
     versions: update.history.map(entry => entry.latest),
     rollback: !!r?.rollback,
     latest: r && (r.hasUpdate || r.rollback) ? r.latest : '',
-    notes: r && r.hasUpdate ? String(r.notes || '').slice(0, 4000) : '',
+    notes: r?.hasUpdate && Array.isArray(r.notes) ? r.notes.map(line => line.slice(0, 500)) : [],
+    publishedAt: r?.publishedAt || '',
     pageUrl: UPDATE_PAGE,
   };
 }
@@ -8047,6 +8081,7 @@ function setupIpc() {
   ipcMain.handle('quest-shot:start', (_e, mode) => {
     return questShotStart(mode === 'stash' ? 'character' : mode);
   });
+  ipcMain.handle('quest-shot:import', importQuestShots);
   ipcMain.handle('quest-shot:stop', () => questShot?.mode === 'stash' ? emptyShotSnapshot() : questShotStop());
   ipcMain.handle('quest-shot:state', () => questShot?.mode === 'stash' ? emptyShotSnapshot() : questShotSnapshot());
   ipcMain.handle('quest-shot:remove', (_e, name) => removeCollectedShot(name, false));

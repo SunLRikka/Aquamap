@@ -215,7 +215,7 @@ test('preload uses exact shared contract channels and removes changed listener',
     on: (channel, cb) => subscriptions.set(channel, cb),
     removeListener: (channel, cb) => { assert.equal(subscriptions.get(channel), cb); subscriptions.delete(channel); },
   } };
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'preload.js'), 'utf8'), { require: (name) => { assert.equal(name, 'electron'); return electron; } });
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'preload.js'), 'utf8'), { process: { argv: [] }, require: (name) => { assert.equal(name, 'electron'); return electron; } });
   await api.questInventoryQuest({ mode: 'pve', questId: 'collector', extra: 1 });
   await api.questInventoryAdjust({ mode: 'pve', itemId: 'collector-item', delta: -1, basis: 'fir', extra: 1 });
   assert.deepEqual(invoked, [[contract.IPC_QUEST_INVENTORY_QUEST, { mode: 'pve', questId: 'collector' }], [contract.IPC_QUEST_INVENTORY_ADJUST, { mode: 'pve', itemId: 'collector-item', delta: -1, basis: 'fir' }]]);
@@ -329,7 +329,7 @@ test('synthetic DOM click crosses actual sandbox preload and uses only inventory
     removeListener: (channel) => subscriptions.delete(channel),
   };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'preload.js'), 'utf8'), {
-    require: (name) => {
+    process: { argv: [] }, require: (name) => {
       assert.equal(name, 'electron');
       return { contextBridge: { exposeInMainWorld: (key, value) => { if (key === 'api') exposed = value; } }, ipcRenderer };
     },
@@ -391,7 +391,7 @@ test('actual preload and registered main handlers persist only the sidecar and r
   assert.equal(registrations.length, 2);
   vm.runInContext(registrations.join('\n'), context);
   let exposed;
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'preload.js'), 'utf8'), { require: name => {
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'preload.js'), 'utf8'), { process: { argv: [] }, require: name => {
     assert.equal(name, 'electron');
     return { contextBridge: { exposeInMainWorld: (key, value) => { if (key === 'api') exposed = value; } }, ipcRenderer: {
       invoke: async (channel, payload) => { calls.push(channel); assert.ok(handlers.has(channel), channel); return handlers.get(channel)(event, payload); },

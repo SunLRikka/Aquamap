@@ -7,10 +7,12 @@
   <link rel="stylesheet" href="common/shot-viewer.css" />
   <link rel="stylesheet" href="map.css" />
   <link rel="stylesheet" href="common/stash-shot-ui.css" />
+  <link rel="stylesheet" href="common/shot-recognition-panel.css" />
   <link rel="stylesheet" href="common/ocr-scan-jobs.css" />
   <link rel="stylesheet" href="common/quest-requirements.css" />
 </head>
 <body>
+  <div class="window-strip"><span>林瞳阳地图</span> SunMap</div>
   <!-- 启动兜底（用户 2026-11-25 报「打开就黑」）：主进程首次扫日志目录可能同步卡几十秒，
        这期间 IPC 不响应、前端拿不到数据。先显示一行字，至少不是纯黑屏；map.js 起来后移除。 -->
   <div id="boot-hint">正在加载…</div>
@@ -158,7 +160,7 @@
         <h3 id="quest-wiki-item-title"></h3>
         <img alt="" hidden />
         <p hidden></p>
-        <button type="button" data-item-wiki>中文 Wiki</button>
+        <span data-item-wiki></span>
         <form method="dialog"><button>关闭</button></form>
       </dialog>
       <dialog id="shot-viewer" class="shot-viewer hidden" aria-label="参考配图查看器">
@@ -590,7 +592,6 @@
     <div class="about-form">
       <div class="mascot-heading">
         <h2>关于</h2>
-        <button type="button" id="mascot-trader" aria-pressed="false">商人换装</button>
         <button type="button" id="mascot-boss" aria-pressed="false" hidden>Boss 换装</button>
       </div>
       <div class="about-title">
@@ -600,17 +601,29 @@
         <b>林瞳阳地图</b>
         <span id="about-ver" class="about-ver">v-</span>
       </div>
-      <div class="about-updates">
-        <span id="upd-status" class="hint" role="status"></span>
-        <button type="button" id="upd-check" title="立刻检查一次（会联网）">检查更新</button>
-        <button type="button" id="upd-rollback">回退版本</button>
-        <select id="upd-versions" aria-label="选择回退版本" hidden></select>
-        <button type="button" id="upd-download" hidden>下载并安装</button>
+      <section class="about-updates" aria-labelledby="upd-heading">
+        <h3 id="upd-heading">版本管理</h3>
+        <dl class="upd-versions-info">
+          <div><dt>当前版本</dt><dd id="upd-current">—</dd></div>
+          <div><dt id="upd-latest-label">最新版本</dt><dd id="upd-latest">—</dd></div>
+        </dl>
+        <div class="upd-actions">
+          <button type="button" id="upd-check">检查更新</button>
+          <button type="button" id="upd-rollback">回退版本</button>
+          <select id="upd-versions" aria-label="选择回退版本" hidden></select>
+          <button type="button" id="upd-page">打开发布页</button>
+        </div>
+        <div id="upd-notes" class="upd-notes" hidden>
+          <header><h4>更新内容</h4><time id="upd-date"></time></header>
+          <ul id="upd-note-list"></ul>
+        </div>
         <progress id="upd-progress" hidden aria-label="更新下载进度"></progress>
-        <button type="button" id="upd-cancel" hidden>取消</button>
-        <button type="button" id="upd-page" title="在浏览器里打开发布页，自己下载">打开发布页</button>
-      </div>
-      <div id="upd-notes" class="upd-notes" hidden></div>
+        <span id="upd-status" class="hint" role="status"></span>
+        <div class="upd-actions upd-install">
+          <button type="button" id="upd-cancel" hidden>取消</button>
+          <button type="button" id="upd-download" hidden>下载并安装</button>
+        </div>
+      </section>
       <p class="about-desc">林瞳阳地图 (SunMap) 是《逃离塔科夫》的第三方地图工具，支持截图定位、离线识别与小队协作。</p>
       <fieldset class="mascot-options">
         <legend>林瞳阳陪伴</legend>
@@ -695,46 +708,47 @@
       </div>
       <div id="qs-tab-status" class="qs-status" role="status" hidden></div>
       <div id="qs-capture-panel" role="tabpanel" aria-labelledby="qs-tab-task">
-      <p class="qs-lead" id="qs-lead-story" hidden>打开 <b>角色 → 任务 → 剧情</b>，让章节名、主要目标和可选目标同屏，按 <b>游戏截图键</b> 截图。可连续截不同章节。在地图底部「任务」中核对后，才会补记所选前置步骤。</p>
+      <p class="qs-lead" id="qs-lead-story" hidden>打开 <b>角色 → 任务 → 剧情</b>，让章节名、主要目标和可选目标同屏，按 <b>游戏截图键</b> 或导入截图。<br>可连续截不同章节。在地图底部「任务」中核对后，才会补记所选前置步骤。</p>
       <div id="qs-task-modes" class="qs-modes" role="group" aria-label="截图来源">
         <button type="button" class="qs-mode active" data-qs-mode="character">角色 → 任务</button>
         <button type="button" class="qs-mode" data-qs-mode="trader">商人 → 任务</button>
       </div>
-      <p class="qs-lead" id="qs-lead-character">切到 <b>角色 → 任务</b> 那一栏，让任务列表露出来，
-        然后在游戏里按 <b>游戏截图键</b>，图片会一张张出现在下面
-        （不限张数；列表长就滚着截，别重叠太多）。这一栏状态只会是「进行中」，认出来的任务加进任务栏。</p>
-      <p class="qs-lead" id="qs-lead-trader" hidden>切到 <b>商人 → 任务</b> 那一栏，把左侧任务列表整列截下来（不限张数，滚着截）。
+      <p class="qs-lead" id="qs-lead-character">切到 <b>角色 → 任务</b>，露出完整任务名，按 <b>游戏截图键</b> 或导入截图。<br>长列表可滚动分次截图。此页只识别进行中的任务。</p>
+      <p class="qs-lead" id="qs-lead-trader" hidden>打开 <b>商人 → 任务</b>，截全左侧列表，按 <b>游戏截图键</b> 或导入截图。<br>
         按行底色判状态：<i class="qs-dot qs-dot-active"></i>棕 = 正在做
         <i class="qs-dot qs-dot-done"></i>蓝 = 已完成
         <i class="qs-dot qs-dot-failed"></i>纯黑 = 失败
         <i class="qs-dot qs-dot-locked"></i>暗红带锁 = 未解锁（跳过，不识别也不改进度）
         <i class="qs-dot qs-dot-selected"></i>白 = 选中的那条（看最右上角的文字判断）。
         切换模式会清空下面已收的截图。</p>
-      <p class="qs-lead" id="qs-lead-hideout" hidden>打开藏身处，滚动底部设施栏并按 <b>游戏截图键</b>。识别后核对各设施等级，确认后同步材料需求，可撤销。</p>
-      <p class="qs-lead" id="qs-lead-task-summary">识别结果会同步到任务栏和任务线；认不准的行不会动，宁可不加也不加错。点「撤销」可全部退回。</p>
+      <p class="qs-lead" id="qs-lead-hideout" hidden>打开 <b>藏身处</b>，滚动底部设施栏，按 <b>游戏截图键</b> 或导入截图。<br>识别后核对各设施等级，确认后同步材料需求，可撤销。</p>
+      <p class="qs-lead" id="qs-lead-task-summary">识别后同步任务栏和任务线，跳过不确定的行。可撤销本次同步。</p>
       <div id="qs-grid" class="qs-grid"></div>
       <div id="qs-status" class="qs-status"></div>
       <div class="qs-actions">
+        <button type="button" id="qs-import" class="qs-import">导入截图</button>
         <button type="button" id="qs-cancel">取消</button>
         <button type="button" id="qs-ok">确定</button>
       </div>
       </div>
       <div id="stash-shot-panel" role="tabpanel" aria-labelledby="qs-tab-stash" hidden>
-      <p>选一张清晰的仓库截图。只识别任务物品的唯一名称/短名；请核对物品及堆叠数量。确认的数字将替换该模式的持有量。未选中的物品不变。</p>
-      <div class="qs-actions"><button type="button" id="stash-shot-pick">选择截图</button></div>
+      <p class="qs-lead">打开 <b>仓库或容器</b>，按 <b>游戏截图键</b> 收集，或导入截图。<br>滚动截图会合并重叠物品，无法对齐时取最大值。确认后只覆盖勾选物品的数量。</p>
+
       <div id="stash-shot-rows"></div>
       <details id="stash-shot-unresolved" hidden><summary>未识别文字</summary><pre></pre></details>
       <div id="stash-shot-status" class="qs-status" role="status"></div>
-      <div class="qs-actions"><button type="button" id="stash-shot-close">关闭</button><button type="button" id="stash-shot-confirm" disabled>确认库存</button></div>
+      <div class="qs-actions"><button type="button" class="qs-import" id="stash-shot-pick">导入截图</button><button type="button" id="stash-shot-close">取消</button><button type="button" id="stash-shot-confirm" disabled>确认库存</button></div>
       </div>
       <div id="trader-shot-panel" class="trader-shot-panel" role="tabpanel" aria-labelledby="qs-tab-traders" hidden>
-        <p>按游戏截图键录入，也可手动选择文件。请截取能看到 PMC 等级、顶部商人头像和声望的画面。勾选保存后更新 <b id="trader-shot-mode"></b> 角色状态。</p>
-        <div class="qs-actions">
-          <button type="button" id="trader-shot-close">关闭</button>
-          <button type="button" id="trader-shot-pick">选择截图</button>
-        </div>
-        <div class="qs-status" role="status"></div>
+        <p class="qs-lead">打开 <b>商人总览</b>，让 PMC 等级、商人头像和声望同屏，按 <b>游戏截图键</b> 或导入截图。<br>核对后保存勾选项，更新 <b id="trader-shot-mode"></b> 角色状态。</p>
+        <div id="trader-shot-grid" class="qs-grid"></div>
         <div class="player-status-review"></div>
+        <div class="qs-status" role="status"></div>
+        <div class="qs-actions">
+          <button type="button" id="trader-shot-pick" class="qs-import">导入截图</button>
+          <button type="button" id="trader-shot-close">取消</button>
+          <button type="button" id="trader-shot-run" disabled>开始识别</button>
+        </div>
       </div>
     </div>
   </dialog>
@@ -826,6 +840,7 @@
   </dialog>
 
   <script src="common/ocr-scan-jobs.js"></script>
+  <script src="common/shot-recognition-panel.js"></script>
   <script src="common/stash-shot-ui.js"></script>
   <script type="module" src="map.js"></script>
   <dialog id="carry-check" aria-labelledby="carry-check-title">

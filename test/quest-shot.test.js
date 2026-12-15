@@ -115,3 +115,60 @@ test('左半侧区域：宽取一半、高不变', () => {
   // 奇怪的尺寸也不能算出 0 宽
   assert.strictEqual(leftHalfBox(1, 1).w, 1);
 });
+
+test('五个截图分页均可无监听目录导入，停止与提交后仅清理副本', async t => {
+  const vm = require('node:vm');
+  const os = require('node:os');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-shot-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sources = ['a', 'b'].map(dir => {
+    fs.mkdirSync(path.join(root, dir));
+    const file = path.join(root, dir, 'same.jpg');
+    fs.writeFileSync(file, dir);
+    return file;
+  });
+  const sender = { send() {}, isDestroyed: () => false };
+  sender.mainFrame = {};
+  let picks = sources;
+  const settings = { screenshotsPath: '', autoDeleteScreenshots: true };
+  const scratch = path.join(root, 'captures');
+  const context = vm.createContext({
+    fs, path, settings, setImmediate, QUEST_SHOT_TMP_ROOT: scratch, appLog() {}, stashOwnerDestroyed: null,
+    stashShotOwner: sender, mainWin: { webContents: sender, isDestroyed: () => false },
+    currentGameMode: () => 'pve',
+    dialog: { showOpenDialog: async (_owner, opts) => ({ canceled: !picks.length,
+      filePaths: opts.properties.includes('multiSelections') ? picks : picks.slice(0, 1) }) },
+    readNativeImage: () => ({
+      isEmpty: () => false, getSize: () => ({ width: 1280, height: 720 }),
+      resize: () => ({ toJPEG: () => Buffer.from('preview') }),
+    }),
+  });
+  const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+  vm.runInContext(main.slice(main.indexOf('let questShot = null;'), main.indexOf('/** 懒加载任务表')), context);
+  const event = { sender, senderFrame: sender.mainFrame };
+  for (const mode of ['character', 'story', 'hideout', 'stash', 'traders']) {
+    assert.equal(context.questShotStart(mode).active, true);
+    if (mode === 'stash') context.stashShotOwner = sender;
+    assert.equal((await context.importQuestShots(event)).failed, 0);
+    const { files } = context.questShotSnapshot();
+    assert.equal(files.length, mode === 'traders' ? 1 : 2);
+    assert.equal(new Set(files.map(file => file.name)).size, files.length);
+    assert.ok(files.every(file => file.thumb.startsWith('data:image/jpeg')));
+    if (mode === 'stash') await context.disposeScanCapture(context.detachQuestShot());
+    else context.questShotStop();
+    assert.equal(fs.readdirSync(scratch).length, 0);
+  }
+  settings.screenshotsPath = path.dirname(sources[0]);
+  for (const dispose of [false, true]) {
+    context.questShotStart('story');
+    context.questShotTakeFile('same.jpg');
+    await context.importQuestShots(event);
+    picks = [];
+    await context.importQuestShots(event);
+    assert.equal(context.questShotSnapshot().files.length, 3);
+    if (dispose) await context.disposeScanCapture(context.detachQuestShot());
+    else context.questShotStop();
+    picks = sources;
+    assert.deepEqual(sources.map(file => fs.readFileSync(file, 'utf8')), ['a', 'b']);
+  }
+});
