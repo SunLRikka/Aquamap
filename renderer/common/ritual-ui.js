@@ -87,10 +87,12 @@ export function createRitualUI(api, host, render) {
     if (active) settings.append(button('返回自动方案', () => { activePresetId = null; render(); }));
     UI.append(settings);
     const affordability = pmcLevel === null ? 'PMC 等级未设置，已排除有等级要求的物品' : `PMC Lv ${pmcLevel}`;
+    const hasIncompatible = plan?.items.some(row => row.incompatible);
     const base = plan ? `基准价 ${money(plan.baseSum)}${plan.over < 0 ? `（还差 ${money(-plan.over)}）` : ''}` : '';
     const cost = plan?.costSum == null ? '跳蚤成本不可用' : `跳蚤成本 ${money(plan.costSum)}`;
     UI.append(make('p', `${modeLabel} · ${affordability} · ${plan ? `${base} · ${cost} · ${plan.qty} 件 / ${MAX_ITEMS} 件` : '当前条件下没有达标方案'}`, 'ritual-summary'));
     UI.append(make('p', '按基准价合计，跳蚤成本仅供采购参考。更换物品后需重新核算，时间和奖励以游戏为准。'));
+    if (hasIncompatible) UI.append(make('p', '此方案含不可献祭的物品，可返回自动方案重新计算。', 'ritual-notice'));
     const status = make('p', notice, 'ritual-notice');
     status.setAttribute('role', 'status');
     UI.append(status);
@@ -107,7 +109,8 @@ export function createRitualUI(api, host, render) {
           try { await navigator.clipboard.writeText(term); status.textContent = `已复制搜索词：${term}`; }
           catch { status.textContent = '复制失败，请再试一次。'; }
         }, 'ritual-copy');
-        copy.title = `复制搜索词：${term}`;
+        copy.disabled = row.incompatible === true;
+        copy.title = row.incompatible ? row.reason : `复制搜索词：${term}`;
         const src = iconUrl(row);
         if (src) {
           const img = make('img');
@@ -154,7 +157,9 @@ export function createRitualUI(api, host, render) {
       const remove = button('删除', () => { void save(presets.filter(other => other.id !== preset.id), `已删除「${preset.name}」`); });
       remove.disabled = saving;
       remove.setAttribute('aria-label', `删除方案 ${preset.name}`);
-      row.append(load, make('span', `阈值 ${money(preset.threshold)} · ${priced.qty} 件 · ${priced.costSum == null ? '当前不可购买' : money(priced.costSum)}`), remove);
+      const presetCost = priced.items.some(item => item.incompatible) ? '含不可献祭物品'
+        : priced.costSum == null ? '当前不可购买' : money(priced.costSum);
+      row.append(load, make('span', `阈值 ${money(preset.threshold)} · ${priced.qty} 件 · ${presetCost}`), remove);
       saved.append(row);
     }
     UI.append(saved);

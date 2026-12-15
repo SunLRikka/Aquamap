@@ -40,6 +40,23 @@ test('ritual excludes locked, unavailable and ignored offers, with mode-scoped l
   assert.equal(priceRitualPreset(preset, index, 'pvps', 20).costSum, null);
 });
 
+test('ritual excludes keys and access cards from suggestions and reprices old presets as incompatible', () => {
+  const economy = require('../data/economy-dump.json').items;
+  const card = economy.find(row => row.id === '5c1d0dc586f7744baf2e7b79');
+  const mechanicalKey = economy.find(row => row.id === '5780cf942459777df90dcb72');
+  const compatible = { ...item('suppressor', 80000, 12000), types: ['mods', 'suppressor'] };
+  const candidates = [card, mechanicalKey].map(row => ({ ...row, ...item(row.id, 360000, 36000) }));
+  const typedOnly = { ...candidates[1], propsType: null };
+  const propertyOnly = { ...candidates[0], types: [] };
+  const result = plan([compatible, typedOnly, propertyOnly], { pmcLevel: 70 });
+  assert.deepEqual(result.items.map(row => [row.id, row.count]), [['suppressor', 5]]);
+  const preset = { threshold: 350001, items: [{ itemId: propertyOnly.id, count: 1 }, { itemId: compatible.id, count: 1 }] };
+  const priced = priceRitualPreset(preset, new Map([propertyOnly, compatible].map(row => [row.id, row])), 'regular', 70);
+  assert.equal(priced.baseSum, 80000);
+  assert.equal(priced.costSum, null);
+  assert.equal(priced.items[0].incompatible, true);
+});
+
 test('ritual solver agrees with exhaustive search over small catalogs', () => {
   let seed = 847991;
   function next(max) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % max; }

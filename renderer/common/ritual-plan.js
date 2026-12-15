@@ -5,6 +5,7 @@
   else globalThis.AquaRitualPlan = api;
 })(function () {
   const MAX_ITEMS = 5;
+  const INCOMPATIBLE_TYPES = new Set(['keys', 'poster', 'quest', 'currency']);
   const normalizeThreshold = value => Math.max(10000, Math.min(2000000, Math.round(Number(value) || 400000)));
   const normalizeLimit = value => Math.max(1, Math.min(MAX_ITEMS, Math.round(Number(value) || MAX_ITEMS)));
 
@@ -41,8 +42,8 @@
     const minFlea = item.minFlea;
     const row = { id: item.id, name: item.name || item.nameEn || item.id, icon: item.icon, base, cost,
       offers: record?.offers ?? null };
-    if (item.types?.some(type => ['poster', 'quest', 'currency'].includes(type)) || item.canSacrifice === false) {
-      return { ...row, base: 0, reason: '不可用于仪式圈' };
+    if (item.canSacrifice === false || item.propsType === 'ItemPropertiesKey' || item.types?.some(type => INCOMPATIBLE_TYPES.has(type))) {
+      return { ...row, base: 0, incompatible: true, reason: '不可用于仪式圈' };
     }
     if (!Number.isInteger(minFlea) || minFlea < 0) return { ...row, reason: '跳蚤解锁等级未知' };
     if (minFlea > 0 && !(pmcLevel >= minFlea)) return { ...row, reason: `跳蚤需要 PMC Lv ${minFlea}` };
