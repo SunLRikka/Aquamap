@@ -171,6 +171,20 @@ test('Windows 主窗口保留系统按钮和独立拖动带，录制窗口沿用
   const css = fs.readFileSync(path.resolve(__dirname, '..', 'renderer/map.css'), 'utf8');
   assert.match(css, /\.has-window-strip \.window-strip\s*\{[^}]*-webkit-app-region: drag/);
   assert.match(css, /env\(titlebar-area-width/);
+  assert.match(css, /\.has-window-strip \.window-strip-band\s*\{[^}]*border-bottom: 1px/);
+  assert.match(css, /dialog\[open\]:not\(#questline-dialog\)\s*\{[^}]*inset: var\(--dialog-top\) 0 8px/);
+  assert.match(css, /top: max\(var\(--dialog-top\), var\(--ql-top/);
+});
+
+test('Boss 卡可以从中文 Wiki 快照找到装备、血量以及地图专属 Boss 条目', async () => {
+  const { bossWikiMediaUrl, findBossDetails } = await import('../renderer/common/boss-wiki-details.js');
+  const snapshot = JSON.parse(fs.readFileSync(data('wiki-boss-details.json'), 'utf8'));
+  const kaban = findBossDetails(snapshot, 'kaban');
+  assert.ok(kaban.health.some(([label, value]) => label === '总血量' && Number(value.replaceAll(',', '')) > 0));
+  assert.ok(kaban.sections.some(section => section.gear?.some(group => group.items.some(gun => gun.ammo?.length))));
+  assert.equal(findBossDetails(snapshot, 'black-div', null, 'terminal').name, '黑色军团[码头]');
+  assert.equal(bossWikiMediaUrl('https://example.org/file.aac'), '');
+  assert.match(bossWikiMediaUrl('/uploads/voice/Big%20Pipe.aac'), /^https:\/\/www\.eftarkov\.com\//);
 });
 
 test('海关五处真实多边形保留原顶点和独立图钉，旧点仍能估算', async () => {

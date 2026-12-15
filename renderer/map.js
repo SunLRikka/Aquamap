@@ -1,8 +1,10 @@
+import { zoneLabel } from './common/zone-names.js';
 import { appendWikiButtons, wikiLinks } from './common/wiki-links.js';
+import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails } from './common/boss-wiki-details.js';
 'use strict';
 
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature } from './common/map-view.js';
-import { compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
+import { roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, showSettingsPage } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
@@ -2622,16 +2624,22 @@ function showInfoCard(m, preInfo) {
     const info = state.detail?.bosses?.find(entry => entry.boss?.normalizedName === id);
     const section = document.createElement('section');
     section.className = 'boss-summary';
+    const avatar = document.createElement('img');
+    avatar.className = 'boss-avatar';
+    avatar.alt = m.shortLabel || m.label;
     if (view.costumes) {
-      const img = document.createElement('img');
-      img.className = 'boss-avatar';
-      img.src = 'app://data/icons/' + bossCostume(id);
-      img.alt = m.shortLabel || m.label;
-      section.append(img);
+      avatar.src = 'app://data/icons/' + bossCostume(id);
+      section.append(avatar);
     }
-    const locations = info?.spawnLocations?.map(loc => loc.name).filter(Boolean) || [];
+    const useCommunityNames = state.cfg?.communityNames !== false;
+    const displayNames = globalThis.AquaDisplayNames;
+    const locations = m.bossInfo?.locName && m.wikiDetails?.bossKey ? [displayNames.locationName(state.detail?.id, m.bossInfo.locName, useCommunityNames)] :
+      [...new Set((info?.spawnLocations || []).map(loc => displayNames.locationName(state.detail?.id,
+        useCommunityNames ? (zoneLabel(loc.spawnKey || loc.name) || loc.name) : loc.name, useCommunityNames)).filter(Boolean))];
     const odds = info?.spawnChance ?? m.bossInfo?.chance;
-    const notes = [locations.length && `可能区域 · ${locations.join(' / ')}`,
+    const candidates = m.wikiDetails?.bossKeys?.length > 1
+      ? m.wikiDetails.bossKeys.map(key => displayNames.bossName(key, info?.boss?.name, useCommunityNames)).join(' / ') : '';
+    const notes = [candidates && '可能出现 · ' + candidates, locations.length && `可能区域 · ${locations.join(' / ')}`,
       Number.isFinite(odds) && `快照刷新率 ${Math.round(odds * 100)}%`,
       (m.bossInfo?.nightOnly || cultist) && '夜间留意，具体时段以 Wiki 为准',
       m.wikiDetails?.areaPoints ? '虚线为中文 Wiki 标注的出生范围。' :
@@ -2642,9 +2650,36 @@ function showInfoCard(m, preInfo) {
       section.append(line);
     }
     const wikiId = m.bossInfo?.wikiId || state.detail?.bossPoints?.find(p => p.name === m.wikiDetails?.name)?.bossId;
-    appendWikiButtons(section, { type: 'boss', slug: id, id: wikiId, zh: m.wikiDetails?.wikiZh, en: m.wikiDetails?.wikiEn },
-      url => api.openExternal(url));
+    const links = document.createElement('div');
+    const linkOptions = { type: 'boss', slug: id, id: wikiId, zh: m.wikiDetails?.wikiZh, en: m.wikiDetails?.wikiEn };
+    const openExternal = url => api.openExternal(url);
+    appendWikiButtons(links, linkOptions, openExternal);
+    section.append(links);
     card.querySelector('h4').after(section);
+    const wikiContent = document.createElement('div');
+    wikiContent.className = 'qg-wrap qg-rich boss-wiki-details';
+    const keys = m.wikiDetails?.bossKeys?.length > 1 ? m.wikiDetails.bossKeys : [id];
+    const mapKey = state.detail?.key;
+    card.append(wikiContent);
+    void loadBossDetails().then(snapshot => {
+      if (!wikiContent.isConnected) return;
+      const pages = keys.map(key => ({
+        key, page: findBossDetails(snapshot, key, keys.length === 1 ? wikiId : null, mapKey),
+      }));
+      const avatarUrl = keys.length === 1 && bossWikiMediaUrl(pages[0].page?.avatar);
+      if (!avatar.src && avatarUrl) {
+        avatar.src = avatarUrl;
+        section.prepend(avatar);
+      }
+      if (keys.length === 1 && pages[0].page && !wikiId) {
+        links.replaceChildren();
+        appendWikiButtons(links, { ...linkOptions, id: pages[0].page.wikiId }, openExternal);
+      }
+      appendBossDetails(wikiContent, pages, {
+        displayName: (key, fallback) => displayNames.bossName(key, fallback, useCommunityNames),
+        openExternal,
+      });
+    });
   }
   appendWikiDetails(card, m.bossInfo && m.wikiDetails ? { ...m.wikiDetails, wikiZh: null, wikiEn: null } : m.wikiDetails, (url) => api.openExternal(url), openReferenceImage, openQuestCatalogItem);
   card.classList.remove('hidden');
@@ -7965,6 +8000,9 @@ const QUEST_TASK_COLORS = [
 
 function syncQuestLayer() {
   scheduleDollTracking();
+  const sharedNumbers = roomQuestNumbers(state.room);
+  quest.taskNumbers = sharedNumbers || new Map();
+  quest.roomNumbering = sharedNumbers !== null;
   const mapId = currentMapId();
   if (!mapId || !quest.dump) {
     quest.taskColors = new Map();
@@ -8010,15 +8048,15 @@ function syncQuestLayer() {
     const rgb = color => color.match(/[a-f0-9]{2}/ig).map(channel => parseInt(channel, 16));
     const distinct = color => memberColors.every(member => Math.hypot(...rgb(color).map((v, i) => v - rgb(member)[i])) > 85);
     const palette = [...QUEST_TASK_COLORS.filter(distinct), ...QUEST_TASK_COLORS.filter(color => !distinct(color))];
-    quest.taskNumbers = new Map();
     for (const id of drawn) {
       quest.taskColors.set(id, palette[quest.taskColors.size % palette.length]);
-      quest.taskNumbers.set(id, quest.taskColors.size);
+      if (!sharedNumbers) quest.taskNumbers.set(id, quest.taskColors.size);
     }
-    for (const item of items) {
-      item.color = quest.taskColors.get(item.id);
-      item.label = `#${quest.taskNumbers.get(item.id)} ${item.label}`;
-    }
+  }
+  for (const item of items) {
+    item.color = quest.taskColors.get(item.id);
+    const number = quest.taskNumbers.get(item.id);
+    if (number) item.label = `#${number} ${item.label}`;
   }
   view.setQuests(items);
   renderTaskRoute();
@@ -8032,11 +8070,12 @@ function syncQuestColorStrips() {
     const strip = row.querySelector('.quest-row-color');
     if (!strip) continue;
     const color = quest.colorCoded ? quest.taskColors.get(row.dataset.taskId) : null;
-    strip.textContent = color ? quest.taskNumbers.get(row.dataset.taskId) : '';
-    if (color) {
-      strip.style.background = color;
+    const number = quest.taskNumbers?.get(row.dataset.taskId);
+    strip.textContent = number || '';
+    if (color || number) {
+      strip.style.background = color || 'var(--accent)';
       strip.classList.add('show');
-      strip.title = '这个任务在地图上的颜色';
+      strip.title = quest.roomNumbering ? '房间任务编号' : '这个任务在地图上的颜色';
     } else {
       strip.classList.remove('show');
       strip.style.background = '';
@@ -8150,8 +8189,12 @@ function refreshQuests({ listOnly = false } = {}) {
     showFailed: Boolean(quest.ui.showFailed),
     showIgnored: Boolean(quest.ui.showIgnored),
   };
-  let filtered = filterTasks(tasks, quest.tradersById, filterOpts);
-  if (quest.requirementTier) {
+  const sharedNumbers = roomQuestNumbers(state.room);
+  const requestedNumber = sharedNumbers && roomQuestNumberQuery(filterOpts.query);
+  const lookupNumber = requestedNumber != null;
+  let filtered = lookupNumber ? tasks.filter(task => sharedNumbers.get(task.id) === requestedNumber) :
+    filterTasks(tasks, quest.tradersById, filterOpts);
+  if (!lookupNumber && quest.requirementTier) {
     const context = questRequirementContext();
     filtered = filtered.filter(task => task.wikiRequirements?.tier === quest.requirementTier && isQuestAvailable(task, context));
   }
@@ -8181,7 +8224,9 @@ function refreshQuests({ listOnly = false } = {}) {
     list.innerHTML = '<div class="quest-empty">任务数据没有加载出来，请重新打开程序试试。</div>';
   } else if (!filtered.length) {
     let hint;
-    if (hidden.length) {
+    if (lookupNumber) {
+      hint = '当前客户端没有找到该房间任务编号。';
+    } else if (hidden.length) {
       hint = `仅有已归档任务（${hidden.join(' · ')}）。点对应筛选查看。`;
     } else if (selected.length) {
       hint = `「${selected.map(([, name]) => name).join(' / ')}」中没有匹配项，试试取消其他筛选。`;
@@ -9595,7 +9640,9 @@ function applyRoomView(roomState) {
   state.roomMembersSig = memberSig;
   // 队友的勾选任务变了：任务图层要重算（合并显示 + 图例里的「XX勾选的任务」）
   const quests = (roomState && roomState.quests) || {};
-  const qSig = questsFingerprint(quests) + JSON.stringify(peers.map(p => [p.id, p.plan]));
+  const qSig = questsFingerprint(quests) + JSON.stringify([
+    roomState?.status, roomState?.caps, roomState?.selfQuests, peers.map(p => [p.id, p.plan]),
+  ]);
   const questsChanged = qSig !== state.roomQuestsSig;
   if (questsChanged || membersChanged) {
     state.roomQuestsSig = qSig;

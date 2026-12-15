@@ -153,7 +153,7 @@ export function bindMapCallouts({ view, getRoom, showHostCallouts, send }) {
     menu.showPopover();
     const bounds = menu.getBoundingClientRect();
     menu.style.left = `${Math.max(0, Math.min(x, innerWidth - bounds.width))}px`;
-    menu.style.top = `${Math.max(0, Math.min(y, innerHeight - bounds.height))}px`;
+    menu.style.top = `max(var(--dialog-top), ${Math.min(y, innerHeight - bounds.height)}px)`;
     (point ? contextAdd : contextPin).focus();
   };
   contextAdd.addEventListener('click', () => {

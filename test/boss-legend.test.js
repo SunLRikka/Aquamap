@@ -62,7 +62,7 @@ test('真实数据：海岸线的几个 BOSS 会落进各自的分组', async ()
 test('接线：标记按 BOSS 分组、图例一行一个、大类与老存档兜底都对', () => {
   const js = read('renderer/common/map-view.js');
   // 标记分组键
-  assert.match(js, /push\(bossGroupKey\(it\.boss && it\.boss\.normalizedName, name\)/, '标记没按 BOSS 分组');
+  assert.match(js, /bossGroupKey\(it\.boss\?\.normalizedName, name\)/, '标记没按 BOSS 分组');
   // 图例逐行生成
   assert.match(js, /for \(const key of Object\.keys\(counts\)\) \{\s*if \(!key\.startsWith\('boss:'\)\) continue;/, '图例没有逐 BOSS 生成');
   assert.match(js, /#bossLabelOf\(key\)/, '图例没取 BOSS 中文名');
@@ -128,4 +128,39 @@ test('BOSS 刷新点必须带 y（没有高度就谈不上分层）', async () =
     }
   }
   assert.ok(n > 50, `BOSS 刷新点只有 ${n} 个？`);
+});
+
+test('已注册地图的 Wiki Boss 多边形保持独立、地名与楼层，缺资料时保留估算', async () => {
+  const maps = require('../src/maps-data');
+  maps.load(path.join(ROOT, 'data/maps-dump.json'));
+  const { resolveBossSpawns, bossArea } = await import('../renderer/common/map-view.js');
+  const { bossName } = require('../renderer/common/display-names');
+  assert.equal(bossName('kollontay', 'Kollontay'), '葛朗台');
+  assert.equal(bossName('kaban', 'Kaban'), '卡班');
+  assert.equal(bossName('kaban', 'Kaban', false), 'Kaban');
+  const ranges = require('../data/wiki-boss-ranges.json').maps;
+  assert.equal(Object.keys(ranges).length, 13);
+  let polygons = 0;
+  for (const id of Object.keys(ranges)) {
+    const map = maps.getById(id);
+    const resolved = resolveBossSpawns(map);
+    const sourceIds = new Set();
+    for (const entry of resolved.filter(row => row.guide?.bossKey)) {
+      const { guide } = entry;
+      assert.ok(!sourceIds.has(guide.id));
+      sourceIds.add(guide.id);
+      assert.ok(guide.wikiFloorLayer);
+      if (!guide.areaPoints) continue;
+      assert.strictEqual(bossArea({ wikiDetails: guide }, map), guide.areaPoints);
+      polygons++;
+    }
+    assert.equal(sourceIds.size, ranges[id].length);
+  }
+  assert.equal(polygons, 57);
+  const streets = resolveBossSpawns(maps.getByKey('streets-of-tarkov'));
+  assert.equal(streets.filter(row => row.boss.normalizedName === 'kollontay').length, 2);
+  assert.strictEqual(streets.find(row => row.boss.normalizedName === 'kaban').guide.landmark, '4S店');
+  const factory = resolveBossSpawns(maps.getByKey('factory')).find(row => row.boss.normalizedName === 'tagilla');
+  assert.ok(!factory.guide.areaPoints);
+  assert.ok(bossArea({ ...factory.pos, boss: 'tagilla', wikiDetails: factory.guide }, null).length >= 3);
 });

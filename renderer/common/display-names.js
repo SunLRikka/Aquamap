@@ -82,7 +82,38 @@
     ];
   }
 
-  const names = Object.freeze({ traderName, landmarkLabels });
+  const bosses = {
+    reshala: '雷沙拉', knight: '骑士', partisan: '游击队员', shturman: '舒特曼',
+    sanitar: '卫生员', glukhar: '格鲁哈', killa: '基拉', tagilla: '塔吉拉',
+    kaban: '卡班', kollontay: '葛朗台', zryachiy: '灯塔守卫',
+    'cultist-priest': '邪教徒', 'shadow-of-tagilla': '塔吉拉之影',
+    'the-wedge': '楔子', rogue: '游荡者', raider: '掠夺者', 'black-div': '黑色军团',
+    af: '俄军', 'terminal-boss': '随机 Boss',
+  };
+  const wikiBossKeys = {
+    ...Object.fromEntries(Object.keys(bosses).map(key => [key, key])),
+    wedge: 'the-wedge', '邪教徒': 'cultist-priest', '游荡者': 'rogue', '掠夺者': 'raider',
+    '黑色军团': 'black-div', '俄军': 'af', '俄军哨塔守卫': 'af',
+  };
+  function wikiBossKey(value) {
+    const key = String(value || '').trim().toLowerCase().replace(/[ _]+/g, '-');
+    return Object.hasOwn(wikiBossKeys, key) ? wikiBossKeys[key] : null;
+  }
+
+  function bossName(key, fallback, communityNames = true) {
+    const id = wikiBossKey(key);
+    return (communityNames && id ? bosses[id] : null) || fallback || bosses[id] || key || 'Boss';
+  }
+
+  function locationName(mapId, name, communityNames = true) {
+    if (communityNames && mapId === streetsId && streetsAliases.has(name)) {
+      const [wikiTitle, , alias = wikiTitle] = streetsAliases.get(name);
+      return alias;
+    }
+    return name;
+  }
+
+  const names = Object.freeze({ traderName, landmarkLabels, bossName, wikiBossKey, locationName });
   if (typeof module === 'object' && module.exports) module.exports = names;
   globalThis.AquaDisplayNames = names;
 })();

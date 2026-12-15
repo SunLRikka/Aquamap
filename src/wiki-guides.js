@@ -48,6 +48,14 @@ function loadGuides(maps, dataRoot) {
   const file = path.join(dataRoot, 'wiki-guides.json');
   if (!fs.existsSync(file)) return;
   const { maps: guides } = JSON.parse(fs.readFileSync(file, 'utf8'));
-  for (const { detail } of maps) if (detail) attachMapGuides(detail, guides?.[detail.id]);
+  const bossFile = path.join(dataRoot, 'wiki-boss-ranges.json');
+  const bossRanges = fs.existsSync(bossFile) ? JSON.parse(fs.readFileSync(bossFile, 'utf8')).maps : {};
+  for (const { detail } of maps) {
+    if (!detail) continue;
+    const ranges = (bossRanges[detail.id] || []).filter(guide => validPoint(guide) && guide.bossKeys?.length);
+    const ids = new Set(ranges.map(guide => guide.id));
+    attachMapGuides(detail, guides?.[detail.id]?.filter(guide => !ids.has(guide.id)));
+    if (ranges.length) detail.wikiBossRanges = ranges;
+  }
 }
 module.exports = { attachMapGuides, loadGuides };

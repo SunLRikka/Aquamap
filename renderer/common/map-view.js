@@ -3952,7 +3952,7 @@ export class MapView {
       const label = transitLabel(e, this.mapNames);
       if (q) push('transit', q.x, q.z, q.y, label, { dashed: true, shortLabel: label, wikiDetails: e.wikiDetails });
     }
-    const bossSpawns = detail.bosses?.length ? resolveBossSpawns(detail) : [];
+    const bossSpawns = detail.bosses?.length || detail.wikiBossRanges?.length ? resolveBossSpawns(detail) : [];
     const bossGuides = new Set(bossSpawns.map(spawn => spawn.guide).filter(Boolean));
     for (const g of detail.wikiGuides || []) {
       if (bossGuides.has(g)) continue;
@@ -3960,24 +3960,29 @@ export class MapView {
       const q = g.position;
       push(group, q.x, q.z, q.y, g.name, { wikiFloorLayer: g.wikiFloorLayer, wikiDetails: g, shortLabel: g.name });
     }
-    if (detail.bosses?.length) {
+    if (bossSpawns.length) {
       // 取点规则见 resolveBossSpawns：一个 zone 取「最大簇的质心」，不是数组最后一个点。
       // 概率可能是未知的（boss-fixes.json 里补回来的条目，上游没给数值）：
       // 这时候别显示 0%，干脆不写百分比 —— 标个假的 0% 比不标更误导
       const hasCultistGuides = detail.wikiGuides?.some(g => g.kind === 'cultist');
       for (const it of bossSpawns) {
         const pct = it.chance == null ? null : Math.round(it.chance * 100);
-        const name = it.boss && it.boss.name;
+        const name = globalThis.AquaDisplayNames.bossName(it.boss?.normalizedName, it.boss?.name, this.communityNames !== false);
         const isCultist = /sectantPriest|cultist-priest|邪教徒/i.test([it.boss?.id, it.boss?.normalizedName, name].join(' '));
         if (isCultist && hasCultistGuides && !it.guide) continue; // 同一据点只在独立图例中显示一次。
         const bossLabel = isCultist
           ? `邪教徒据点（祭司${it.cultistWarriors ? ` + ${it.cultistWarriors} 战士` : ''}）${it.nightOnly ? ' · 限定夜间' : ''}${pct == null ? '' : ` · ${pct}%`}`
           : pct == null ? `Boss: ${name}` : `Boss[${pct}%]: ${name}`;
-        push(bossGroupKey(it.boss && it.boss.normalizedName, name), it.pos.x, it.pos.z, it.pos.y, bossLabel, {
+        const group = isCultist && it.guide?.bossKey ? 'cultist' : bossGroupKey(it.boss?.normalizedName, name);
+        const landmark = globalThis.AquaDisplayNames.locationName(detail.id, it.guide?.landmark, this.communityNames !== false);
+        const locationLabel = landmark ? bossLabel + ' · ' + landmark : bossLabel;
+        push(group, it.pos.x, it.pos.z, it.pos.y, locationLabel, {
           boss: (it.boss && (it.boss.normalizedName || it.boss.id)) || undefined,
           bossInfo: it,
           wikiDetails: it.guide,
-          shortLabel: isCultist ? '邪教徒据点' : name,
+          wikiFloorLayer: it.guide?.wikiFloorLayer,
+          legendLabel: name,
+          shortLabel: landmark ? name + ' · ' + landmark : name,
         });
       }
     }
@@ -4126,7 +4131,7 @@ export class MapView {
   /** Boss 分组的中文名（从已建好的标记里取，标记上带 shortLabel） */
   #bossLabelOf(key) {
     const hit = (this.markerCache || []).find((m) => m && m.group === key);
-    return (hit && hit.shortLabel) || String(key).replace(/^boss:/, '') || 'Boss';
+    return (hit && (hit.legendLabel || hit.shortLabel)) || String(key).replace(/^boss:/, '') || 'Boss';
   }
 
   /** 图例要显示的图标（按出现次数排序，最多 3 个）；没有素材时退化成静态映射/圆点 */
@@ -4718,6 +4723,31 @@ function labelPill(text, iconSize, fs) {
  * @returns {Array<{boss:object, locName:string, pos:{x:number,y:number,z:number}, chance:number|null}>}
  */
 export function resolveBossSpawns(detail) {
+  const fallback = resolveLegacyBossSpawns(detail);
+  if (!detail?.wikiBossRanges?.length) return fallback;
+  const metadata = new Map((detail.bosses || []).map(entry => [entry.boss?.normalizedName, entry]));
+  const replaced = new Set(detail.wikiBossRanges.flatMap(range => range.bossKeys));
+  return [
+    ...detail.wikiBossRanges.map(guide => {
+      const key = guide.bossKey;
+      const meta = metadata.get(key);
+      const previous = fallback.find(entry => entry.boss.normalizedName === key);
+      return {
+        boss: meta?.boss || { name: guide.name, normalizedName: key },
+        wikiId: guide.wikiId || previous?.wikiId,
+        guide,
+        locName: guide.landmark || null,
+        pos: guide.position,
+        chance: meta?.spawnChance ?? null,
+        cultistWarriors: previous?.cultistWarriors || 0,
+        nightOnly: previous?.nightOnly || !!meta?.nightOnly,
+      };
+    }),
+    ...fallback.filter(entry => !replaced.has(entry.boss.normalizedName)),
+  ];
+}
+
+function resolveLegacyBossSpawns(detail) {
   const out = [];
   if (!detail) return out;
   // **优先用精确点位**（detail.bossPoints ← data/boss-points.json，2026-11-29）：

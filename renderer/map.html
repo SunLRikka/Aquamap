@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: https:; connect-src 'self' app:" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' app:; script-src 'self' app:; style-src 'self' 'unsafe-inline'; img-src 'self' app: data: https:; media-src 'self' app: https://www.eftarkov.com; connect-src 'self' app:" />
   <title>林瞳阳地图</title>
   <link rel="stylesheet" href="common/shot-viewer.css" />
   <link rel="stylesheet" href="map.css" />
@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="common/quest-requirements.css" />
 </head>
 <body>
-  <div class="window-strip"><span>林瞳阳地图</span> SunMap</div>
+  <div class="window-strip-band"><div class="window-strip"><span>林瞳阳地图</span> SunMap</div></div>
   <!-- 启动兜底（用户 2026-11-25 报「打开就黑」）：主进程首次扫日志目录可能同步卡几十秒，
        这期间 IPC 不响应、前端拿不到数据。先显示一行字，至少不是纯黑屏；map.js 起来后移除。 -->
   <div id="boot-hint">正在加载…</div>
@@ -187,7 +187,7 @@
       </div>
       <div class="quest-tools">
         <div class="quest-search">
-          <input id="quest-q" type="search" placeholder="搜索任务 / 目标 / 商人" autocomplete="off" />
+          <input id="quest-q" type="search" placeholder="搜索任务 / 目标 / 商人 / #编号" autocomplete="off" />
           <button id="quest-clear" type="button" aria-label="清空任务搜索">清空</button>
         </div>
         <div class="quest-chips">

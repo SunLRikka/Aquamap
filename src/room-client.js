@@ -242,7 +242,7 @@ class RoomClient {
     this.myRaidContext = {};
     this.lastRaidContextSent = null;
     this.myQuests = [];       // 我勾选的任务（共享给队友的那份）
-    this.lastQuestsSent = null; // 上一次真的发出去的指纹（内容没变就不重复发）
+    this.lastQuestsSent = null; // 上一次成功发送的任务及指纹
     this.closedByUs = false;
   }
 
@@ -263,6 +263,7 @@ class RoomClient {
       this.lastQuestsSent = null;
     }
     this.cfg = next;
+    if (prev?.shareQuests && !next.shareQuests && this.state.status === 'online') this.emit();
     this.state.enabled = next.enabled;
     if (!next.enabled) {
       this.disconnect('已关闭房间功能');
@@ -464,11 +465,7 @@ class RoomClient {
   sendQuests(ids, plan) {
     this.myPlan = P.sanitizeQuestPlan(plan);
     const list = sanitizeQuestIds(ids) || [];
-    const key = JSON.stringify([list, this.myPlan]);
     this.myQuests = list;
-    // 内容没变就什么都不做：勾选是集合（顺序已规范化），"我又点了一下"不该产生一次广播
-    if (key === this.lastQuestsSent) return false;
-    this.lastQuestsSent = null; // 内容变了：允许再发一次（还没上线就等 welcome 后补发）
     return this.flushQuests();
   }
 
@@ -479,10 +476,12 @@ class RoomClient {
     if (!this.ws || this.ws.readyState !== 1) return false;
     const list = sanitizeQuestIds(this.myQuests) || [];
     const key = JSON.stringify([list, this.myPlan]);
-    if (key === this.lastQuestsSent) return false;
-    this.lastQuestsSent = key;
+    if (key === this.lastQuestsSent?.key) return false;
     const plan = this.state.caps.includes('quest-plan') && this.myPlan;
-    return this.send({ t: 'quests', ids: list, ...(plan ? { plan } : {}) });
+    if (!this.send({ t: 'quests', ids: list, ...(plan ? { plan } : {}) })) return false;
+    this.lastQuestsSent = { key, ids: list };
+    this.emit();
+    return true;
   }
 
   setRaidContext(context) {
@@ -547,6 +546,7 @@ class RoomClient {
       }),
       annos: this.state.annos,
       quests: this.state.quests,
+      selfQuests: this.state.status === 'online' && this.cfg?.shareQuests ? [...(this.lastQuestsSent?.ids || [])] : [],
     };
   }
 

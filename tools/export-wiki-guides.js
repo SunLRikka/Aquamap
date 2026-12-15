@@ -13,6 +13,7 @@ const { guideMarkers } = require('./build-task-spawn-images');
 const { validPoint } = require('../src/wiki-guide-schema');
 const data = path.join(__dirname, '..', 'data');
 const origin = 'https://www.eftarkov.com';
+const { wikiBossKey } = require('../renderer/common/display-names');
 const validId = id => typeof id === 'string' && /^[a-f0-9]{24}$/.test(id);
 const unique = values => [...new Set(values)];
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -265,6 +266,44 @@ function exportMap(detail, config, indexes) {
   return { guides, stats };
 }
 
+function exportBossRanges(detail, config) {
+  const { transform, height } = prepareProjection(detail, config);
+  const floors = new Map(config.floors.map(floor => [String(floor.key), floor]));
+  const labelMarkers = config.markers.filter(marker => marker.category_path === '地图标注' && /[\p{L}]/u.test(clean(marker.title)));
+  const eligible = config.markers.filter(marker => /^出生点 - /.test(marker.category_path));
+  return eligible.flatMap(marker => {
+    const category = marker.category_path.slice('出生点 - '.length);
+    const key = category === 'BOSS' && detail.key === 'terminal' ? 'terminal-boss' : wikiBossKey(category);
+    if (!key || !['area', 'point'].includes(marker.marker_type)) return [];
+    const floor = String(marker.floor_key), layer = floorOf(detail, floor), source = floors.get(floor);
+    if (!validId(marker.id) || marker.map_id !== detail.id || !layer || !source) throw new Error('Invalid boss marker: ' + marker.id);
+    const project = (x, y) => {
+      if (!(+x >= 0 && +x <= source.width && +y >= 0 && +y <= source.height)) throw new Error('Invalid boss coordinate: ' + marker.id);
+      const point = transform(+x, +y);
+      // Icebreaker bounds cover the base deck, while the register covers the entire
+      // tile canvas including the offset Storage/Security stern below the base deck.
+      if (detail.key !== 'icebreaker' && !inWorld(detail, point)) throw new Error('Boss coordinate outside ' + detail.key + ': ' + marker.id);
+      return { x: +point.x.toFixed(3), z: +point.z.toFixed(3) };
+    };
+    const areaPoints = marker.marker_type === 'area' ? marker.area_points?.map(point => project(point.x, point.y)) : null;
+    if (marker.marker_type === 'area' && !(areaPoints?.length >= 3)) throw new Error('Missing boss area: ' + marker.id);
+    const centre = project(marker.x, marker.y);
+    const position = { ...centre, y: +height(marker, layer, centre).toFixed(3) };
+    const named = labelMarkers
+      .filter(label => String(label.floor_key) === floor)
+      .map(label => ({ title: clean(label.title), metres: distance(centre, transform(+label.x, +label.y)) }))
+      .filter(label => label.metres <= 55)
+      .sort((a, b) => a.metres - b.metres)[0];
+    const bossKeys = key === 'terminal-boss' ? ['tagilla', 'reshala', 'sanitar', 'killa', 'glukhar'] : [key];
+    const description = clean(marker.description);
+    return [{ id: marker.id, kind: key === 'cultist-priest' ? 'cultist' : 'other',
+      bossKey: key, bossKeys, name: clean(marker.title) || category, position,
+      wikiFloorLayer: layer.layer, ...(validId(marker.boss_id) && { wikiId: marker.boss_id }),
+      ...(areaPoints && { areaPoints }), ...(description && { description }),
+      ...(named && { landmark: named.title }) }];
+  }).sort((a, b) => a.id.localeCompare(b.id));
+}
+
 async function readSource(cache, id, refresh) {
   const html = path.join(cache, `map-${id}.html`);
   if (refresh) {
@@ -285,12 +324,19 @@ async function main(args) {
   const write = args.includes('--write'), check = args.includes('--check');
   if (write && check) throw new Error('--check and --write are mutually exclusive');
   const cache = args.find(a => a.startsWith('--cache='))?.slice(8) || path.join(__dirname, '..', 'build', 'wiki-guides');
-  const output = path.join(data, 'wiki-guides.json');
+  const bosses = args.includes('--boss-ranges');
+  const output = path.join(data, bosses ? 'wiki-boss-ranges.json' : 'wiki-guides.json');
   const details = require('../data/maps-dump.json').maps.map(m => m.detail);
   const maps = {}, indexes = buildIndexes(), reports = [];
   for (const id of Object.keys(floorMappings).sort()) {
     const detail = details.find(d => d.id === id);
-    const { guides, stats } = exportMap(detail, await readSource(cache, id, args.includes('--fetch')), indexes);
+    const config = await readSource(cache, id, args.includes('--fetch'));
+    if (bosses) {
+      maps[id] = exportBossRanges(detail, config);
+      console.log(detail.key, maps[id].length, 'markers,', maps[id].filter(g => g.areaPoints).length, 'polygons');
+      continue;
+    }
+    const { guides, stats } = exportMap(detail, config, indexes);
     assert.ok(guides.length, `Empty Wiki map: ${detail.key}`);
     if (write && stats.skipped.length) throw new Error(`${detail.key}: inspect ${stats.skipped.length} unverified markers before writing`);
     maps[id] = guides;
@@ -299,11 +345,11 @@ async function main(args) {
   }
   const all = Object.values(maps).flat();
   const examples = all.filter(g => g.kind === 'extract' && g.name === 'Tartowers销售办公室');
-  assert.ok(examples.length === 1 && examples[0].images?.length >= 2 && examples[0].description && examples[0].items?.length,
+  if (!bosses) assert.ok(examples.length === 1 && examples[0].images?.length >= 2 && examples[0].description && examples[0].items?.length,
     'Missing Tartowers guide, images or item');
   const totals = Object.fromEntries(['anchors', 'regional', 'shots', 'exits', 'areas', 'merged'].map(k => [k, reports.reduce((sum, s) => sum + s[k], 0)]));
   const kinds = Object.fromEntries(Object.entries(Object.groupBy(all, g => g.kind)).map(([k, v]) => [k, v.length]));
-  console.log(JSON.stringify({ maps: reports.length, count: all.length, kinds, maxError: Math.max(...reports.map(s => s.maxError)), ...totals }));
+  if (!bosses) console.log(JSON.stringify({ maps: reports.length, count: all.length, kinds, maxError: Math.max(...reports.map(s => s.maxError)), ...totals }));
   const snapshot = JSON.stringify({ maps }, null, 1) + '\n';
   if (check) assert.ok(fs.readFileSync(output, 'utf8').replace(/\r\n/g, '\n') === snapshot, 'Wiki snapshot mismatch');
   if (write) {
@@ -313,5 +359,5 @@ async function main(args) {
   }
 }
 
-module.exports = { exportMap, imagesOf, makeItemResolver, buildIndexes, floorOf };
+module.exports = { exportMap, exportBossRanges, imagesOf, makeItemResolver, buildIndexes, floorOf };
 if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });

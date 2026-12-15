@@ -13,6 +13,9 @@
 }
 html, body { height: 100%; }
 body {
+  --window-strip-height: 0px;
+  --dialog-top: calc(var(--window-strip-height) + 8px);
+  --dialog-height: calc(100dvh - var(--dialog-top) - 8px);
   display: flex; flex-direction: column;
   background: var(--bg); color: var(--text);
   font: 13px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
@@ -20,12 +23,16 @@ body {
   user-select: none;
 }
 
-.window-strip { display: none; }
+.window-strip-band { display: none; }
+.has-window-strip { --window-strip-height: max(32px, env(titlebar-area-height, 32px)); }
+.has-window-strip .window-strip-band {
+  display: block; flex: none; background: #101822; border-bottom: 1px solid #263845;
+}
 .has-window-strip .window-strip {
   display: flex; align-items: center; flex: none; gap: 9px; padding: 0 0 0 14px;
   width: env(titlebar-area-width, calc(100% - 140px));
-  height: max(32px, env(titlebar-area-height, 32px)); -webkit-app-region: drag;
-  background: #101822; border-bottom: 1px solid #263845; color: #7c9eb7; font-size: 12px;
+  height: var(--window-strip-height); -webkit-app-region: drag;
+  color: #7c9eb7; font-size: 12px;
 }
 .window-strip span { pointer-events: none; color: #d4edf3; font-weight: 600; }
 
@@ -147,7 +154,7 @@ button.toggle.warn { border-color: var(--yellow); color: var(--yellow); }
 .workarea { flex: 1; position: relative; display: flex; min-height: 0; }
 #map-root { flex: 1; position: relative; overflow: hidden; min-width: 0; }
 #map-root.callout-picking, #map-root.callout-picking .map-marker { cursor: crosshair; }
-#callout-menu { position: fixed; inset: auto; margin: 0; padding: 4px; border-radius: 6px; border: 1px solid #425068; background: #161f30; }
+#callout-menu { position: fixed; inset: auto; margin: 0; padding: 4px; border-radius: 6px; border: 1px solid #425068; background: #161f30; max-height: var(--dialog-height); overflow: auto; -webkit-app-region: no-drag; }
 #callout-menu button { display: block; width: 100%; text-align: left; }
 #callout-menu button[hidden] { display: none; }
 #callout-dialog { width: min(460px, 94vw); }
@@ -521,8 +528,10 @@ body.bigmap #route-summary { margin-top: 68px; }
 dialog {
   background: var(--panel); color: var(--text);
   border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px;
-  width: min(980px, 94vw); max-height: 88vh; overflow: auto;
+  width: min(980px, 94vw); max-height: min(var(--dialog-limit, 88vh), var(--dialog-height)); overflow: auto;
+  -webkit-app-region: no-drag;
 }
+dialog[open]:not(#questline-dialog) { position: fixed; inset: var(--dialog-top) 0 8px; margin: auto; }
 dialog::backdrop { background: rgba(0,0,0,0.5); }
 .settings-form h2 { font-size: 15px; margin-bottom: 8px; }
 #settings-dialog { padding: 0 20px 18px; scrollbar-gutter: stable; }
@@ -817,7 +826,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
      任务线是 fixed，任务栏是 absolute + z-index 21；这里给任务线一个更低的层级，
      展开的详情就不会被连线图挡住。 */
   z-index: 90;
-  top: var(--ql-top, 56px);
+  top: max(var(--dialog-top), var(--ql-top, 56px));
   left: auto;
   right: 12px;
   /* 底部抬高：12px 时窗口会盖住主界面底部的坐标/图例文字（用户 2026-11-13）。 */
@@ -1357,7 +1366,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .story-guide img.missing { display: none; }
 
 .story-shot-dialog {
-  width: min(1100px, 96vw); max-height: 94vh; padding: 0; border: 1px solid var(--line);
+  width: min(1100px, 96vw); --dialog-limit: 94vh; padding: 0; border: 1px solid var(--line);
   border-radius: 10px; background: #0b0e13; color: var(--text);
 }
 .story-shot-dialog::backdrop { background: rgba(0, 0, 0, 0.72); }
@@ -1437,7 +1446,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .qcarry-note { padding: 0 10px 8px; }
 
 /* ---------- 关于 ---------- */
-#about-dialog { width: min(600px, 92vw); overflow-y: auto; max-height: 91vh; }
+#about-dialog { width: min(600px, 92vw); overflow-y: auto; --dialog-limit: 91vh; }
 .mascot-heading { display: flex; align-items: baseline; justify-content: space-between; }
 #mascot-avatar { border: 0; background: none; padding: 0; line-height: 0; }
 #mascot-avatar:active { transform: translateY(3px); }
@@ -1878,7 +1887,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 
 /* ---------- 弹窗通用样式（现在只有「转生确认」用） ---------- */
 .prestige-dialog { width: min(520px, 94vw); }
-.prestige-dialog[open] { position: fixed; inset: 0; margin: auto; height: fit-content; max-height: 86vh; }
+.prestige-dialog[open] { height: fit-content; --dialog-limit: 86vh; }
 .qls-dialog h2 { font-size: 15px; margin: 0 0 10px; }
 .qls-list { margin: 0 0 10px; padding-left: 18px; }
 .qls-list li { font-size: 12.5px; line-height: 1.7; color: var(--text); margin-bottom: 8px; }
@@ -2317,8 +2326,25 @@ body.bigmap #bigmap-floors button.active {
 #quest-shot-dialog :is(span, summary)[data-change=same] { color: #92a6b5; }
 .boss-summary { line-height: 1.65; padding: 8px; background: #121e2b; border-radius: 8px; display: flow-root; }
 .boss-avatar { float: right; width: 94px; max-width: 32%; cursor: zoom-in; }
+.info-card:has(.boss-wiki-details) { width: min(440px, 100% - 24px); min-width: 0; max-width: none; max-height: calc(100% - 24px); overflow-y: auto; }
+body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - var(--quest-width, 310px) - 34px); }
+.boss-wiki-details { max-height: none; overflow: visible; }
+.boss-wiki-details:empty { display: none; }
+.boss-wiki-facts { display: grid; grid-template-columns: minmax(65px, auto) minmax(0, 1fr); gap: 3px 10px; }
+.boss-wiki-facts dd { color: var(--text); overflow-wrap: anywhere; }
+.boss-wiki-profile + .boss-wiki-profile { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.boss-wiki-profile > summary { cursor: pointer; }
+.boss-wiki-subtitle { color: var(--text); font-size: 12px; margin: 6px 0 3px; }
+.boss-wiki-spawn { padding: 6px; margin-bottom: 4px; border: 1px solid var(--line); border-radius: 6px; }
+.boss-wiki-rate { margin-left: 8px; color: var(--accent); }
+.boss-wiki-details button.qg-reward-chip { font: inherit; color: var(--text); background: var(--panel2); cursor: pointer; }
+.boss-wiki-details button.qg-reward-chip:hover { border-color: var(--accent); }
+.boss-wiki-details audio { max-width: 100%; width: 100%; }
+.boss-wiki-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.boss-wiki-gallery button { background: transparent; border: 0; }
+.boss-wiki-gallery img { aspect-ratio: 16 / 9; object-fit: cover; margin: 0; }
 
-#carry-check { color: #dcecf5; background: #101d2a; border: 1px solid #366071; border-radius: 12px; width: min(520px, 88vw); max-height: 78vh; padding: 20px; }
+#carry-check { color: #dcecf5; background: #101d2a; border: 1px solid #366071; border-radius: 12px; width: min(520px, 88vw); --dialog-limit: 78vh; padding: 20px; }
 #carry-check::backdrop { background: #05080c80; }
 #carry-check summary { cursor: pointer; color: #9adcef; padding: 8px 0; }
 #carry-check label { display: flex; gap: 8px; padding: 5px; }

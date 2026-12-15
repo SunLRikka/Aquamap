@@ -90,6 +90,7 @@ test('RoomClient：握手后整份发出、内容没变不重发、队友的勾�
     const questMsgs = sent.filter((m) => m.t === 'quests');
     assert.strictEqual(questMsgs.length, 1, '上线时要把我的勾选整份发一次');
     assert.deepStrictEqual(questMsgs[0].ids, RC.sanitizeQuestIds([T1, T2]));
+    assert.deepStrictEqual(client.snapshot().selfQuests, questMsgs[0].ids);
     assert.deepStrictEqual(client.state.quests, { p9: [T2] }, 'welcome 里带的其他人的勾选要收下');
     assert.deepStrictEqual(client.state.peers, [], 'peers 里没写就不该凭空造人');
 
@@ -264,4 +265,21 @@ test('同一任务逐目标合并，取消仅隐藏本人地点，宽度受视�
   assert.equal(questPanelWidth(900, 800), 520);
   assert.equal(questPanelWidth(-5, 1920), 260);
   assert.equal(questPanelWidth(900, 1920), 720);
+});
+
+test('房间任务编号在房主、迟加入队友、重连队友和不同地图视角一致', async () => {
+  const { roomQuestNumbers, roomQuestNumberQuery } = await import('../renderer/common/quest-filter.js');
+  const connected = { status: 'online', caps: ['quests'] };
+  const host = { ...connected, selfQuests: [T2, T1], quests: { friend: [T2] }, map: 'customs' };
+  const friend = { ...connected, selfQuests: [T2], quests: { host: [T1, T2] }, map: 'woods' };
+  const observer = { ...connected, selfQuests: [], quests: { friend: [T2], host: [T2, T1] } };
+  assert.deepEqual(roomQuestNumbers(host), roomQuestNumbers(friend));
+  assert.deepEqual(roomQuestNumbers(host), roomQuestNumbers(observer));
+  assert.deepEqual([...roomQuestNumbers(host).keys()], [T1, T2].sort());
+  assert.equal(roomQuestNumberQuery('#1'), 1);
+  assert.equal(roomQuestNumberQuery('2 号任务'), 2);
+  assert.equal(roomQuestNumberQuery('任务 3'), null);
+  assert.equal(roomQuestNumbers({ ...host, status: 'reconnecting' }), null);
+  assert.equal(roomQuestNumbers({ ...host, caps: [] }), null);
+  assert.deepEqual([...roomQuestNumbers({ ...host, selfQuests: [] }).keys()], [T2]);
 });

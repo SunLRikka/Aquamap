@@ -1787,9 +1787,9 @@ function renderBoss() {
   const q = queryTokens(state.q);
   const rows = [];
   for (const b of list) {
-    if (q && !(matchText(b.name, q) || matchText(b.normalizedName, q) || (b.mapNames || []).some(function (n) { return matchText(n, q); }))) continue;
+    if (q && !(matchText(globalThis.AquaDisplayNames.bossName(b.normalizedName, b.name, state.communityNames), q) || matchText(b.name, q) || matchText(b.normalizedName, q) || (b.mapNames || []).some(function (n) { return matchText(n, q); }))) continue;
     rows.push({
-      key: b.id, b: b, name: b.name || b.normalizedName || b.id,
+      key: b.id, b: b, name: globalThis.AquaDisplayNames.bossName(b.normalizedName, b.name || b.id, state.communityNames),
       max: b.maxSpawnChance, maps: b.maps || [], portrait: b.id + '.webp',
     });
   }

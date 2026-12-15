@@ -364,6 +364,22 @@ export function mapBringList(tasks, mapId, opts = {}) {
   return { keys, items, unknown, empty: keys.length === 0 && items.length === 0 };
 }
 
+// Same published IDs produce the same numbers across peers, maps, filters and colors.
+export function roomQuestNumbers(room) {
+  if (room?.status !== 'online' || !room.caps?.includes('quests')) return null;
+  const ids = new Set(room.selfQuests || []);
+  for (const peerIds of Object.values(room.quests || {})) {
+    for (const id of peerIds) ids.add(id);
+  }
+  return new Map([...ids].sort().map((id, index) => [id, index + 1]));
+}
+
+export function roomQuestNumberQuery(query) {
+  const input = String(query || '').trim();
+  const match = /^(?:[#＃]\s*([1-9]\d*)|([1-9]\d*)\s*号(?:任务)?)$/.exec(input);
+  return match ? Number(match[1] || match[2]) : null;
+}
+
 /**
  * 房间快照里"队友勾选的任务"的指纹（顺序无关的哈希和）：内容没变就不要重算任务图层/重建图例。
  * 每次状态推送都会带一份 room.quests（跨进程传输后对象引用会变，不能按引用比），
