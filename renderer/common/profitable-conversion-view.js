@@ -21,8 +21,22 @@
     detail.textContent = route;
     const value = doc.createElement('strong');
     value.textContent = estimate;
-    host.title = `${route}\n${estimate}（相比直接卖出，已扣其它耗材）`;
+    const materials = hint.materials?.map(({ name, count, focus, owned, unitCost }) =>
+      `${name} ×${count}${focus ? '（当前物品）' : `（${owned ? '自有折价' : '采购'} ₽${numbers.format(unitCost)}/件）`}`).join('、');
+    const tools = hint.tools?.map(({ name, count }) => `${name} ×${count}`).join('、');
+    const breakdown = materials ? [
+      `每批投入 ${materials}`,
+      ...(tools ? [`可重复使用工具 ${tools}`] : []),
+      `产物净售 ₽${numbers.format(hint.proceeds)} · 其他耗材 ₽${numbers.format(hint.otherCost)} · 比直卖多 ₽${numbers.format(hint.batchGain)}/批`,
+    ] : [];
+    host.title = [route, estimate, ...breakdown].join('\n');
     host.append(detail, value);
+    if (host.id === 'conversion-hint' && breakdown.length) {
+      const recipe = doc.createElement('span');
+      recipe.className = 'conversion-breakdown';
+      recipe.textContent = breakdown.join('\n');
+      host.append(recipe);
+    }
     host.hidden = false;
   }
 

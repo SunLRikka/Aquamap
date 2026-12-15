@@ -75,6 +75,22 @@ test('changed runtime, corrupted delta and wrong local base fail closed or fall 
   }
 });
 
+test('mirror verifies the ZIP and falls back to GitHub when its contents differ', async t => {
+  const f = fixture(t);
+  const original = f.release.asset.browser_download_url;
+  const mirror = 'https://ghfast.top/' + original;
+  for (const valid of [true, false]) {
+    const seen = [];
+    const result = await downloadRelease(f.release, f.dest, null, { mirror: true, netFetch: async url => {
+      seen.push(url);
+      return new Response(url === mirror && !valid ? Buffer.alloc(f.size) : f.zip);
+    } });
+    assert.equal(result.ok, true);
+    assert.deepEqual(seen, valid ? [mirror] : [mirror, original]);
+    assert.deepEqual(fs.readFileSync(f.dest), f.zip);
+  }
+});
+
 test('cancel clears temporary files, never triggers full fallback, retry reports speed', async t => {
   const f = fixture(t), ctrl = new AbortController();
   const seen = [];

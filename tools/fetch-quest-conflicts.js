@@ -38,9 +38,9 @@ const ids = [...new Set([
 /** 从详情页 HTML 里抠出「冲突任务」那一栏的所有 (id, 名字) */
 function parseConflicts(html) {
   // 只在那张关系卡片里找，避免把正文里的 "冲突" 字样算进来
-  const cardAt = html.indexOf('冲突任务');
-  if (cardAt < 0) return [];
-  const seg = html.slice(cardAt, cardAt + 4000);
+  const card = /<div class="[^"]*\btask-relation-card\b[^"]*">\s*<div[^>]*>冲突任务<\/div>\s*<div[^>]*>([\s\S]*?)<\/div>\s*<\/div>/.exec(html);
+  if (!card) return [];
+  const seg = card[1];
   const out = [];
   const re = /<a href="\/task\/([0-9a-f]{24})"[^>]*>([\s\S]*?)<\/a>/g;
   let m;
@@ -55,6 +55,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const result = {};
 let done = 0;
 let withConflict = 0;
+const failures = new Set();
 
 async function worker(queue) {
   while (queue.length) {
@@ -70,6 +71,7 @@ async function worker(queue) {
         withConflict += 1;
       }
     } catch (e) {
+      failures.add(id);
       process.stderr.write(`  ${id} 失败: ${e.message}\n`);
     }
     done += 1;
@@ -91,5 +93,8 @@ for (const [a, list] of Object.entries(result)) {
 }
 
 const sorted = Object.fromEntries(Object.entries(result).sort(([a], [b]) => a.localeCompare(b)));
-fs.writeFileSync(OUT, `${JSON.stringify(sorted, null, 2)}\n`, 'utf-8');
+if (failures.size || Number.isFinite(LIMIT)) {
+  console.log(`试查 ${ids.length} 个任务，${withConflict} 个有冲突，${failures.size} 个请求失败，未覆盖快照。`);
+  process.exitCode = failures.size ? 1 : 0;
+} else fs.writeFileSync(OUT, `${JSON.stringify(sorted, null, 2)}\n`, 'utf-8');
 process.stdout.write(`完成：${ids.length} 个任务，${withConflict} 个有冲突，输出 ${Object.keys(sorted).length} 条 → ${path.relative(ROOT, OUT)}\n`);

@@ -57,6 +57,8 @@ const ALLOWED_HOSTS = new Set([
   'release-assets.githubusercontent.com',
   'codeload.github.com',
 ]);
+const SUNMAP_ASSET_PATH = /^https:\/\/github\.com\/SunLRikka\/SunMap\/releases\/download\/[\w.+-]+\/[\w.+-]+$/;
+const MIRROR_ORIGIN = 'https://ghfast.top';
 
 /**
  * 解析语义化版本，容忍常见的版本噪声。
@@ -244,11 +246,12 @@ function normalizeRelease(release, currentVersion, opts) {
   };
 }
 
-function validateUpdateUrl(target, base) {
+function validateUpdateUrl(target, base, allowMirror = false) {
   let url;
   try { url = new URL(target, base); } catch { throw new Error('bad-url'); }
   if (url.protocol !== 'https:') throw new Error('not-https');
-  if (!ALLOWED_HOSTS.has(url.hostname)) throw new Error(`host-not-allowed:${url.hostname}`);
+  const mirroredAsset = allowMirror && url.origin === MIRROR_ORIGIN && SUNMAP_ASSET_PATH.test(url.href.slice(MIRROR_ORIGIN.length + 1));
+  if (!ALLOWED_HOSTS.has(url.hostname) && !mirroredAsset) throw new Error(`host-not-allowed:${url.hostname}`);
   if (url.username || url.password || url.port) throw new Error('invalid-update-authority');
   return url;
 }
@@ -358,8 +361,8 @@ function requestElectronRedirect(netRequest, url, headers, timeoutMs, signal) {
   });
 }
 
-async function request(target, { netFetch, netRequest, signal, timeoutMs = 15000 } = {}) {
-  let url = validateUpdateUrl(target);
+async function request(target, { netFetch, netRequest, signal, timeoutMs = 15000, allowMirror } = {}) {
+  let url = validateUpdateUrl(target, undefined, allowMirror);
   const headers = {
     'User-Agent': USER_AGENT,
     Accept: 'application/vnd.github+json, application/octet-stream',
@@ -379,7 +382,7 @@ async function request(target, { netFetch, netRequest, signal, timeoutMs = 15000
     if (statusCode < 300 || statusCode >= 400 || !response.headers.location) return response;
     body.destroy();
     if (hops >= 5) throw new Error('too-many-redirects');
-    url = validateUpdateUrl(response.headers.location, url);
+    url = validateUpdateUrl(response.headers.location, url, allowMirror);
   }
 }
 
@@ -458,7 +461,8 @@ async function downloadAsset(url, dest, opts = {}) {
   try { fs.rmSync(part, { force: true }); } catch {}
   let fh = null;
   try {
-    const res = await request(url, { timeoutMs: opts.timeoutMs || 30000, signal: opts.signal, netFetch: opts.netFetch, netRequest: opts.netRequest });
+    const res = await request(url, { timeoutMs: opts.timeoutMs || 30000, signal: opts.signal, netFetch: opts.netFetch, netRequest: opts.netRequest,
+      allowMirror: opts.allowMirror && Boolean(opts.expectedSha256) });
     if (res.statusCode !== 200) {
       res.body.destroy();
       return { ok: false, error: 'http-' + res.statusCode };
@@ -545,9 +549,20 @@ async function downloadRelease(release, dest, root, opts) {
   const { restoreZip } = require('./update-delta');
   const { delta, asset, sha256, current: from, latest: to } = release;
   if (!sha256) return { ok: false, error: 'missing-hash' };
-  const get = (file, expectedSha256, layer, target) => downloadAsset(file.browser_download_url, target, {
-    ...opts, expectedSha256, expectedSize: file.size, onProgress: p => opts.onProgress?.({ ...p, total: p.total || file.size, layer }),
-  });
+  const get = async (file, expectedSha256, layer, target) => {
+    const url = file.browser_download_url;
+    const download = (source, allowMirror = false) => downloadAsset(source, target, {
+      ...opts, allowMirror, expectedSha256, expectedSize: file.size,
+      onProgress: p => opts.onProgress?.({ ...p, total: p.total || file.size, layer }),
+    });
+    if (opts.mirror && expectedSha256 && SUNMAP_ASSET_PATH.test(url)) {
+      const mirrored = await download(MIRROR_ORIGIN + '/' + url, true);
+      if (mirrored.ok || opts.signal?.aborted) return mirrored;
+      opts.onMirrorFallback?.();
+      opts.onProgress?.({ got: 0, total: file.size, layer });
+    }
+    return download(url);
+  };
   if (delta && root) {
     const patch = dest + '.delta';
     try {

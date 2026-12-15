@@ -25,6 +25,27 @@ const gm = require('../src/game-mode');
 
 const MODES = ['regular', 'pve', 'pvps'];
 
+test('中文 Wiki 互斥任务仅影响当前模式并可随完成状态撤销', async () => {
+  const { loadProgressByMode, reconcileQuestConflicts, serializeByMode } = await import('../renderer/common/quest-progress.js');
+  const conflicts = require('../data/quest-conflicts.json');
+  const complete = '669fa3910c828825de06d69f';
+  const blocked = '669fa38fad7f1eac2607ed46';
+  const known = new Set([complete, blocked, 'manual']);
+  const modes = loadProgressByMode({ byMode: {
+    pve: { done: [complete], checked: [blocked], failed: ['manual'] },
+    regular: { checked: [blocked] },
+  } });
+  assert.ok(reconcileQuestConflicts(modes.pve, conflicts, known));
+  assert.deepStrictEqual(serializeByMode(modes).pve.conflictFailed, [blocked]);
+  assert.ok(modes.pve.failed.has(blocked));
+  assert.ok(!modes.pve.checked.has(blocked));
+  assert.ok(modes.regular.checked.has(blocked));
+  const reloaded = loadProgressByMode({ byMode: serializeByMode(modes) }).pve;
+  reloaded.done.delete(complete);
+  assert.ok(reconcileQuestConflicts(reloaded, conflicts, known));
+  assert.deepStrictEqual([...reloaded.failed], ['manual']);
+});
+
 test('主进程：questSlice 按模式取，缺字段兜成空数组', () => {
   const settings = {
     quests: {

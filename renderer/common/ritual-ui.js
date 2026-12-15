@@ -148,7 +148,7 @@ export function createRitualUI(api, host, render) {
       draftName = '';
       void save([...presets, preset], `已保存「${preset.name}」`);
     });
-    saved.append(make('h3', '已保存方案'), form);
+    saved.append(make('h3', '我的保存方案'), form);
     for (const preset of presets) {
       const priced = priceRitualPreset(preset, itemById, mode, pmcLevel);
       const row = make('div', '', 'ritual-preset-row');

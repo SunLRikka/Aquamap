@@ -45,6 +45,7 @@ export function progressOf(questsCfg, mode) {
     checked: new Set(arr(raw.checked).filter(id => !failed.has(id))),
     done,
     doneSkip: new Set(arr(raw.doneSkip)),
+    conflictFailed: new Set(arr(raw.conflictFailed)),
     ignored, failed,
     completedObjectives: new Set(arr(raw.completedObjectives)),
     objectiveSubmittedCounts: new Map(Object.entries(raw.objectiveSubmittedCounts || {})
@@ -68,11 +69,39 @@ export function serializeByMode(byMode) {
     const arr = (s) => (s && typeof s.forEach === 'function' ? [...s] : []);
     out[m] = { checked: arr(p.checked), done: arr(p.done), doneSkip: arr(p.doneSkip), ignored: arr(p.ignored), completedObjectives: arr(p.completedObjectives), hiddenObjectives: arr(p.hiddenObjectives) };
     if (p.failed?.size) out[m].failed = arr(p.failed);
+    if (p.conflictFailed?.size) out[m].conflictFailed = arr(p.conflictFailed);
     if (p.objectiveSubmittedCounts?.size) {
       out[m].objectiveSubmittedCounts = Object.fromEntries(p.objectiveSubmittedCounts);
     }
   }
   return out;
+}
+
+export function reconcileQuestConflicts(progress, conflicts, known) {
+  const { done, checked, failed, ignored, conflictFailed } = progress;
+  const blocked = new Set();
+  for (const id of done) {
+    if (!known.has(id)) continue;
+    for (const peer of conflicts[id] || []) {
+      if (known.has(peer) && !done.has(peer) && !ignored.has(peer)) blocked.add(peer);
+    }
+  }
+  let changed = false;
+  for (const id of conflictFailed) {
+    if (blocked.has(id)) continue;
+    failed.delete(id);
+    conflictFailed.delete(id);
+    changed = true;
+  }
+  for (const id of blocked) {
+    changed = checked.delete(id) || changed;
+    if (!failed.has(id)) {
+      failed.add(id);
+      conflictFailed.add(id);
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 /** 雷达/主地图只关心"这个模式下勾了哪些任务" */

@@ -6691,7 +6691,7 @@ function ocrPriceHeight(payload) {
   // .needs 块：margin-top 6 + padding-top 6；每条 .need 是 line-height 18 + 上下 padding 1+1
   const inventoryRows = nd.inventory || nd.inventoryUnavailable ? 1 : 0;
   if (rows || more || inventoryRows) h += 12 + (rows + more + inventoryRows) * 20;
-  if (matched && payload.conversionHint?.extraPerSlot > 0) h += 44;
+  if (matched && payload.conversionHint?.extraPerSlot > 0) h += 155;
   if (nd.inventory) h += 56; // 双计数调数控件及各自的 +/- 按钮
   return Math.max(120, Math.min(560, Math.round(h)));
 }
@@ -6751,6 +6751,7 @@ function ocrPriceHtml() {
   return `<!DOCTYPE html><html><head><meta charset="utf-8">  <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html,body { background: transparent; overflow: hidden; font-family: "Microsoft YaHei","Segoe UI",sans-serif; user-select: none; }
+    body { height: 100vh; overflow-y: auto; }
     .card { margin: 6px; padding: 10px 12px; border-radius: 8px; background: rgba(11,14,19,0.92); border: 1px solid rgba(255,255,255,0.10); color: #e6e9ef; box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
     .head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
     .title { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -7440,7 +7441,7 @@ async function checkForUpdates(opts = {}) {
  * 目标文件名固定为 `update-<版本>.zip`：同版本重复下载会直接覆盖，
  * 不会在用户磁盘上堆一堆历史包（更新目录只保留当前这一个）。
  */
-async function downloadUpdate(version) {
+async function downloadUpdate(version, mirror = false) {
   if (update.checking || update.downloading || update.applying) return { ok: false, error: 'busy', state: updateState() };
   // 渲染层只能选择本次查询已核验的版本，不能提供地址、校验和或文件名。
   const r = version ? update.history.find(entry => entry.latest === version) : update.release;
@@ -7468,6 +7469,8 @@ async function downloadUpdate(version) {
     const dest = path.join(UPDATE_DIR, `update-${r.latest}.zip`);
     let lastPush = 0;
     const res = await updateCheck.downloadRelease(r, dest, app.isPackaged ? path.dirname(process.execPath) : null, {
+      mirror: mirror === true,
+      onMirrorFallback: () => appLog('[update] 镜像下载失败，切回 GitHub'),
       ...await updateTransport(),
       signal: update.controller.signal,
       onFallback: reason => appLog(`[update] 增量不可用，切换完整包：${reason}`),
@@ -8340,10 +8343,11 @@ function setupIpc() {
     return checkForUpdates({ force, manual: true, history: opts?.history === true });
   });
   ipcMain.handle('update:cancel', () => { update.controller?.abort(); });
-  ipcMain.handle('update:download', async (_e, version) => downloadUpdate(version));
+  ipcMain.handle('update:download', async (_e, version, mirror) => downloadUpdate(version, mirror));
   ipcMain.handle('update:apply', async () => applyUpdateAndRestart());
   ipcMain.handle('update:status', () => updateState());
   // "打开下载页"：用户想手动下载时用（比如自动替换失败、或者他就是想自己看看）
+  ipcMain.handle('about:open-sponsor', () => shell.openExternal('https://ifdian.net/a/SunLRikka'));
   ipcMain.handle('update:open-page', () => {
     const url = (update.release && update.release.pageUrl) || UPDATE_PAGE;
     try { shell.openExternal(url); return { ok: true, url }; } catch { return { ok: false }; }

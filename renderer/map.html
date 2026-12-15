@@ -557,7 +557,7 @@
               </div>
               <div id="server-state" class="room-hint">未启动</div>
               <div id="server-addr" class="hint"></div>
-              <pre id="server-log" class="server-log" hidden></pre>
+              <div id="server-log" class="server-log" aria-label="本机房间服务器日志" hidden></div>
               <div class="hint">本机填写 127.0.0.1，局域网队友填写上方的内网地址。</div>
             </div>
           </section>
@@ -637,6 +637,7 @@
           <div class="upd-actions upd-install">
             <button type="button" id="upd-cancel" hidden>取消</button>
             <button type="button" id="upd-download" hidden>下载并安装</button>
+            <label><input type="checkbox" id="upd-mirror"> 优先使用第三方镜像下载（GHFast）</label>
           </div>
         </section>
       </details>
@@ -663,6 +664,7 @@
       </details>
       <details class="about-group">
         <summary>项目介绍与素材来源</summary>
+        <button type="button" id="about-sponsor">爱发电赞助</button>
         <p class="about-desc">林瞳阳地图 (SunMap) 是《逃离塔科夫》的第三方地图工具，支持截图定位、离线识别与小队协作。</p>
         <ul class="about-feats">
           <li><b>日志识图</b>：启动游戏后会自动识别你所在的图；局内按 <b>你绑定的键</b> 即可在图上定位</li>

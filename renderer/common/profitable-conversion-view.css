@@ -16,4 +16,6 @@
   padding-top: 5px;
   border-top: 1px dashed rgba(255,255,255,0.12);
 }
+#conversion-hint .conversion-route { white-space: normal; overflow-wrap: anywhere; }
+.conversion-breakdown { display: block; max-height: 100px; overflow: auto; white-space: pre-line; overflow-wrap: anywhere; color: #d7dce5; }
 .advice .conversion-hint { max-width: 140px; }

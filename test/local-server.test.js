@@ -148,9 +148,11 @@ test('设置页开房日志固定高度，更新时保留手动滚动位置', ()
   assert.match(rule, /(?:^|[;\s])height:\s*96px/);
   assert.match(rule, /overflow:\s*auto/);
   const script = read('renderer/map.js').split('function renderServerState(st) {')[1].split('\nasync function refreshServerStatus')[0];
-  const log = { hidden: true, textContent: '', clientHeight: 96, scrollHeight: 96, scrollTop: 0 };
+  const log = { hidden: true, dataset: {}, clientHeight: 96, scrollHeight: 96, scrollTop: 0,
+    replaceChildren(...rows) { this.rows = rows; } };
   const controls = { '#server-state': {}, '#server-addr': {}, '#server-log': log };
-  const context = vm.createContext({ $: selector => controls[selector], status: null });
+  const document = { createElement: () => ({ append(...nodes) { this.nodes = nodes; } }) };
+  const context = vm.createContext({ $: selector => controls[selector], status: null, document });
   const render = state => {
     context.status = state;
     vm.runInContext(`(function (st) {${script.trimEnd()})(status)`, context);
@@ -158,8 +160,10 @@ test('设置页开房日志固定高度，更新时保留手动滚动位置', ()
   const running = { running: true, port: 8787, rooms: 0, peers: 0 };
   render(running);
   assert.equal(log.hidden, false);
-  render({ ...running, log: ['first', 'second'] });
-  assert.equal(log.textContent, 'first\nsecond');
+  render({ ...running, log: ['first', '[2026-12-16T05:00:00Z] INFO  join abc123 nick=队友 id=pid 人数=2'] });
+  assert.equal(log.rows[0].textContent, 'first');
+  assert.equal(log.rows[1].nodes[1].textContent, '信息');
+  assert.equal(log.rows[1].nodes[2].textContent, '「队友」加入房间 abc123 · 在线 2 人');
   log.scrollTop = 22;
   log.scrollHeight = 180;
   render({ ...running, log: ['first', 'second', 'third'] });

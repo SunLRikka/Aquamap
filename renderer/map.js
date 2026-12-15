@@ -29,7 +29,7 @@ import { bindMapCallouts } from './common/map-callout-ui.js';
 import { buildQuestLines, lineProgress, inferDoneFromActive, lineMatchesQuery, stepsAfter, nextStepOf, activeShiftOnDone } from './common/quest-lines.js';
 import { buildQuestGraph, graphIdsFor, layoutQuestGraph, edgePath, inferDoneFromGraph, successorClosure, prereqClosure, isolatedIds, NODE_W, NODE_H, TITLE_W } from './common/quest-graph.js';
 import { burstFireworks, centerOf } from './common/fireworks.js';
-import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, objectiveCount, saveObjectiveCount } from './common/quest-progress.js';
+import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, reconcileQuestConflicts, objectiveCount, saveObjectiveCount } from './common/quest-progress.js';
 import { createQuestInventory } from './common/quest-inventory.js';
 import { createQuestRequirementPanel, isQuestAvailable } from './common/quest-requirements.js';
 import { questRewardsHtml } from './common/quest-rewards.js';
@@ -339,6 +339,7 @@ async function init() {
   $('#upd-rollback').addEventListener('click', () => queryVersions(true));
   $('#upd-cancel')?.addEventListener('click', () => api.cancelUpdate());
   $('#upd-download')?.addEventListener('click', onUpdateDownloadClick);
+  $('#about-sponsor').addEventListener('click', () => api.openSponsor());
   $('#upd-page')?.addEventListener('click', () => { api.openUpdatePage().catch(() => {}); });
   if (typeof api.onUpdateState === 'function') {
     api.onUpdateState((u) => {
@@ -1113,6 +1114,7 @@ async function clearSettingsQuests() {
     questLine.skip.clear();
     questLine.ignored.clear();
     questLine.failed.clear();
+    quest.byMode[mode].conflictFailed.clear();
     quest.carried.clear();
     refreshQuests();
     qlRepaintSoon();
@@ -2058,7 +2060,7 @@ async function onUpdateDownloadClick() {
     return;
   }
   try {
-    const r = await api.downloadUpdate(u.rollback ? $('#upd-versions').value : undefined);
+    const r = await api.downloadUpdate(u.rollback ? $('#upd-versions').value : undefined, $('#upd-mirror').checked);
     if (r && r.state) renderUpdateState(r.state);
     if (r && !r.ok) {
       // 状态行已经写了原因，这里不再弹框打断
@@ -3547,9 +3549,30 @@ function renderServerState(st) {
     const atBottom = log.hidden || log.scrollHeight - log.clientHeight - log.scrollTop < 2;
     const scrollTop = log.scrollTop;
     log.hidden = false;
-    const text = (st.log || []).join('\n');
-    if (log.textContent !== text) {
-      log.textContent = text;
+    const lines = (st.log || []);
+    const signature = JSON.stringify(lines);
+    if (log.dataset.signature !== signature) {
+      log.dataset.signature = signature;
+      log.replaceChildren(...lines.map(line => {
+        const row = document.createElement('div');
+        row.className = 'server-log-row';
+        const match = /^\[([^\]]+)\]\s+(INFO|WARN|DEBUG|ERROR)\s+(.*)$/.exec(line);
+        if (!match) { row.textContent = line; return row; }
+        const [, timestamp, level, detail] = match;
+        const time = document.createElement('time');
+        time.dateTime = timestamp;
+        time.textContent = new Date(timestamp).toLocaleTimeString('zh-CN', { hour12: false });
+        const badge = document.createElement('span');
+        badge.className = 'server-log-level ' + level.toLowerCase();
+        badge.textContent = { INFO: '信息', WARN: '警告', DEBUG: '调试', ERROR: '错误' }[level];
+        const message = document.createElement('span');
+        message.textContent = detail
+          .replace(/^join (\S+) nick=(.*?) id=\S+ 人数=(\d+)$/, '「$2」加入房间 $1 · 在线 $3 人')
+          .replace(/^leave (\S+) id=\S+ 人数=(\d+)$/, '成员离开房间 $1 · 在线 $2 人')
+          .replace(/^room (\S+) /, '房间 $1 ');
+        row.append(time, badge, message);
+        return row;
+      }));
       log.scrollTop = atBottom ? log.scrollHeight : scrollTop;
     }
   }
@@ -4492,7 +4515,10 @@ function ensureQuestData() {
   quest.loading = (async () => {
     const res = await fetch('app://data/quests-dump.json');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const [dump, wiki] = await Promise.all([res.json(), loadTaskWikiData()]);
+    const [dump, wiki, conflicts] = await Promise.all([res.json(), loadTaskWikiData(),
+      fetch('app://data/quest-conflicts.json').then(reply => reply.ok ? reply.json() : null).catch(() => null),
+    ]);
+    quest.conflicts = conflicts;
     quest.dump = normalizeQuestMaps(applyTaskWikiData(dump, wiki), state.maps);
     quest.allTasks = quest.dump.tasks || [];
     quest.tradersById = new Map((dump.traders || []).map(t => [t.id, t]));
@@ -8260,6 +8286,8 @@ function refreshQuests({ listOnly = false } = {}) {
   }
 
   reviewLegacyObjectives();
+  const progress = quest.byMode?.[quest.progressMode];
+  if (progress && quest.conflicts && reconcileQuestConflicts(progress, quest.conflicts, quest.tasksById)) saveQuestCfg();
   const tasks = quest.dump.tasks || [];
   const mapId = currentMapId();
   // 队友勾选的任务（房间共享）：筛选「队友勾选」用 ids，列表角标/展开明细用 byTask
@@ -8292,6 +8320,14 @@ function refreshQuests({ listOnly = false } = {}) {
   const lookupNumber = requestedNumber != null;
   let filtered = lookupNumber ? tasks.filter(task => numbers.get(task.id) === requestedNumber) :
     filterTasks(tasks, quest.tradersById, filterOpts);
+  if (filterOpts.mapOnly && mapId && !filterOpts.showDone && !filterOpts.showFailed && !filterOpts.showIgnored) {
+    filtered = filtered.filter(task => {
+      if (!task.objectives?.some(o => quest.completedObjectives.has(o.id))) return true;
+      const model = compactObjectiveModel(questObjectiveModel(task, mapId), mapId);
+      const local = model.current.filter(entry => !entry.shared && entry.maps.includes(mapId));
+      return !local.length || local.some(entry => !quest.completedObjectives.has(entry.objective.id));
+    });
+  }
   if (!lookupNumber && quest.requirementTier) {
     const context = questRequirementContext();
     filtered = filtered.filter(task => task.wikiRequirements?.tier === quest.requirementTier && isQuestAvailable(task, context));
@@ -9203,8 +9239,10 @@ function questDetail(task, mapId) {
   const failBtn = document.createElement('button');
   failBtn.type = 'button';
   failBtn.className = 'quest-ignore-btn quest-fail-btn' + (failed ? ' on' : '');
-  failBtn.textContent = failed ? '撤销失败' : '标记失败';
-  failBtn.title = failed ? '恢复本任务，可重新接取' : '仅标记本任务失败，不影响后续任务';
+  const conflictFailed = quest.byMode?.[quest.progressMode]?.conflictFailed?.has(task.id);
+  failBtn.textContent = conflictFailed ? '冲突失败' : failed ? '撤销失败' : '标记失败';
+  failBtn.disabled = Boolean(conflictFailed);
+  failBtn.title = conflictFailed ? '当前角色已完成互斥任务' : failed ? '恢复本任务，可重新接取' : '仅标记本任务失败，不影响后续任务';
   failBtn.addEventListener('click', e => {
     e.stopPropagation();
     if (failed) questLine.failed.delete(task.id);

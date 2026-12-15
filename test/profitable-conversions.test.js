@@ -22,6 +22,8 @@ test('F3 normalizes one input over its footprint and uses gross acquisition cost
   assert.deepEqual(bestConversionHint(fixture()), {
     kind: 'craft', recipeId: 'craft', inputCount: 2, batches: null, ownerName: '工作台', level: 2,
     outputs: [{ itemId: 'reward', name: 'reward', count: 2 }], perSlot: 11250, extraPerSlot: 6250,
+    materials: [{ name: 'input', count: 2, focus: true }, { name: 'cost', count: 1, unitCost: 5000, owned: false }],
+    tools: [], otherCost: 5000, proceeds: 50000, batchGain: 25000,
   });
 });
 

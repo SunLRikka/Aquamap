@@ -1552,6 +1552,12 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   user-select: text; /* 日志要能复制出去（body 上是 user-select: none） */
 }
 
+.server-log-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; padding: 2px 0; overflow-wrap: anywhere; word-break: normal; }
+.server-log-row time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.server-log-level { color: var(--accent); }
+.server-log-level.warn, .server-log-level.error { color: #f4aa78; }
+.server-log-level.debug { color: var(--muted); }
+
 .backpack-slot-settings { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 6px 0; border: 1px solid var(--line); border-radius: 6px; }
 .backpack-slot-settings label { display: inline-flex; align-items: center; gap: 4px; }
 

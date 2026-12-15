@@ -115,6 +115,7 @@ function bestConversionHint({ index, itemsById, itemId, mode, context, count = n
     if (!positiveInt(batches)) continue;
     const direct = sell(item, inputCount);
     if (direct === null) continue;
+    const materials = [{ name: item.name || item.nameEn || itemId, count: inputCount, focus: true }];
     let otherCost = 0;
     for (const [id, units] of inputs) {
       if (id === itemId) continue;
@@ -128,8 +129,13 @@ function bestConversionHint({ index, itemsById, itemId, mode, context, count = n
         ? null : [listing?.last, listing?.avg].find(positiveInt);
       if (!quote?.priceComplete || !positiveInt(price)) { otherCost = NaN; break; }
       otherCost += price * units;
+      materials.push({ name: material.name || material.nameEn || id, count: units, unitCost: price, owned: Boolean(noFlea) });
     }
     if (!Number.isSafeInteger(otherCost)) continue;
+    const tools = recipe.require.filter(line => line.tool === true).map(({ item: id, count }) => {
+      const tool = itemsById.get(id);
+      return { name: tool?.name || tool?.nameEn || id, count };
+    });
     let proceeds = 0;
     const rewards = [];
     for (const [id, units] of outputs) {
@@ -161,6 +167,7 @@ function bestConversionHint({ index, itemsById, itemId, mode, context, count = n
       level: recipe.level,
       ...(kind === 'barter' ? { levelLabel: 'LL ' + formatTraderLevel(recipe.level) } : {}),
       outputs: rewards,
+      materials, tools, otherCost, proceeds, batchGain,
       perSlot, extraPerSlot,
     };
   }
