@@ -19,6 +19,7 @@ function fixture(t) {
     fs.mkdirSync(path.join(target, 'resources', 'app.asar.unpacked'), { recursive: true });
     fs.writeFileSync(path.join(target, 'main.dll'), Buffer.alloc(16384, 5));
     fs.writeFileSync(path.join(target, 'resources', 'app.asar.unpacked', 'fresh.js'), target === next ? 'new' : 'old');
+    fs.writeFileSync(path.join(target, 'resources', 'LICENSE-SunMap.txt'), target === next ? 'updated credits' : 'old credits');
   }
   const src = path.join(dir, 'source.zip'), dest = path.join(dir, 'out.zip'), delta = path.join(dir, 'offer.delta');
   writeZip(walk(next), src);
@@ -42,7 +43,7 @@ function fixture(t) {
     release: normalizeRelease(meta, from), size: zip.length, sha256: digest(zip) };
 }
 
-test('delta rebuilds the exact ZIP and only matches the intended source and target', async t => {
+test('signed delta carries updated license text and only matches the intended source and target', async t => {
   const f = fixture(t);
   assert.equal(normalizeRelease(f.meta, '2.6.9').delta, undefined);
   assert.equal(normalizeRelease({ ...f.meta, body: f.meta.body.split('\n')[0] }, f.from).delta, undefined);

@@ -53,9 +53,10 @@ function buildDelta(root, zip, from, to, dest) {
     const target = extractEntry(bytes, entry);
     const before = src && digest(src), after = digest(target);
     const index = files.push({ name: sourceName, before, after }) - 1;
-    // Only the version-stamped launcher and application layer may differ.
+    // The bundled license is plain text outside the application archive.
     const appFile = /^resources\/app(?:\.asar(?:\.unpacked\/.*)?|\/(?:boot\.cjs|package\.json))$/i.test(sourceName);
-    if (before !== after && !appFile && !/^[^/]+\.exe$/i.test(name)) return null;
+    const licenseFile = sourceName === 'resources/LICENSE-SunMap.txt';
+    if (before !== after && !appFile && !licenseFile && !/^[^/]+\.exe$/i.test(name)) return null;
     if (entry.method !== 0 || !src) continue;
     const pos = target.byteOffset - bytes.byteOffset;
     if (before === after) copy(pos, index, 0, src.length);
@@ -64,7 +65,7 @@ function buildDelta(root, zip, from, to, dest) {
       for (const r of asarRanges(target)) {
         if (previous.has(r.sha)) copy(pos + r.offset, index, previous.get(r.sha), r.count);
       }
-    } else {
+    } else if (!licenseFile) {
       // The Windows version resource changes on every release. Compare all
       // blocks and decline the delta if this is a different Electron runtime.
       let changed = 0;

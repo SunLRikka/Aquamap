@@ -115,8 +115,10 @@ jobs:
           }
           verify_base "$TAG" previous || exit 0
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-          # 3.0.0 无法安装 3.1.0，给这批用户也提供直达修复版的增量。
-          if [[ "$TARGET" == 3.1.1 && "$TAG" == v3.1.0 ]] && verify_base v3.0.0 legacy; then
+          # 为错过中间版本增量的用户补一条直达升级路径。
+          if [[ "$TARGET" == 3.3.5 && "$TAG" == v3.3.4 ]] && verify_base v3.3.3 legacy; then
+            echo "legacy=3.3.3" >> "$GITHUB_OUTPUT"
+          elif [[ "$TARGET" == 3.1.1 && "$TAG" == v3.1.0 ]] && verify_base v3.0.0 legacy; then
             echo "legacy=3.0.0" >> "$GITHUB_OUTPUT"
           fi
 
@@ -170,6 +172,13 @@ jobs:
               node tools/make-release-delta.js legacy "${{ steps.base.outputs.legacy }}" "${{ steps.ver.outputs.version }}"
             fi
             for f in dist/*.delta; do if [[ -f "$f" ]]; then cp "$f" release/; fi; done
+          fi
+          # 修复版本必须从上一正式版生成并重建验证增量，避免再次只发布全量。
+          if [[ "${{ steps.ver.outputs.publish }}" == true && "${{ steps.ver.outputs.version }}" == 3.3.5 ]]; then
+            if [[ ! -s release/SunMap-3.3.4-to-3.3.5-win-x64.delta ]]; then
+              echo "::error::v3.3.5 is missing the verified delta from v3.3.4"
+              exit 1
+            fi
           fi
           cd release
           sha256sum *.zip > SHA256SUMS.txt
