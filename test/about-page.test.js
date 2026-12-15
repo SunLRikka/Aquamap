@@ -102,8 +102,12 @@ test('品牌入口移除旧项目链接，赞助使用本项目的爱发电页�
 
 test('README 仅在末尾致谢保留来源，随包附带 MIT 原文和双方版权', () => {
   const doc = read('README.md').trim();
-  assert.match(doc, /## 致谢 \/ Credits\s+Originally forked from Aquamap$/);
-  assert.doesNotMatch(doc.split('## 致谢')[0], /Aqua ?Map|淼图|原项目地址|二次开发|1048014387|ifdian|Water_?miao|NepPure/i);
+  const credits = doc.match(/^## 致谢 \/ Credits\r?\n([\s\S]*)/m);
+  assert.ok(credits, 'README 包含致谢');
+  assert.doesNotMatch(credits[1], /^#{1,2}\s/m, '致谢放在 README 末尾');
+  assert.ok(credits[1].includes('[Aquamap](https://github.com/Watermiao1/Aquamap)'));
+  assert.ok(credits[1].includes('[tarkov-offline-map](https://github.com/NepPure/tarkov-offline-map)'));
+  assert.doesNotMatch(doc.slice(0, credits.index), /Aqua ?Map|淼图|原项目地址|二次开发|1048014387|Water_?miao|NepPure/i);
   assert.match(read('LICENSE'), /Copyright \(c\) 2026 NepPure\r?\nCopyright \(c\) 2026 SunLRikka/);
   assert.ok(JSON.parse(read('package.json')).build.extraResources.some(r => r.from === 'LICENSE' && r.to === 'LICENSE-SunMap.txt'));
 });
