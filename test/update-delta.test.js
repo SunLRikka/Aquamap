@@ -7,7 +7,7 @@ const path = require('node:path');
 const { generateKeyPairSync, sign } = require('node:crypto');
 const { MANIFEST_NAME } = require('../src/update-signature');
 const { digest, restoreZip } = require('../src/update-delta');
-const { downloadRelease, normalizeRelease, proxyConfig, downloadAsset } = require('../src/update-check');
+const { checkHistory, downloadRelease, normalizeRelease, proxyConfig, downloadAsset } = require('../src/update-check');
 const { buildDelta } = require('../tools/make-release-delta');
 const { walk, writeZip } = require('../tools/make-release-zip');
 
@@ -137,6 +137,37 @@ test('one altered byte in a signed ZIP stops installation and removes the partia
   assert.equal(corrupt.error, 'signature-file-mismatch');
   assert.equal(fs.existsSync(f.dest + '.part'), false);
   assert.equal(fs.existsSync(f.dest), false);
+});
+
+test('回退的签名和完整包可从 GitHub 资产 API 下载，短探测失败仍可验签安装', async t => {
+  const f = fixture(t);
+  const zip = { ...f.release.asset, id: 102 };
+  const signature = { name: MANIFEST_NAME, size: 455, id: 101,
+    browser_download_url: zip.browser_download_url.replace(zip.name, MANIFEST_NAME) };
+  const meta = { ...f.meta, draft: false, prerelease: false, assets: [zip, signature] };
+  const history = await checkHistory({ currentVersion: '2.9.0', requireSignature: true,
+    acceleration: false, netFetch: async () => Response.json([meta]) });
+  const [release] = history.versions;
+  const binary = [];
+  const result = await downloadRelease(release, f.dest, f.root, {
+    acceleration: false,
+    verificationKey: f.transport().verificationKey,
+    netFetch: async (url, { headers }) => {
+      if (url === signature.browser_download_url || url === zip.browser_download_url) {
+        return new Response(null, { status: 503 });
+      }
+      assert.match(url, /^https:\/\/api\.github\.com\/repos\/SunLRikka\/SunMap\/releases\/assets\/10[12]$/);
+      assert.equal(headers.Accept, 'application/octet-stream');
+      if (url.endsWith('/101')) return Response.json(f.envelope);
+      if (headers.Range) return new Response(null, { status: 416 });
+      binary.push(url);
+      return new Response(f.zip);
+    },
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(binary.length, 1);
+  await result.verifyReady(f.dest);
+  assert.deepEqual(fs.readFileSync(f.dest), f.zip);
 });
 
 test('slow transfers and HTML returned after a successful probe both switch sources', async t => {

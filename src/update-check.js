@@ -46,6 +46,7 @@ const [OWNER, REPO] = (() => {
   return m ? [m[1], m[2]] : DEFAULT_REPO.split('/');
 })();
 const API_LATEST = `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`;
+const API_ASSETS = `https://api.github.com/repos/${OWNER}/${REPO}/releases/assets/`;
 const RELEASES_PAGE = `https://github.com/${OWNER}/${REPO}/releases`;
 const USER_AGENT = 'SunMap-UpdateCheck';
 
@@ -100,9 +101,11 @@ function configuredMirrors(value, legacy) {
   return defaultMirrors();
 }
 
-function updateSources(official, opts) {
-  if (opts.acceleration === false) return [{ url: official }];
-  return [{ url: official }, ...configuredMirrors(opts.mirrors, opts.customMirror)
+function updateSources(official, opts, assetId) {
+  const sources = [{ url: official }];
+  if (Number.isSafeInteger(assetId) && assetId > 0) sources.push({ url: API_ASSETS + assetId });
+  if (opts.acceleration === false) return sources;
+  return [...sources, ...configuredMirrors(opts.mirrors, opts.customMirror)
     .filter(row => row.enabled).map(({ url }) => ({ url: url + official, mirrorOrigin: new URL(url).origin }))];
 }
 
@@ -410,7 +413,9 @@ async function request(target, { netFetch, netRequest, signal, timeoutMs = 15000
   let url = validateUpdateUrl(target, undefined, mirrorOrigin);
   const headers = {
     'User-Agent': USER_AGENT,
-    Accept: 'application/vnd.github+json, application/octet-stream',
+    Accept: url.href.startsWith(API_ASSETS)
+      ? 'application/octet-stream'
+      : 'application/vnd.github+json, application/octet-stream',
     ...(range ? { Range: range } : {}),
   };
   for (let hops = 0; ; hops++) {
@@ -492,7 +497,8 @@ async function checkHistory(opts = {}) {
           r.asset?.name !== `SunMap-${r.latest}-win-x64.zip` || !r.asset.browser_download_url || !r.sha256) continue;
       if (r.asset.digest && r.asset.digest !== `sha256:${r.sha256}`) continue;
       try { validateUpdateUrl(r.asset.browser_download_url); } catch { continue; }
-      versions.push({ ...r, rollback: true, delta: undefined });
+      const signatureAsset = item.assets?.find(asset => asset.name === MANIFEST_NAME);
+      versions.push({ ...r, rollback: true, delta: undefined, signatureAssetId: signatureAsset?.id });
     }
     versions.sort((a, b) => compareVersions(b.latest, a.latest));
     return versions.length ? { ok: true, versions } : { ok: false, error: 'no-history' };
@@ -666,14 +672,16 @@ function createUpdateTransport(getSession, netRequest) {
   };
 }
 
-async function fetchSignature(url, version, opts) {
+async function fetchSignature(url, version, opts, assetId) {
   let error = 'signature-missing';
-  for (const source of updateSources(url, opts)) {
+  for (const source of updateSources(url, opts, assetId)) {
     let response;
     try {
       response = await request(source.url, { ...opts, mirrorOrigin: source.mirrorOrigin, timeoutMs: 5000 });
       if (response.statusCode !== 200 || isHtml(response.headers)) continue;
       const envelope = await readJson(response.body, 32768);
+      // GitHub may return release asset metadata instead of bytes on the API endpoint.
+      if (source.url.startsWith(API_ASSETS) && envelope?.id === assetId && envelope.name === MANIFEST_NAME) continue;
       const entries = verifyManifest(envelope, version, opts.verificationKey);
       return { envelope, entries };
     } catch (cause) {
@@ -717,11 +725,16 @@ async function probeSource(source, kind, opts) {
   }
 }
 
-async function downloadSignedAsset(url, entry, target, layer, opts) {
+async function downloadSignedAsset(url, entry, target, layer, opts, assetId) {
   const kind = layer === 'delta' ? 'delta' : 'zip';
-  const sources = updateSources(url, opts);
+  const sources = updateSources(url, opts, assetId);
   const ranked = sources.length === 1 ? sources : (await Promise.all(sources.map(source => probeSource(source, kind, opts))))
     .filter(Boolean).sort((a, b) => b.rate - a.rate);
+  // Historical GitHub assets can fail the short Range probe while a normal GET succeeds.
+  if (assetId && !ranked.some(source => source.url === API_ASSETS + assetId)) {
+    const fallback = sources.find(source => source.url === API_ASSETS + assetId);
+    if (fallback) ranked.push(fallback);
+  }
   let error = 'no-update-source';
   for (const source of ranked) {
     if (opts.signal?.aborted) return { ok: false, error: 'cancelled' };
@@ -748,7 +761,8 @@ async function downloadRelease(release, dest, root, opts = {}) {
         asset.name !== `SunMap-${to}-win-x64.zip` ||
         !official.endsWith(`/v${to}/${asset.name}`)) throw new Error('bad-release-asset');
     const base = official.slice(0, -asset.name.length);
-    const { envelope, entries } = await fetchSignature(base + MANIFEST_NAME, to, opts);
+    const { envelope, entries } = await fetchSignature(base + MANIFEST_NAME, to, opts,
+      release.rollback ? release.signatureAssetId : undefined);
     const full = entries.get(asset.name);
     const verifyReady = file => verifySignedFile(file, envelope, to, asset.name, opts.verificationKey);
     const delta = entries.get(`SunMap-${from}-to-${to}-win-x64.delta`);
@@ -766,7 +780,8 @@ async function downloadRelease(release, dest, root, opts = {}) {
         opts.onFallback?.(error.message);
       } finally { await fs.promises.unlink(patch).catch(() => {}); }
     }
-    const result = await downloadSignedAsset(official, full, dest, 'full', opts);
+    const result = await downloadSignedAsset(official, full, dest, 'full', opts,
+      release.rollback ? asset.id : undefined);
     return result.ok ? { ...result, verifyReady } : result;
   } catch (error) {
     return { ok: false, error: opts.signal?.aborted ? 'cancelled' : error.message };

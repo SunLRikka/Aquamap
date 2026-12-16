@@ -64,6 +64,16 @@ test('a region cropped through its last item is not scanned, and the detector sk
   assert.deepEqual(result.rows, []);
 });
 
+test('空口袋只有外框时仍能识别本局背包', () => {
+  const { image, rect } = gameFrame();
+  for (const x of [875, 968, 1062]) rect(x, 470, 87, 84);
+  rect(1155, 470, 88, 86);
+  rect(1055, 230, 86, 168);
+  const detection = detectBackpackRegions(image);
+  assert.equal(detection.status, 'inventory');
+  assert.equal(detection.regions.filter(region => region.source === 'pockets').length, 4);
+});
+
 test('quote uses current mode, rotates dimensions, counts stacks and applies a per-slot threshold', () => {
   assert.equal(bestBackpackPrice(plainItem, 'regular').unitPrice, 30000);
   assert.equal(bestBackpackPrice(plainItem, 'pve').traderId, 'b');

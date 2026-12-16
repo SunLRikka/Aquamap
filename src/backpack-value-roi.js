@@ -43,8 +43,12 @@ function detectBackpackRegions({ width, height, pixels }, { includeEquipment = t
       if (!positions.every(x => columnHeader(x, y))) continue;
       if (positions.slice(1).some(x => divider(x - at(4), y))) continue;
       const bottom = Math.round(y + cell);
-      if (!positions.every(x => vertical(x, y) >= .82 && vertical(x + at(85), y) >= .82
-        && [bottom - 1, bottom, bottom + 1].some(row => columnHeader(x, row)))) continue;
+      // Empty pockets can expose only the outer frame. Its bottom and right
+      // edges round up to two pixels beyond the nominal slot at 1440p.
+      const frameInset = Math.max(1, at(2));
+      if (!positions.every(x => vertical(x, y) >= .82
+        && Math.max(vertical(x + at(85), y), vertical(x + at(85) + frameInset - 1, y)) >= .82
+        && [bottom - 1, bottom, bottom + 1, bottom + frameInset].some(row => columnHeader(x, row)))) continue;
       return { y, positions };
     }
     return null;
