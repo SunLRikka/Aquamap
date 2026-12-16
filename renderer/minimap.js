@@ -8,6 +8,7 @@ wireLocalHotkeys(window, key => window.api.localHotkey(key));
 import { MapView, metersToScreen, panCenterAfterDrag, filterAnnosForMini, isNewLocation, rightPinSignature } from './common/map-view.js';
 import { questLocationGroups, questsFingerprint, tasksForMode } from './common/quest-filter.js';
 import { checkedOf, progressOf, suppressedObjectives } from './common/quest-progress.js';
+import { blockedQuestObjectives } from './common/quest-item-dependencies.mjs';
 import { pruneRoomToOnline } from './common/room.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { isRoutePoint } from './common/route-planner-contract.js';
@@ -212,8 +213,10 @@ async function syncQuestLayer(mapId, key, cfg) {
       for (const id of ids) addOwner(id, pid);
     }
     const traders = new Map((dump.traders || []).map((t) => [t.id, t]));
-    const suppressed = new Map([['', cfg.hiddenObjectives], ...(cfg.peerPlans || []).map(([id, ids]) => [id, new Set(ids)])]);
-    for (const task of tasksForMode(dump.tasks || [], cfg.mode || 'regular')) {
+    const tasks = tasksForMode(dump.tasks || [], cfg.mode || 'regular');
+    const hidden = new Set([...(cfg.hiddenObjectives || []), ...blockedQuestObjectives(tasks, cfg.completedObjectives)]);
+    const suppressed = new Map([['', hidden], ...(cfg.peerPlans || []).map(([id, ids]) => [id, new Set(ids)])]);
+    for (const task of tasks) {
       const participants = ownersOf.get(task.id);
       if (!participants) continue;
       const tr = traders.get(task.trader);
@@ -358,12 +361,14 @@ async function applyState(s, superseded) {
     // 任务点：同一份勾选状态 + 同一套透明度（主地图上什么样，雷达上就什么样）。
     // 勾选按模式分开存（quests.byMode[模式].checked），雷达要跟着主窗口当前模式走。
     const q = s.config.quests || {};
+    const progress = progressOf(q, s.gameMode);
     questCfg = {
       mode: s.gameMode || 'regular',
       names: globalThis.AquaDisplayNames.activeNameSignature(s.config.nameSchemes),
       checked: checkedOf(q, s.gameMode),
       showKill: !!q.showKill,
-      hiddenObjectives: suppressedObjectives({ ...progressOf(q, s.gameMode), hiddenObjectives: s.questSkipped || [] }),
+      completedObjectives: new Set(progress.completedObjectives),
+      hiddenObjectives: suppressedObjectives({ ...progress, hiddenObjectives: s.questSkipped || [] }),
       peerPlans: (room?.peers || []).map(p => [p.id, p.plan?.hidden]),
       peerQuests: (room && room.quests) || {},
     };

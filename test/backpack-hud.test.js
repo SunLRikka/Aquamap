@@ -112,7 +112,9 @@ test('格子层保留负坐标副屏、窗口客户区和超宽截图裁切偏�
   const display = { bounds, scaleFactor: 1.5 };
   const origin = { x: -1920, y: 12 };
   const client = { ...origin, width: 1920, height: 1080 };
-  assert.deepEqual(backpackGridLayout(client, client, display, origin), { bounds, offset: { x: 0, y: 0 } });
+  assert.deepEqual(backpackGridLayout(client, client, display, origin), {
+    bounds, offset: { x: 0, y: 0 }, client: { x: 0, y: 0, width: 1920, height: 1080 },
+  });
   const wide = { x: -1813, y: 73, width: 1600, height: 720 };
   assert.deepEqual(backpackGridLayout(wide, wide, display, origin).offset, { x: 267, y: 61 });
   assert.equal(backpackGridLayout(wide, client, display, origin), null);

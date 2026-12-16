@@ -227,7 +227,8 @@ if (require.main === module) (async () => {
     if (t.map) maps.add(t.map);
     const objectives = [];
     for (const o of t.objectives || []) {
-      if (o.questItem) usedItems.add(o.questItem);
+      const questItemId = typeof o.questItem === 'string' ? o.questItem : o.questItem?.id;
+      if (questItemId) usedItems.add(questItemId);
       for (const i of o.items || []) usedItems.add(i);
       for (const grp of o.requiredKeys || []) for (const k of grp || []) usedItems.add(k);
       const zones = [];
@@ -268,7 +269,7 @@ if (require.main === module) (async () => {
         count: o.count || 1,
         optional: Boolean(o.optional),
         maps: o.maps || [],
-        item: o.questItem || null,
+        item: questItemId || null,
         // 需要钥匙 / 可交·可拾取的物品清单（详情卡要显示中文名）
         // 清单截断前"有中文名的优先"——否则前几个可能全是没名字的任务专用占位物品
         requiredKeys: (o.requiredKeys || []).map((g) => g || []).filter((g) => g.length),

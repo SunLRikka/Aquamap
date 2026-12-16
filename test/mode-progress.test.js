@@ -189,7 +189,8 @@ test('接线：渲染层切模式会换集合并重画（列表/任务线/藏身
 test('接线：雷达读当前模式的勾选（否则主图和雷达画的不是同一批任务）', () => {
   const mm = read('renderer/minimap.js');
   assert.match(mm, /import \{[^}]*\bcheckedOf\b[^}]*\} from '\.\/common\/quest-progress\.js'/, '雷达没引入 checkedOf');
-  assert.match(mm, /suppressedObjectives\(\{ \.\.\.progressOf\(q, s\.gameMode\), hiddenObjectives: s\.questSkipped/, '雷达应同步当前模式的目标显示状态');
+  assert.match(mm, /const progress = progressOf\(q, s\.gameMode\)/, '雷达应读取当前模式的目标进度');
+  assert.match(mm, /suppressedObjectives\(\{ \.\.\.progress, hiddenObjectives: s\.questSkipped/, '雷达应同步当前模式的目标显示状态');
   assert.match(mm, /checked: checkedOf\(q, s\.gameMode\)/, '雷达没按模式取勾选');
 });
 

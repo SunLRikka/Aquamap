@@ -89,7 +89,8 @@ const { createBackpackHud, backpackHudBounds, savedBackpackHudBounds, backpackGr
 const { mergeHotkeyEnabled, isHotkeyEnabled, hotkeyEnabledPatch } = require('./src/hotkey-enabled');
 const { createRaidScreenshotJob } = require('./src/raid-screenshot-job');
 const { detectBackpackRegions, analyzeBackpackImage } = require('./src/backpack-value');
-const { canValue, detectHealth } = require('./src/raid-mascots');
+const { canValue, detectHealth, mascotEnabled, normalizeMascotSettings, MASCOT_SWITCHES,
+  DEFAULT_HEALTH_COOLDOWN, healthStatuses } = require('./src/raid-mascots');
 const { readHealthPage } = require('./src/health-page-reader');
 const { healthReactions } = require('./src/health-page');
 const { BACKPACK_RESULT_CHANNEL, BACKPACK_DISMISS_CHANNEL, DEFAULT_BACKPACK_SETTINGS, normalizeBackpackSettings } = require('./src/backpack-value-contract');
@@ -3078,9 +3079,11 @@ function settingsDefaults() {
     markerGroupScales: {},
     markerPins: {},
     sniperScavNormal: false,
-    mascotCompanions: true,
+    mascotCompanions: false,
     mascotTreasure: false,
     mascotHealth: false,
+    mascotHealthCooldownMinutes: DEFAULT_HEALTH_COOLDOWN,
+    mascotHealthStatuses: Object.fromEntries(healthStatuses.map(({ id, enabled }) => [id, enabled])),
     mascotBossUnlocked: false,
     mascotBoss: false,
     showTrader: true,
@@ -3344,6 +3347,7 @@ function loadSettings() {
   merged.nameSchemes = readNameSchemes(merged.nameSchemes);
   merged.playerStatusByMode = Object.fromEntries(INVENTORY_MODES.map(mode =>
     [mode, normalizePlayerStatus(merged.playerStatusByMode?.[mode])]));
+  normalizeMascotSettings(merged);
   return merged;
 }
 
@@ -3848,6 +3852,7 @@ function registerAppProtocol() {
       const type = full.endsWith('.html') ? 'text/html'
         : full.endsWith('.css') ? 'text/css'
         : full.endsWith('.js') ? 'text/javascript'
+        : full.endsWith('.mjs') ? 'text/javascript'
         : full.endsWith('.svg') ? 'image/svg+xml'
         : full.endsWith('.json') ? 'application/json'
         : full.endsWith('.png') ? 'image/png'
@@ -6439,10 +6444,13 @@ const BACKPACK_GRID_URL = 'app://renderer/backpack-value-grid.html';
 let backpackShotRevision = 0;
 function backpackDisplaySettings() {
   return { ...normalizeBackpackSettings(settings), profitableConversionHints: settings.profitableConversionHints !== false,
-    mascotHealth: settings.mascotHealth === true, mascotTreasure: settings.mascotTreasure === true && canValue(settings) };
+    mascotHealth: mascotEnabled(settings, 'mascotHealth'),
+    mascotHealthCooldownMinutes: settings.mascotHealthCooldownMinutes,
+    mascotHealthStatuses: settings.mascotHealthStatuses,
+    mascotTreasure: mascotEnabled(settings, 'mascotTreasure') && canValue(settings) };
 }
 function backpackSkipReason(context) {
-  if (!canValue(settings) && settings.mascotHealth !== true) return '背包估值、显示模式或 OCR 已关闭';
+  if (!canValue(settings) && !mascotEnabled(settings, 'mascotHealth')) return '背包估值、显示模式或 OCR 已关闭';
   if (questShot) return '正在收集任务或仓库截图';
   if (context.mode !== currentGameMode() || context.map !== state.mapId || context.session !== raidSession
       || context.startedAt !== raidSeenAt || context.directory !== settings.screenshotsPath) return '截图来源或战局已切换';
@@ -6523,7 +6531,8 @@ function backpackNeeds(itemId, mode) {
 }
 
 async function locateBackpackGrid(originalSize, context, healthOnly = false) {
-  if (!settings.backpackGridEnabled && !settings.mascotTreasure && !settings.mascotHealth) return null;
+  if (!settings.backpackGridEnabled && !mascotEnabled(settings, 'mascotTreasure') &&
+      !mascotEnabled(settings, 'mascotHealth')) return null;
   // 单独显示健康提示不启动识字引擎。没有客户区数据时，只接受唯一匹配分辨率的全屏显示器。
   if (healthOnly && (!paddleReady || settings.ocrEnabled === false)) {
     const displays = screen.getAllDisplays().filter(({ bounds, scaleFactor }) =>
@@ -6551,7 +6560,7 @@ async function runBackpackAnalysis(bytes, context) {
   const source = centerOcrFrame(original);
   const { width, height } = source.getSize();
   const pixels = source.toBitmap();
-  if (settings.mascotHealth === true) {
+  if (mascotEnabled(settings, 'mascotHealth')) {
     const frame = { width, height, pixels };
     const page = readHealthPage(frame);
     const alerts = page ? healthReactions(page) : detectHealth(frame);
@@ -7737,6 +7746,25 @@ function setupIpc() {
   ipcMain.handle('state:get', () => ({ ...state, config: settings, room: room ? room.snapshot() : null, ...envFields() }));
   ipcMain.handle('config:get', () => settings);
   ipcMain.handle('config:defaults', () => settingsDefaults());
+  ipcMain.handle('mascot:health-statuses', () => healthStatuses);
+  let mascotTapFrame;
+  let mascotTaps = 0;
+  ipcMain.handle('mascot:avatar-click', (event, tapped) => {
+    const frame = event.senderFrame;
+    if (event.sender !== mainWin?.webContents || frame !== event.sender.mainFrame ||
+        frame?.url !== 'app://renderer/map.html') return false;
+    if (frame !== mascotTapFrame || tapped !== true) {
+      mascotTapFrame = frame;
+      mascotTaps = 0;
+    }
+    if (settings.mascotBossUnlocked || tapped !== true || ++mascotTaps < 3) return false;
+    mascotTaps = 0;
+    for (const key of MASCOT_SWITCHES) settings[key] = false;
+    settings.mascotBossUnlocked = true;
+    saveSettings();
+    broadcast({});
+    return true;
+  });
   ipcMain.handle('update:mirrors', () => ({
     rows: updateCheck.configuredMirrors(settings.updateMirrors, settings.updateCustomMirror),
     defaults: updateCheck.defaultMirrors(),
@@ -7839,6 +7867,8 @@ function setupIpc() {
       ritualPresets: Object.hasOwn(patch || {}, 'ritualPresets') ? normalizeRitualPresets(patch.ritualPresets) : settings.ritualPresets,
       markerToggles,
       labelToggles,
+      mascotBossUnlocked: settings.mascotBossUnlocked && patch?.mascotBossUnlocked !== false,
+      mascotHealthStatuses: { ...settings.mascotHealthStatuses, ...patch?.mascotHealthStatuses },
       screenshotsPath: resolveScreenshotDir({ ...settings, ...patch }, DOCUMENTS_DIR),
       memberColor: normalizeTeamColor(Object.hasOwn(patch || {}, 'memberColor') ? patch.memberColor : settings.memberColor),
       peerColors: normalizePeerColors(Object.hasOwn(patch || {}, 'peerColors') ? patch.peerColors : settings.peerColors),
@@ -7852,6 +7882,8 @@ function setupIpc() {
     if (Object.hasOwn(patch || {}, 'hotkeyEnabled')) {
       settings.miniSizeHotkeys = isHotkeyEnabled(settings, 'miniSizeUpHotkey') && isHotkeyEnabled(settings, 'miniSizeDownHotkey');
     }
+    normalizeMascotSettings(settings);
+    if (!settings.mascotBossUnlocked && patch?.mascotBossUnlocked === false) mascotTaps = 0;
     if (patch?.quests) {
       let changes;
       try {
@@ -7951,7 +7983,8 @@ function setupIpc() {
     }
     backpackHud.closeIfIneligible();
     const conversionDisplayChanged = ['profitableConversionHints', 'communityNames'].some(key => Object.hasOwn(patch || {}, key));
-    if (['mascotHealth', 'mascotTreasure', 'ocrEnabled', 'backpackValueEnabled'].some(key => Object.hasOwn(patch || {}, key))) {
+    if (['mascotBossUnlocked', 'mascotHealth', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
+      'mascotTreasure', 'ocrEnabled', 'backpackValueEnabled'].some(key => Object.hasOwn(patch || {}, key))) {
       backpackHud.close();
     } else if (conversionDisplayChanged || Object.keys(DEFAULT_BACKPACK_SETTINGS).some(key => Object.hasOwn(patch || {}, key))) {
       backpackHud.refresh(backpackDisplaySettings());
@@ -8665,16 +8698,18 @@ function pushPosition() {
  * 所以这里只负责转发；服务端没声明 quests 能力时会静默跳过。
  * **只推当前模式那一份**：队友看到的应该是"我此刻在玩的这个模式"的进度。
  */
+let blockedQuestObjectives;
 function pushQuests() {
   if (!room || !settings) return;
   const progress = questSlice(settings, currentGameMode());
   const ids = customQuestProgress.sharedChecked(progress.checked);
   const selected = new Set(ids);
-  const suppressed = new Set([...(questPlan?.hidden || []), ...progress.completedObjectives]);
+  const tasks = selected.size ? ensureQuestTasks().filter(task => selected.has(task.id)) : [];
+  const suppressed = new Set([...(questPlan?.hidden || []), ...progress.completedObjectives,
+    ...blockedQuestObjectives(tasks, progress.completedObjectives)]);
   // Do not publish progress on unchecked tasks or personal custom objectives.
   const hidden = [];
-  if (selected.size && suppressed.size) for (const task of ensureQuestTasks()) {
-    if (!selected.has(task.id)) continue;
+  if (suppressed.size) for (const task of tasks) {
     for (const o of task.objectives || []) if (suppressed.has(o.id)) hidden.push(o.id);
   }
   room.sendQuests(ids, { map: state.mapId, hidden, carried: questPlan?.carried });
@@ -9317,6 +9352,7 @@ ipcMain.handle = (channel, fn) => rawIpcHandle(channel, async (...args) => {
 });
 
 app.whenReady().then(async () => {
+  ({ blockedQuestObjectives } = await import('./renderer/common/quest-item-dependencies.mjs'));
   // Windows 标题栏和 Alt+Tab 不依赖资源管理器对旧版同名 EXE 的图标缓存。
   const windowIcon = nativeImage.createFromDataURL('data:image/png;base64,' + TRAY_ICON_PNG_B64);
   app.on('browser-window-created', (_event, win) => {

@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('api', {
   getConfigDefaults: () => ipcRenderer.invoke('config:defaults'),
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
+  getMascotHealthStatuses: () => ipcRenderer.invoke('mascot:health-statuses'),
+  mascotAvatarClick: tapped => ipcRenderer.invoke('mascot:avatar-click', tapped),
   // 诊断日志（写进 userData/app.log）。用于"缩放记不住"这类只在真实操作中复现的问题。
   logToApp: (msg) => ipcRenderer.send('app:log', msg),
   openFailedScreenshots: () => ipcRenderer.invoke('diag:open-failed-shots'),

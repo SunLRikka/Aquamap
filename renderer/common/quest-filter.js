@@ -526,7 +526,7 @@ export function peerQuestIndex(quests) {
 export function filterTasks(tasks, tradersById, opts = {}) {
   const { query = '', traderId = '', mapId = null, mapOnly = true, locationOnly = true, checkedOnly = false,
     checked = null, peerCheckedOnly = false, peerChecked = null, showKill = false, levelMax = 0,
-    doneIds, showDone, ignoredIds, showIgnored, failedIds, showFailed } = opts;
+    doneIds, showDone, ignoredIds, showIgnored, failedIds, showFailed, blockedObjectives, completedObjectives } = opts;
   const statusOnly = showDone || showIgnored || showFailed;
   const out = [];
   for (const task of tasks) {
@@ -547,7 +547,10 @@ export function filterTasks(tasks, tradersById, opts = {}) {
     const prestigeSearch = Boolean(task.prestigeStage && String(query).trim());
     if (!prestigeSearch && mapOnly && mapId && !(task.maps || []).includes(mapId)
       && !task.objectives?.some(isAnyMapObjective)) continue;
-    if (!prestigeSearch && locationOnly && !taskHasLocation(task, mapOnly ? mapId : null, { showKill })) continue;
+    const blocked = mapOnly && mapId && !statusOnly && blockedObjectives;
+    if (taskBlockedOnMap(task, mapId, blocked, completedObjectives)) continue;
+    if (!prestigeSearch && locationOnly && !taskHasLocation(task, mapOnly ? mapId : null,
+      { showKill, hiddenObjectives: blocked })) continue;
     out.push(task);
   }
   // 单看放弃或失败时按标记的先后排序。Set 和存盘数组都保留插入顺序。
@@ -559,6 +562,18 @@ export function filterTasks(tasks, tradersById, opts = {}) {
     out.sort((a, b) => (order.get(String(a.id)) ?? 1e9) - (order.get(String(b.id)) ?? 1e9));
   }
   return out;
+}
+
+function objectiveOnMap(objective, mapId) {
+  return objective.maps?.includes(mapId) || objective.zones?.some(point => point.map === mapId) ||
+    objective.spots?.some(point => point.map === mapId);
+}
+
+export function taskBlockedOnMap(task, mapId, blocked, completed) {
+  const objectives = task.objectives || [];
+  return !!blocked && objectives.some(o => blocked.has(o.id) && objectiveOnMap(o, mapId)) &&
+    !objectives.some(o => !blocked.has(o.id) && !completed?.has(o.id) &&
+      (objectiveOnMap(o, mapId) || isAnyMapObjective(o)));
 }
 
 /**

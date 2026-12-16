@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { detectHealth, canValue, treasureMarks } = require('../src/raid-mascots');
+const { detectHealth, canValue, treasureMarks, createHealthCooldown, normalizeMascotSettings,
+  MASCOT_SWITCHES } = require('../src/raid-mascots');
 const signatures = require('../src/raid-effect-signatures');
 const { createBackpackHud } = require('../src/backpack-hud');
 
@@ -91,7 +92,7 @@ test('23 个状态各自对应有效的局部特征和透明头像', () => {
   }
 });
 
-const display = { mascotTreasure: true, backpackIgnoreInsured: true, backpackValueThreshold: 10000,
+const display = { mascotBossUnlocked: true, mascotTreasure: true, backpackIgnoreInsured: true, backpackValueThreshold: 10000,
   backpackGridEnabled: false, backpackHudEnabled: false };
 const row = { itemId: 'valuable', perSlot: 30000, advice: 'value', bounds: { x: 200, y: 120, w: 80, h: 80 } };
 const bag = { status: 'inventory', phase: 'final', rows: [row], imageSize: { width: 1920, height: 1080 }, display };
@@ -106,9 +107,76 @@ test('宝物按单格三倍计算，排除低可信、缺价、已忽略保险�
   assert.deepEqual(treasureMarks(bag, { ...display, backpackValueThreshold: 0 }), []);
   assert.deepEqual(treasureMarks(bag, { ...display, mascotTreasure: false }), []);
   assert.equal(canValue(display), true);
+  assert.equal(canValue({ ...display, mascotBossUnlocked: false }), false);
   assert.equal(canValue({ ...display, ocrEnabled: false }), false);
   assert.equal(canValue({ ...display, backpackValueEnabled: false }), false);
   assert.equal(canValue({ ...display, mascotTreasure: false, mascotHealth: true }), false);
+});
+
+test('全新配置及尚未解锁的旧配置关闭全部彩蛋，重启保留已解锁的手动设置', () => {
+  const unlocked = Object.fromEntries(MASCOT_SWITCHES.map(key => [key, true]));
+  for (const settings of [{}, { ...unlocked, mascotBossUnlocked: 'true' }, { ...unlocked }]) {
+    normalizeMascotSettings(settings);
+    assert.equal(settings.mascotBossUnlocked, false);
+    assert.ok(MASCOT_SWITCHES.every(key => settings[key] === false));
+    assert.equal(settings.mascotHealthCooldownMinutes, 5);
+    assert.equal(settings.mascotHealthStatuses.burden, false);
+    assert.equal(settings.mascotHealthStatuses.weary, false);
+    assert.equal(settings.mascotHealthStatuses.overload, true);
+  }
+  const restored = JSON.parse(JSON.stringify({ ...unlocked, mascotBossUnlocked: true }));
+  normalizeMascotSettings(restored);
+  assert.ok(MASCOT_SWITCHES.every(key => restored[key] === true));
+});
+
+test('主窗口关于页第三次连续点击才保存解锁，重置连击后需重新点击', () => {
+  const vm = require('node:vm');
+  const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const start = main.indexOf('  let mascotTapFrame;');
+  const end = main.indexOf('\n  });', start) + '\n  });'.length;
+  const settings = {};
+  normalizeMascotSettings(settings);
+  const frame = { url: 'app://renderer/map.html' };
+  const sender = { mainFrame: frame };
+  const event = { sender, senderFrame: frame };
+  let click, saved;
+  vm.runInNewContext(main.slice(start, end), {
+    ipcMain: { handle(channel, handler) { assert.equal(channel, 'mascot:avatar-click'); click = handler; } },
+    mainWin: { webContents: sender }, settings, MASCOT_SWITCHES,
+    saveSettings() { saved = JSON.stringify(settings); }, broadcast() {},
+  });
+  assert.equal(click(event, true), false);
+  assert.equal(click(event, true), false);
+  assert.equal(click(event, false), false);
+  assert.equal(click(event, true), false);
+  assert.equal(click(event, true), false);
+  assert.equal(click({ ...event, senderFrame: { url: frame.url } }, true), false);
+  assert.equal(saved, undefined);
+  assert.equal(click(event, true), true);
+  const restored = JSON.parse(saved);
+  normalizeMascotSettings(restored);
+  assert.equal(restored.mascotBossUnlocked, true);
+  assert.ok(MASCOT_SWITCHES.every(key => restored[key] === false));
+});
+
+test('状态分别冷却，可关闭单项、等待超时或设为 0', () => {
+  let time = 0;
+  const cooldown = createHealthCooldown(() => time);
+  const selected = {};
+  normalizeMascotSettings(selected);
+  const burden = { art: 'burden' }, overload = { art: 'overload' }, heavy = { art: 'heavy' };
+  const alerts = [burden, overload, overload, heavy];
+  assert.deepEqual(cooldown.available(alerts, selected), [overload, heavy]);
+  cooldown.record([overload]);
+  time = 299_999;
+  assert.deepEqual(cooldown.available(alerts, selected), [heavy]);
+  selected.mascotHealthStatuses.heavy = false;
+  assert.deepEqual(cooldown.available(alerts, selected), []);
+  time++;
+  assert.deepEqual(cooldown.available(alerts, selected), [overload]);
+  cooldown.record([overload]);
+  selected.mascotHealthCooldownMinutes = 0;
+  assert.deepEqual(cooldown.available(alerts, selected), [overload]);
 });
 
 test('优先庆祝单格最值钱的三件，同位置不叠放，顶部物品向下避开', () => {
@@ -143,12 +211,13 @@ function hudFixture() {
 test('独立健康提示到时消失，新截图替换旧计时器，清屏后不恢复旧标记', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
   const { grids, hud } = hudFixture();
-  const payload = { status: 'health', alerts: [{ art: 'arms' }], display: { mascotHealth: true } };
+  const payload = { status: 'health', alerts: [{ art: 'arms' }], display: { mascotHealth: true, mascotHealthCooldownMinutes: 0 } };
   hud.show({ context: { valid: true }, payload });
   grids[0].webContents.emit('did-finish-load');
   assert.ok(grids[0].visible);
   t.mock.timers.tick(4500);
   hud.show({ context: { valid: true }, payload });
+  grids[1].webContents.emit('did-finish-load');
   t.mock.timers.tick(5499);
   assert.ok(grids[0].destroyed && !grids[1].destroyed);
   t.mock.timers.tick(1);
@@ -168,10 +237,10 @@ test('健康页仅在送达时轮换，加载取消、设置刷新和超时都�
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
   const { grids, hud } = hudFixture();
   const healthTargets = [{ id: 'chest', urgency: 8 }, { id: 'water', urgency: 7 }, { id: 'leftArm', urgency: 6 }];
-  const display = { mascotHealth: true };
+  const display = { mascotHealth: true, mascotHealthCooldownMinutes: 0 };
   function shot(enabled = true) {
     hud.show({ context: { valid: true, fileCreatedAt: Date.now() },
-      payload: { status: 'health', healthTargets, display: { mascotHealth: enabled } } });
+      payload: { status: 'health', healthTargets, display: { ...display, mascotHealth: enabled } } });
     return grids.at(-1);
   }
   function deliver(grid, id) {

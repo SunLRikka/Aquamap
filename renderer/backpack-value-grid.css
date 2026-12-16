@@ -16,17 +16,25 @@ body { margin: 0; overflow: hidden; pointer-events: none; }
   filter: drop-shadow(0 2px 3px #0009); container-type: inline-size;
 }
 .raid-mascot img { display: block; width: 100%; }
-.raid-mascot span {
-  display: inline-block; padding: 2px 5px; border-radius: 5px; white-space: nowrap;
-  background: #101827ea; color: white; font: 600 clamp(10px, 14cqw, 18px)/1.35 system-ui;
+.health-toasts {
+  position: fixed; right: 20px; bottom: 24px; width: 240px;
+  display: flex; flex-direction: column-reverse; gap: 8px; overflow: clip; overflow-clip-margin: 10px;
 }
-/* 只圈出目标，原血条与数值仍可读，整个浮层继续穿透鼠标。 */
-.health-target {
-  position: fixed; box-sizing: border-box; border-radius: 4px;
-  outline: 2px solid #ffda8c; box-shadow: 0 0 7px #1c1410;
+.health-toast {
+  flex: none; display: flex; align-items: center; gap: 10px; min-height: 48px;
+  padding: 3px 12px 3px 6px; border: 1px solid rgb(255 255 255 / 25%); border-radius: 18px;
+  background: rgb(15 23 42 / 90%); color: #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 45%); font: 600 14px/1.35 system-ui;
 }
-.health-page { display: flex; flex-direction: column; align-items: center; }
-.health-page span { font-size: 13cqw; margin-top: 3cqw; padding: 2cqw 5cqw; }
+.health-toast img { width: 48px; height: 48px; flex: none; object-fit: contain; }
+.health-toast span { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .health-toasts { animation: health-toast-life 5.35s ease-in-out both; }
+  @keyframes health-toast-life {
+    0%, 100% { opacity: 0; transform: translateY(6px); }
+    4%, 95% { opacity: 1; transform: translateY(0); }
+  }
+}
 .treasure::after {
   content: ''; position: absolute; bottom: -5px; left: calc(50% - 6px);
   border-top: 7px solid #ffda67; border-inline: 6px solid transparent;

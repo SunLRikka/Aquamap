@@ -125,26 +125,32 @@ export function objectiveCount(progress, objective) {
 }
 
 /** 数量和整项勾选共用一份状态，供地图目标与收集面板串行保存，失败时两者一起回退。 */
-export async function saveObjectiveCount(progress, objective, value, persist) {
+export async function saveObjectiveCount(progress, objective, value, persist, prerequisites = []) {
   const { id, count: total = 1 } = objective;
   const n = typeof value === 'boolean' ? (value ? total : 0) : value;
   if (!id || !Number.isSafeInteger(total) || total < 1 || !Number.isSafeInteger(n) || n < 0 || n > total) {
     throw new RangeError('无效的目标数量');
   }
   const { completedObjectives: done, objectiveSubmittedCounts: counts } = progress;
-  const previous = done.has(id);
-  const partial = counts.get(id);
-  if (n === total) done.add(id);
-  else done.delete(id);
+  const completedIds = n === total ? [id, ...prerequisites.map(pickup => pickup.id)] : [];
+  const changed = new Set([id, ...completedIds]);
+  const previous = [...changed].map(key => ({ key, completed: done.has(key), partial: counts.get(key) }));
+  done.delete(id);
+  for (const key of completedIds) {
+    done.add(key);
+    counts.delete(key);
+  }
   if (n > 0 && n < total) counts.set(id, n);
   else counts.delete(id);
   try {
     await persist();
   } catch (error) {
-    if (previous) done.add(id);
-    else done.delete(id);
-    if (partial !== undefined) counts.set(id, partial);
-    else counts.delete(id);
+    for (const { key, completed, partial } of previous) {
+      if (completed) done.add(key);
+      else done.delete(key);
+      if (partial !== undefined) counts.set(key, partial);
+      else counts.delete(key);
+    }
     throw error;
   }
 }

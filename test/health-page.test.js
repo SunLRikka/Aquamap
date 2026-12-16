@@ -182,31 +182,26 @@ test('从原始 BGRA 读出手术上限和受伤坐标，数字缺失的空槽�
   assert.equal(readHealthPage(fakePage({ head: healthy.head, chest: healthy.chest, rightArm: broken, leftArm: broken })).length, 4);
 });
 
-test('150% DPI 和超宽屏偏移仅换算一次，单张贴纸与标框避开所有血量数字', () => {
+test('150% DPI 窗口内三张状态卡固定到右下角，健康页共用同一布局', () => {
   let render, shown;
-  const element = () => ({ style: {}, children: [], append(child) { this.children.push(child); },
-    classList: { add() {} }, replaceChildren(fragment) { shown = fragment.children; } });
+  const element = () => ({ style: {}, children: [], append(...children) { this.children.push(...children); },
+    replaceChildren(fragment) { shown = fragment.children; } });
   const document = { getElementById: element, createDocumentFragment: element, createElement: element };
-  const window = { devicePixelRatio: 1.5, api: { onBackpackValue(fn) { render = fn; } } };
+  const window = { devicePixelRatio: 1.5, innerWidth: 1600, innerHeight: 1000,
+    api: { onBackpackValue(fn) { render = fn; } } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../renderer/backpack-value-grid.js'), 'utf8'), { document, window });
-  for (const [id, [x, y]] of Object.entries({ ...positions, water: [310, 900], energy: [510, 900] })) {
-    const alert = { ...reaction(hp(id, 0)), x, y };
-    const payload = { status: 'health', imageSize: { width: 1920, height: 1080 }, gridLayout: { offset: { x: 320, y: 12 } },
-      alerts: [alert, alert], display: { mascotHealth: true } };
-    render(payload);
-    assert.equal(shown.length, 2);
-    const [badge, target] = shown;
-    assert.equal(badge.children[0].src, `./mascots/${alert.art}.png`);
-    assert.equal(badge.children[1].textContent, alert.label);
-    assert.equal(target.className, 'health-target');
-    const px = css => parseFloat(css) * 1.5;
-    assert.ok(Math.abs(px(target.style.left) + px(target.style.width) / 2 - 320 - x) < .01);
-    assert.ok(Math.abs(px(target.style.top) + px(target.style.height) / 2 - 12 - y) < .01);
-    const top = px(badge.style.top) - 12, size = px(badge.style.width), center = px(badge.style.left) - 320 + size / 2;
-    for (const [cx, cy] of Object.values(positions)) {
-      assert.ok(Math.abs(center - cx) > 112 || top >= cy + 6 || top + size * 1.25 < cy - 6, id);
-    }
-    render({ ...payload, display: { mascotHealth: false } });
-    assert.equal(shown.length, 0);
-  }
+  const alerts = [{ art: 'heavy', label: '大量出血' }, { art: 'fracture', label: '骨折' }, reaction(hp('head', 0))];
+  const payload = { status: 'health', imageSize: { width: 1920, height: 1080 },
+    gridLayout: { offset: { x: 320, y: 120 }, client: { x: 150, y: 120, width: 1920, height: 1080 } },
+    alerts, display: { mascotHealth: true } };
+  render(payload);
+  assert.equal(shown.length, 1);
+  const [stack] = shown;
+  assert.equal(stack.className, 'health-toasts');
+  assert.equal(stack.style.right, '240px');
+  assert.equal(stack.style.bottom, '224px');
+  assert.deepEqual(stack.children.map(card => [card.className, card.children[0].src, card.children[1].textContent]),
+    alerts.map(alert => ['health-toast', `./mascots/${alert.art}.png`, alert.label]));
+  render({ ...payload, display: { mascotHealth: false } });
+  assert.equal(shown.length, 0);
 });

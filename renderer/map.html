@@ -703,12 +703,18 @@
         </div>
         <div class="hint" id="about-feedback-status" role="status" hidden></div>
       </details>
-      <details class="about-group">
+      <details class="about-group" id="mascot-options-card" hidden>
         <summary id="mascot-options-label">林瞳阳陪伴</summary>
         <fieldset class="mascot-options" aria-labelledby="mascot-options-label">
           <label><input type="checkbox" id="mascotCompanions">地图侧栏空闲时，来探个头</label>
           <label><input type="checkbox" id="mascotTreasure">背包截图发现宝物时庆祝 <small>单格价值 ≥ 估值门槛的 3 倍</small></label>
           <label><input type="checkbox" id="mascotHealth">局内截图显示身体状态 <small>左上角状态和健康页均可识别，健康页 15 秒内再截图看下一项</small></label>
+          <details id="mascot-health-options" hidden>
+            <summary>状态筛选与冷却</summary>
+            <label>同状态冷却（分钟） <input type="number" id="mascotHealthCooldownMinutes" min="0" max="30" step="1"></label>
+            <small>0 表示不冷却。每种状态独立计时。</small>
+            <fieldset id="mascot-health-statuses"><legend>提示状态</legend></fieldset>
+          </details>
           <small>局内提示只看新截图，短暂显示。宝物提示需开启 OCR 和背包估值，门槛为 0 时不提示。</small>
         </fieldset>
       </details>

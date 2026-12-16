@@ -1,6 +1,69 @@
 'use strict';
 
 const signatures = require('./raid-effect-signatures');
+const { PARTS } = require('./health-page');
+
+const bodyStatuses = [
+  ['arms', '双臂'], ['arm-l', '左臂'], ['arm-r', '右臂'], ['legs', '腿部'],
+  ['stomach', '腹部'], ['chest-hurt', '胸部'], ['head', '头部'],
+];
+const healthStatuses = [
+  ...signatures.map(([id, label]) => ({ id, label, enabled: id !== 'burden' && id !== 'weary' })),
+  ...bodyStatuses.flatMap(([id, name]) => ['受伤', '损毁'].map(state => ({
+    id: `${id}-${state === '损毁' ? 'black' : 'hurt'}`, label: name + state, enabled: true,
+  }))),
+  ...Object.entries(PARTS).map(([id, [name]]) => ({ id: `page-${id}`, label: `健康页 · ${name}异常`, enabled: true })),
+  { id: 'page-water', label: '健康页 · 水分', enabled: true },
+  { id: 'page-energy', label: '健康页 · 能量', enabled: true },
+  { id: 'page-supplies', label: '健康页 · 水分和能量充足', enabled: true },
+];
+const MASCOT_SWITCHES = ['mascotBoss', 'mascotCompanions', 'mascotTreasure', 'mascotHealth'];
+const DEFAULT_HEALTH_COOLDOWN = 5;
+
+function mascotEnabled(settings, key) {
+  return settings.mascotBossUnlocked === true && settings[key] === true;
+}
+
+function normalizeMascotSettings(settings) {
+  const value = settings.mascotHealthCooldownMinutes;
+  settings.mascotHealthCooldownMinutes = Number.isFinite(value)
+    ? Math.min(30, Math.max(0, Math.round(value))) : DEFAULT_HEALTH_COOLDOWN;
+  const selected = settings.mascotHealthStatuses;
+  settings.mascotHealthStatuses = Object.fromEntries(healthStatuses.map(({ id, enabled }) =>
+    [id, typeof selected?.[id] === 'boolean' ? selected[id] : enabled]));
+  settings.mascotBossUnlocked = settings.mascotBossUnlocked === true;
+  for (const key of MASCOT_SWITCHES) settings[key] = mascotEnabled(settings, key);
+}
+
+function healthStatusId(alert) {
+  if (alert.id) return `page-${alert.id}`;
+  if (bodyStatuses.some(([id]) => id === alert.art)) {
+    return `${alert.art}-${alert.label?.endsWith('损毁') ? 'black' : 'hurt'}`;
+  }
+  return alert.art;
+}
+
+function createHealthCooldown(now) {
+  const shownAt = new Map();
+  const type = alert => alert.id ? `${healthStatusId(alert)}:${alert.art}:${alert.urgency}` : healthStatusId(alert);
+  function available(alerts, display) {
+    const time = now();
+    const duration = (display.mascotHealthCooldownMinutes ?? DEFAULT_HEALTH_COOLDOWN) * 60_000;
+    const ids = new Set();
+    return alerts.filter(alert => {
+      const id = type(alert);
+      if (display.mascotHealthStatuses?.[healthStatusId(alert)] === false || ids.has(id) ||
+          (duration > 0 && time - (shownAt.get(id) ?? -Infinity) < duration)) return false;
+      ids.add(id);
+      return true;
+    });
+  }
+  function record(alerts) {
+    const time = now();
+    for (const alert of alerts) shownAt.set(type(alert), time);
+  }
+  return { available, record };
+}
 
 // 1080 高的局内 HUD 轮廓采样点。取轮廓而非整块背景，避开各部位的交界线。
 const contours = {
@@ -139,7 +202,7 @@ function detectHealth({ pixels, width, height }) {
 
 function canValue(settings) {
   return settings.backpackValueEnabled !== false && settings.ocrEnabled !== false &&
-    Boolean(settings.backpackGridEnabled || settings.backpackHudEnabled || settings.mascotTreasure === true);
+    Boolean(settings.backpackGridEnabled || settings.backpackHudEnabled || mascotEnabled(settings, 'mascotTreasure'));
 }
 
 function treasureMarks(payload, display) {
@@ -165,4 +228,5 @@ function treasureMarks(payload, display) {
   return marks;
 }
 
-module.exports = { detectHealth, canValue, treasureMarks };
+module.exports = { detectHealth, canValue, treasureMarks, mascotEnabled, normalizeMascotSettings,
+  MASCOT_SWITCHES, DEFAULT_HEALTH_COOLDOWN, healthStatuses, createHealthCooldown };

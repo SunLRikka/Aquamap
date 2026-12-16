@@ -1,6 +1,6 @@
 'use strict';
 
-const { treasureMarks } = require('./raid-mascots');
+const { treasureMarks, createHealthCooldown } = require('./raid-mascots');
 const { createHealthCycle } = require('./health-page');
 
 const { centeredCanvas } = require('./ocr-frame');
@@ -37,7 +37,8 @@ function backpackGridLayout(client, original, display, origin) {
   // A single transparent window cannot follow two different monitor DPIs.
   if (x < -2 || y < -2 || x + client.width > bounds.width * scaleFactor + 2
       || y + client.height > bounds.height * scaleFactor + 2) return null;
-  return { bounds, offset: { x: x + centeredCanvas(original.width, original.height).offsetX, y } };
+  return { bounds, offset: { x: x + centeredCanvas(original.width, original.height).offsetX, y },
+    client: { x, y, width: client.width, height: client.height } };
 }
 
 function backpackDismissKey(code, keys, settings, altKey = false) {
@@ -52,6 +53,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
   let gridRevision = 0;
   let gridClearedAt = -Infinity;
   const cycle = createHealthCycle();
+  const cooldown = createHealthCooldown(() => performance.now());
   let mascotTimer;
   let mascotUntil = 0;
 
@@ -97,11 +99,20 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
         && current.payload.phase === 'final') {
       window.win.webContents.send(channel, forDisplay(provisional.payload));
     }
-    // 首次真正送达可见浮层时再选下一项。加载时被替换的截图、显示设置刷新均不消耗轮次。
-    if (kind === 'grid' && current.payload.healthTargets) {
-      const { healthTargets, ...payload } = current.payload;
-      const alert = cycle.next(healthTargets, current.context);
-      current.payload = { ...payload, alerts: alert ? [alert] : [] };
+    // 窗口可显示时才扣冷却。健康页仍按部位轮换。
+    if (kind === 'grid' && current.payload.status === 'health') {
+      if (window.shown) return;
+      const { healthTargets, alerts, display, ...payload } = current.payload;
+      const available = cooldown.available(healthTargets || alerts || [], display);
+      if (!available.length) return close({ invalidate: false, keepCycle: true });
+      const shown = healthTargets ? [cycle.next(available, current.context)] : available.slice(0, 6);
+      window.win.webContents.send(channel, { ...payload, display, alerts: shown });
+      window.shown = true;
+      window.win.showInactive();
+      cooldown.record(shown);
+      mascotTimer = setTimeout(() => close({ invalidate: false, keepCycle: true }), 5500);
+      mascotTimer.unref?.();
+      return;
     }
     window.win.webContents.send(channel, forDisplay(current.payload));
     if (!window.shown) {
@@ -170,6 +181,9 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
 
   function show(result) {
     if (!eligible(result.context)) return;
+    const { payload } = result;
+    if (payload.status === 'health' && (!payload.display?.mascotHealth ||
+        !cooldown.available(payload.healthTargets || payload.alerts || [], payload.display).length)) return;
     if (current && current.context !== result.context) {
       destroy('grid');
       provisional = null;
@@ -178,13 +192,12 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     if (result.payload.phase === 'provisional') provisional = result;
     clearTimeout(mascotTimer);
     mascotUntil = 0;
-    if (result.payload.status === 'health' || (result.payload.display?.mascotTreasure && result.payload.phase !== 'provisional')) {
+    if (result.payload.display?.mascotTreasure && result.payload.status !== 'health' && result.payload.phase !== 'provisional') {
       mascotUntil = Date.now() + 5500;
       mascotTimer = setTimeout(() => {
         if (current?.context !== result.context) return;
         mascotUntil = 0;
-        if (current.payload.status === 'health') close({ invalidate: false, keepCycle: true });
-        else refresh(current.payload.display);
+        refresh(current.payload.display);
       }, 5500);
       mascotTimer.unref?.();
     }
@@ -202,7 +215,7 @@ function createBackpackHud({ createWindow, createGridWindow, eligible, pageUrl, 
     const active = gridValid && Date.now() < mascotUntil;
     const treasure = active ? treasureMarks(current.payload, display) : [];
     if (treasure.length || current.payload.treasure) current.payload.treasure = treasure;
-    const showGrid = health ? active && display.mascotHealth : display.backpackGridEnabled === true || treasure.length > 0;
+    const showGrid = health ? display.mascotHealth : display.backpackGridEnabled === true || treasure.length > 0;
     update('grid', gridValid && showGrid, createGridWindow, gridUrl);
     update('hud', !health && display.backpackHudEnabled !== false, createWindow, pageUrl);
   }

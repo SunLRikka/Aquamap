@@ -33,6 +33,8 @@ import { buildQuestLines, lineProgress, inferDoneFromActive, lineMatchesQuery, s
 import { buildQuestGraph, graphIdsFor, layoutQuestGraph, edgePath, inferDoneFromGraph, successorClosure, prereqClosure, isolatedIds, NODE_W, NODE_H, TITLE_W } from './common/quest-graph.js';
 import { burstFireworks, centerOf } from './common/fireworks.js';
 import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, reconcileQuestConflicts, objectiveCount, saveObjectiveCount } from './common/quest-progress.js';
+import { blockedQuestObjectives, pendingQuestItemPickups, questItemPickupMaps } from './common/quest-item-dependencies.mjs';
+import { taskBlockedOnMap } from './common/quest-filter.js';
 import { createQuestInventory } from './common/quest-inventory.js';
 import { createQuestRequirementPanel, isQuestAvailable } from './common/quest-requirements.js';
 import { questRewardsHtml } from './common/quest-rewards.js';
@@ -969,14 +971,19 @@ function traderPortrait(trader) {
 }
 function syncMascots() {
   const cfg = state.cfg;
-  document.body.classList.toggle('no-companions', cfg.mascotCompanions === false);
-  for (const box of document.querySelectorAll('.mascot-options input')) {
-    box.checked = box.id === 'mascotCompanions' ? cfg[box.id] !== false : cfg[box.id] === true;
+  const unlocked = cfg.mascotBossUnlocked === true;
+  document.body.classList.toggle('mascot-companions', unlocked && cfg.mascotCompanions === true);
+  $('#mascot-options-card').hidden = !unlocked;
+  $('#mascot-health-options').hidden = !unlocked || cfg.mascotHealth !== true;
+  $('#mascotHealthCooldownMinutes').value = cfg.mascotHealthCooldownMinutes ?? 5;
+  for (const box of document.querySelectorAll('.mascot-options input[type="checkbox"][id]')) box.checked = unlocked && cfg[box.id] === true;
+  for (const box of document.querySelectorAll('#mascot-health-statuses input')) {
+    box.checked = cfg.mascotHealthStatuses?.[box.value] ?? (box.dataset.enabled === 'true');
   }
   $('#show-trader').checked = cfg.showTrader !== false;
   for (const el of document.querySelectorAll('.trader-portrait')) setPortrait(el, el.dataset.slug);
   const boss = $('#mascot-boss');
-  boss.hidden = cfg.mascotBossUnlocked !== true;
+  boss.hidden = !unlocked;
   boss.setAttribute('aria-pressed', String(cfg.mascotBoss === true));
   boss.textContent = cfg.mascotBoss ? 'Boss 换装 · 开' : 'Boss 换装 · 关';
 }
@@ -987,16 +994,36 @@ function bindMascots() {
     applyPatchToViews(patch);
     api.setConfig(patch).catch(() => {});
   };
-  for (const box of document.querySelectorAll('.mascot-options input')) {
+  for (const box of document.querySelectorAll('.mascot-options input[type="checkbox"][id]')) {
     box.addEventListener('change', () => save({ [box.id]: box.checked }));
   }
-  let taps = 0;
-  $('#about-dialog').addEventListener('close', () => { taps = 0; });
-  $('#mascot-avatar').addEventListener('click', () => {
-    if (!state.cfg.mascotBossUnlocked && ++taps === 3) {
-      save({ mascotBossUnlocked: true });
-      $('#mascot-boss').focus();
+  $('#mascotHealthCooldownMinutes').addEventListener('change', event => {
+    const input = event.target;
+    const value = input.valueAsNumber;
+    if (!Number.isFinite(value)) return syncMascots();
+    save({ mascotHealthCooldownMinutes: Math.max(0, Math.min(30, Math.round(value))) });
+  });
+  api.getMascotHealthStatuses().then(statuses => {
+    for (const { id, label, enabled } of statuses) {
+      const option = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = id;
+      box.dataset.enabled = String(enabled);
+      box.addEventListener('change', () => save({
+        mascotHealthStatuses: { ...state.cfg.mascotHealthStatuses, [id]: box.checked },
+      }));
+      option.append(box, label);
+      $('#mascot-health-statuses').append(option);
     }
+    syncMascots();
+  }).catch(() => {});
+  const about = $('#about-dialog');
+  about.addEventListener('close', () => { void api.mascotAvatarClick(false).catch(() => {}); });
+  about.addEventListener('click', async event => {
+    if (!about.open || !event.isTrusted || state.cfg.mascotBossUnlocked) return;
+    const unlocked = await api.mascotAvatarClick(!!event.target.closest('#mascot-avatar')).catch(() => false);
+    if (unlocked && about.open) $('#mascot-boss').focus();
   });
   $('#show-trader').onchange = e => save({ showTrader: e.target.checked });
   $('#mascot-boss').addEventListener('click', () => {
@@ -1006,6 +1033,7 @@ function bindMascots() {
 
 function openAbout() {
   const c = state.cfg;
+  if (!c.mascotBossUnlocked) void api.mascotAvatarClick(false).catch(() => {});
   $('#set-update-proxy').value = c.updateProxyMode || 'system';
   $('#set-update-address').hidden = c.updateProxyMode !== 'manual';
   $('#set-update-address').value = c.updateProxyAddress || '';
@@ -2294,7 +2322,9 @@ async function applyMainState(s) {
       state.cfg.playerStatusByMode = s.config.playerStatusByMode;
     }
     const displayPatch = {};
-    for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotCompanions', 'mascotHealth', 'mascotTreasure', 'showTrader', 'bossAreas', 'nearbyReminders', 'carryReminder']) {
+    for (const key of ['sniperScavNormal', 'markerPins', 'mascotBoss', 'mascotBossUnlocked', 'mascotCompanions',
+      'mascotHealth', 'mascotTreasure', 'mascotHealthCooldownMinutes', 'mascotHealthStatuses',
+      'showTrader', 'bossAreas', 'nearbyReminders', 'carryReminder']) {
       if (Object.hasOwn(s.config || {}, key) && JSON.stringify(state.cfg[key]) !== JSON.stringify(s.config[key])) displayPatch[key] = s.config[key];
     }
     for (const key of ['communityNames', 'showHostCallouts', 'profitableConversionHints']) {
@@ -8119,14 +8149,18 @@ function setQuestItemSubmitted(questId, objectiveId, value, manual = false) {
     if (quest.completedObjectives !== progress.completedObjectives || (!manual && !quest.checked.has(questId)) || questLine.done.has(questId)) {
       throw new Error('任务状态已变化');
     }
-    const objective = quest.tasksById.get(questId)?.objectives?.find(candidate => candidate.id === objectiveId);
+    const task = quest.tasksById.get(questId);
+    const objective = task?.objectives?.find(candidate => candidate.id === objectiveId);
     if (!objective) throw new Error('任务目标已变化');
-    await saveObjectiveCount(progress, objective, value, () => saveQuestCfg(true));
+    const pickups = manual ? pendingQuestItemPickups(task, objectiveId, progress.completedObjectives) : [];
+    await saveObjectiveCount(progress, objective, value, () => saveQuestCfg(true), pickups);
     if (quest.completedObjectives !== progress.completedObjectives) return;
-    if (epoch === state.questEpoch && quest.completedObjectives.has(objectiveId) && quest.hiddenObjectives.delete(objectiveId)) publishQuestPlan();
-    syncQuestLayer();
-    renderQuestCarry();
-    renderTaskRoute();
+    if (epoch === state.questEpoch && quest.completedObjectives.has(objectiveId)) {
+      let planChanged = false;
+      for (const { id } of [objective, ...pickups]) planChanged = quest.hiddenObjectives.delete(id) || planChanged;
+      if (planChanged) publishQuestPlan();
+    }
+    refreshQuests();
     for (const panel of document.querySelectorAll('.quest-objectives')) {
       if (panel.dataset.taskId === questId) panel.refreshGroups?.();
     }
@@ -8136,7 +8170,8 @@ function setQuestItemSubmitted(questId, objectiveId, value, manual = false) {
 }
 
 function questSuppressedObjectives() {
-  return new Set([...quest.hiddenObjectives, ...(quest.completedObjectives || [])]);
+  return new Set([...quest.hiddenObjectives, ...(quest.completedObjectives || []),
+    ...blockedQuestObjectives(quest.tasksById.values(), quest.completedObjectives)]);
 }
 
 let routeActive = false;
@@ -8350,6 +8385,11 @@ function syncQuestLayer() {
     syncQuestColorStrips();
     view.setQuests([]);
     return 0;
+  }
+  const focusedTask = quest.tasksById.get(selectedQuestTarget?.taskId);
+  const focusedObjective = focusedTask?.objectives?.[selectedQuestTarget.index];
+  if (focusedObjective && pendingQuestItemPickups(focusedTask, focusedObjective.id, quest.completedObjectives).length) {
+    clearQuestLocation();
   }
   // 谁勾了这个任务：'' = 我，其它是队友的 peerId
   const ownersOf = new Map();
@@ -8572,6 +8612,8 @@ function refreshQuests({ listOnly = false } = {}) {
     levelMax: Number(quest.ui.levelMax) || 0,
     // 已完成的任务默认从列表里隐掉（勾选没动，地图上照旧画）
     doneIds: questLine.done,
+    blockedObjectives: blockedQuestObjectives(tasks, quest.completedObjectives),
+    completedObjectives: quest.completedObjectives,
     showDone: Boolean(quest.ui.showDone),
     // 「不想做」同理：默认隐掉，打开筛选才看得到（那是撤销的地方）
     ignoredIds: questLine.ignored,
@@ -8660,8 +8702,9 @@ function refreshQuests({ listOnly = false } = {}) {
   // 状态栏
   const mapName = state.detail ? mapNameOf(state.detail.id) : null;
   const checkedOnMap = [...quest.checked].filter((id) => {
-    const t = tasks.find((x) => x.id === id);
-    return t && mapId && (t.maps || []).includes(mapId);
+    const task = quest.tasksById.get(id);
+    return task && mapId && (task.maps || []).includes(mapId) &&
+      !taskBlockedOnMap(task, mapId, filterOpts.blockedObjectives, quest.completedObjectives);
   }).length;
   $('#quest-stat').textContent = mapName
     ? `匹配 ${filtered.length} · 我已接 ${quest.checked.size}（本图 ${checkedOnMap}）${peerIdx.ids.size ? ` · 队友已接 ${peerIdx.ids.size}` : ''} · 已标 ${drawn}`
@@ -9011,6 +9054,7 @@ function applyPendingQuestTarget() {
 /** 切换地图或目标点，复用资料库跨图聚焦 IPC；地图图钉只用于本次定位。 */
 function navigateQuestObjective(mapId, point = null, task = null, entry = null) {
   if (!mapId) return;
+  if (entry && pendingQuestItemPickups(task, entry.objective.id, quest.completedObjectives).length) point = null;
   const located = point && Number.isFinite(point.x) && Number.isFinite(point.z);
   const key = questLocationKey(mapId, located ? point : null, task, entry);
   if (selectedQuestTarget?.key === key) { clearQuestLocation(); return; }
@@ -9136,6 +9180,13 @@ function questObjectives(task, mapId, focus = null) {
     txt.className = 'quest-obj-text';
     txt.textContent = o.text || '（无描述）';
     content.append(tag, txt);
+    const pickups = complete(entry) ? [] : pendingQuestItemPickups(task, o.id, quest.completedObjectives);
+    if (pickups.length) {
+      const hint = document.createElement('small');
+      hint.className = 'quest-obj-prerequisite';
+      hint.textContent = `需先在 ${questItemPickupMaps(pickups).map(mapNameOf).join(' / ')} 拾取任务物品`;
+      content.append(hint);
+    }
     line.append(content);
     content.append(actions);
     const category = typeof dollCategoryForObjective === 'function' && dollCategoryForObjective(o);

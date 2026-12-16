@@ -30,10 +30,10 @@
         fragment.append(mark);
       }
     }
-    function sticker(art, left, top, size, label, below) {
+    function sticker(art, left, top, size, below) {
       if (!/^[a-z-]+$/.test(art)) return;
       const badge = document.createElement('div');
-      badge.className = label ? 'raid-mascot health' : 'raid-mascot treasure' + (below ? ' below' : '');
+      badge.className = 'raid-mascot treasure' + (below ? ' below' : '');
       badge.style.left = px(offset.x + left);
       badge.style.top = px(offset.y + top);
       badge.style.width = px(size);
@@ -41,43 +41,33 @@
       image.src = `./mascots/${art}.png`;
       image.alt = '';
       badge.append(image);
-      if (label) {
-        const caption = document.createElement('span');
-        caption.textContent = label;
-        badge.append(caption);
-      }
       fragment.append(badge);
-      return badge;
     }
     if (payload?.status === 'health' && payload.display?.mascotHealth && height > 0) {
-      const size = Math.round(height * .092);
-      for (const [index, alert] of payload.alerts.slice(0, 6).entries()) {
-        if (alert.id && Number.isFinite(alert.x) && Number.isFinite(alert.y)) {
-          const scale = height / 1080;
-          // 两臂和腹部挤在相邻的血条之间，连同下方的文字一起留出间距。
-          const supply = ['water', 'energy', 'supplies'].includes(alert.id);
-          const side = alert.id === 'head' || alert.id === 'chest';
-          const arm = alert.id.endsWith('Arm');
-          const size = (arm || alert.id === 'stomach' ? 104 : 112) * scale;
-          const left = alert.x - (side ? 186 * scale : size / 2);
-          const dy = side ? -94 : arm ? -164 : supply ? -188 : alert.id === 'stomach' ? 18 : 35;
-          const badge = sticker(alert.art, left, alert.y + dy * scale, size, alert.label);
-          if (!badge) continue;
-          badge.classList.add('health-page');
-          const target = document.createElement('span');
-          target.className = 'health-target';
-          const targetWidth = (supply ? 52 : 136) * scale + (alert.span || 0);
-          target.style.left = px(offset.x + alert.x - targetWidth / 2);
-          target.style.top = px(offset.y + alert.y - (supply ? 18 : 12) * scale);
-          target.style.width = px(targetWidth);
-          target.style.height = px((supply ? 36 : 24) * scale);
-          fragment.append(target);
-          break;
-        }
-        sticker(alert.art, height * .132 + (index % 3) * size * 1.2, height * .05 + Math.floor(index / 3) * size * 1.4, size, alert.label);
+      const stack = document.createElement('div');
+      stack.className = 'health-toasts';
+      const client = payload.gridLayout?.client;
+      if (client) {
+        stack.style.right = `${Math.max(0, window.innerWidth - (client.x + client.width) / dpr) + 20}px`;
+        stack.style.bottom = `${Math.max(0, window.innerHeight - (client.y + client.height) / dpr) + 24}px`;
+        stack.style.maxWidth = px(client.width - 40 * dpr);
+        stack.style.maxHeight = px(client.height - 48 * dpr);
       }
+      for (const { art, label } of payload.alerts || []) {
+        if (!/^[a-z-]+$/.test(art)) continue;
+        const card = document.createElement('div');
+        card.className = 'health-toast';
+        const image = document.createElement('img');
+        image.src = `./mascots/${art}.png`;
+        image.alt = '';
+        const caption = document.createElement('span');
+        caption.textContent = label;
+        card.append(image, caption);
+        stack.append(card);
+      }
+      fragment.append(stack);
     } else if (payload?.display?.mascotTreasure) {
-      for (const m of payload.treasure || []) sticker(m.art, m.left, m.top, m.size, '', m.below);
+      for (const m of payload.treasure || []) sticker(m.art, m.left, m.top, m.size, m.below);
     }
     marks.replaceChildren(fragment);
   }

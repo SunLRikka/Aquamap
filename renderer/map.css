@@ -1475,6 +1475,13 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 .mascot-options label { cursor: pointer; }
 .mascot-options input { margin-right: 7px; vertical-align: middle; }
 .mascot-options small { color: var(--muted); line-height: 1.6; }
+#mascot-health-options > label { display: inline-block; margin: 8px 0 4px; }
+#mascotHealthCooldownMinutes { width: 5em; margin-left: 6px; }
+#mascot-health-statuses {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 6px;
+  max-height: 210px; overflow-y: auto; margin-top: 6px; border: 1px solid var(--border);
+}
+#mascot-options-card[hidden], #mascot-health-options[hidden], #mascot-boss[hidden] { display: none; }
 /* 只用列表下方剩余空间。容器尺寸由 flex 决定，插图绝不挤出滚动条。 */
 .legend-head, .legend-body { flex: none; }
 .mascot-space {
@@ -1486,7 +1493,7 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 @container (min-height: 108px) {
   .mascot-space img { display: block; max-height: calc(100cqh - 16px); object-fit: contain; }
 }
-body.no-companions .mascot-space,
+body:not(.mascot-companions) :is(.mascot-space, .quick-shot img, .guide-avatar:not(#mascot-avatar img)) { display: none; }
 body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden]), #route-summary:not([hidden])) .mascot-space { visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
   .mascot-space img { animation: mascot-bob 5s ease-in-out infinite; }
@@ -1495,11 +1502,11 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 }
 /* 原画保留作后备，小尺寸采用裁到肩部的专用头像。 */
 .about-title .guide-avatar { content: url('./mascots/wave.png'); }
-.qcarry-title .guide-avatar { content: url('./mascots/map.png'); }
-.room-card .guide-avatar { content: url('./mascots/peek.png'); }
-.qs-wrap .guide-avatar { content: url('./mascots/photo.png'); }
-.ql-head .guide-avatar { content: url('./mascots/checklist.png'); }
-.story-head .guide-avatar { content: url('./mascots/book.png'); }
+.mascot-companions .qcarry-title .guide-avatar { content: url('./mascots/map.png'); }
+.mascot-companions .room-card .guide-avatar { content: url('./mascots/peek.png'); }
+.mascot-companions .qs-wrap .guide-avatar { content: url('./mascots/photo.png'); }
+.mascot-companions .ql-head .guide-avatar { content: url('./mascots/checklist.png'); }
+.mascot-companions .story-head .guide-avatar { content: url('./mascots/book.png'); }
 .about-form h2 { font-size: 15px; margin-bottom: 10px; }
 .about-title { display: flex; align-items: center; gap: 8px; font-size: 15px; margin-bottom: 9px; }
 .about-ver { font-size: 11px; color: var(--muted); border: 1px solid var(--line); padding: 1px 7px; border-radius: 999px; }
@@ -1805,6 +1812,7 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .quest-obj-content { flex: 1; min-width: 0; }
 .quest-obj-content > .quest-obj-type { display: inline-block; margin-right: 5px; white-space: nowrap; }
 .quest-obj-text { line-height: 1.5; overflow-wrap: break-word; }
+.quest-obj-prerequisite { display: block; margin-top: 3px; color: var(--muted); }
 .quest-obj-actions { display: flex; flex-wrap: wrap; gap: 3px 6px; align-items: center; }
 .quest-obj-actions:empty { display: none; }
 .quest-obj-points { display: flex; gap: 4px; overflow-x: auto; padding: 3px 1px; }
