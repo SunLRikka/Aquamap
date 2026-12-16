@@ -150,10 +150,21 @@ export function isBossGroup(key) {
   return k === 'boss' || k.startsWith('boss:');
 }
 
-export function markerFontSize(view, group, sf, iconSize, baseSize) {
+export const MAP_MARKER_ZOOM = Object.freeze({
+  text: Object.freeze({ k: 0.85, min: 0.65, max: 1.25 }),
+  icon: Object.freeze({ k: 0.65, min: 0.45, max: 1.35 }),
+  player: Object.freeze({ k: 0.75, min: 0.65, max: 1.3 }),
+  overview: 1.25,
+});
+
+export function dampedMarkerZoom(relativeZoom, { k, min, max }) {
+  const zoom = Number.isFinite(relativeZoom) && relativeZoom > 0 ? relativeZoom : 1;
+  return Math.max(min, Math.min(max, zoom ** (1 - k)));
+}
+
+export function markerFontSize(view, group, sf, groupScale = 1) {
   const scale = view.markerLabelScale || 1;
-  // 撤离点用钳制并应用图例倍率后的实际图标大小，避免文字提前停止放大。
-  if (!view.mini && group.startsWith('extract_')) return iconSize * (12 / baseSize) * scale;
+  if (!view.mini && group.startsWith('extract_')) return 12 * sf * scale * groupScale;
   const raw = (view.mini ? 10 : 12) * sf * scale;
   return Math.max(view.markerMinSize * 0.55, Math.min(view.markerMaxSize * 0.6, raw));
 }
@@ -1306,7 +1317,10 @@ export class MapView {
       name: l.name, svgLayer: l.svgLayer || l.name, extents: l.extents || [],
     }));
     // 楼层列表（顶栏下拉与自动楼层共用同一份，避免两处各拼一套 key 对不上）
-    this.svgGroups = svgLayerGroups(svgText); // 底图里真实有的组（keep-with 叠加层、参考层靠它认）
+    this.svgGroups = [
+      ...svgLayerGroups(svgText),
+      ...(detail.layers || []).filter(layer => layer.image).map(layer => ({ name: layer.svgLayer })),
+    ]; // 底图里真实有的组（keep-with 叠加层、参考层靠它认）
     this.floors = this.#buildFloors();
     window.__viewDebug = {
       detailKey: detail.key,
@@ -1377,7 +1391,12 @@ export class MapView {
    */
   #buildFloors() {
     if (!this.tiles) return svgFloors(this.baseLayer, this.layers, this.svgGroups);
-    return orderFloors(this.tiles.layers.map((l) => ({ key: l.key, name: l.name, title: l.name, extents: l.extents })));
+    return orderFloors([
+      ...this.tiles.layers.map(l => ({ key: l.key, name: l.name, title: l.name, extents: l.extents })),
+      ...(this.detail.layers || []).filter(l => l.image).map(l => ({
+        key: l.svgLayer, name: l.name, title: l.name, extents: l.extents,
+      })),
+    ]);
   }
 
   /**
@@ -1474,9 +1493,30 @@ export class MapView {
   }
 
   #applyFloor() {
-    if (this.tiles) return this.#applyRasterFloor();
-    if (!this.baseSvg) return;
     const target = this.#resolveFloorLayer();
+    const imageLayer = this.detail.layers?.find(layer => layer.svgLayer === target && layer.image);
+    const base = this.tiles ? this.rasterRoot : this.baseSvg;
+    if (!base) return;
+    base.style.display = imageLayer ? 'none' : '';
+    const previousImage = this.worldG.querySelector('.floor-image');
+    if (imageLayer) {
+      if (previousImage?.getAttribute('data-floor') === target) return;
+      previousImage?.remove();
+      const image = document.createElementNS(NS, 'image');
+      const [start, end] = imageLayer.imageBounds.map(([x, z]) => this.proj.project(x, z));
+      image.setAttribute('class', 'floor-image');
+      image.setAttribute('data-floor', target);
+      image.setAttribute('href', 'app://data/maps/' + imageLayer.image);
+      image.setAttribute('x', String(start.x));
+      image.setAttribute('y', String(start.y));
+      image.setAttribute('width', String(end.x - start.x));
+      image.setAttribute('height', String(end.y - start.y));
+      image.setAttribute('preserveAspectRatio', 'none');
+      this.worldG.appendChild(image);
+      return;
+    }
+    previousImage?.remove();
+    if (this.tiles) return this.#applyRasterFloor();
     // 海关同时使用顶层 id 与 data-layer；统一切换顶层分组。
     const groups = Array.from(this.baseSvg.children).filter(c => c.localName === 'g');
     const context = upperFloorContext(this.detail?.key, target);
@@ -1894,7 +1934,7 @@ export class MapView {
     const trailFrag = document.createDocumentFragment();
     const frag = document.createDocumentFragment();
     const uiScale = Math.max(0.4, Math.min(3, this.markerScale || 1));
-    const scaleFactor = this.mini ? 1 : Math.max(0.3, this.view.scale / (this.refScale || this.view.scale || 1));
+    const scaleFactor = this.mini ? 1 : dampedMarkerZoom(this.view.scale / this.refScale, MAP_MARKER_ZOOM.player);
 
     for (const peer of this.peers) {
       if (!peer || !peer.pos) continue;
@@ -2841,7 +2881,7 @@ export class MapView {
         const p = this.proj.project(this.player.x, this.player.z);
         const s = this.#worldToScreen(p.x, p.y);
         // 玩家箭头也跟随缩放，同样用像素钳制（箭头约普通图标的一半大小）
-        const pScale = this.mini ? 1 : Math.max(0.3, this.view.scale / (this.refScale || this.view.scale || 1));
+        const pScale = this.mini ? 1 : dampedMarkerZoom(this.view.scale / this.refScale, MAP_MARKER_ZOOM.player);
         // 上下限也跟着倍率放大，否则放大后会被 markerMaxSize 的钳制吃掉、改了等于没改
         const size = Math.max(
           this.markerMinSize * 0.6 * PLAYER_ARROW_SCALE,
@@ -2900,15 +2940,9 @@ export class MapView {
     // 并随缩放轻微增长；下限保证整图视图仍可辨识）
     const ref = this.refScale || this.view.scale;
     const uiScale = Math.max(0.4, Math.min(3, this.markerScale || 1));
-    // 小地图：图标明显放大（原来固定 12px，在游戏里"跟蚂蚁一样"完全看不清），并跟随"标记大小"设置；
-    // 同时让图标随缩放**线性**变化（与地图缩放同比例：放大图标变大、缩小图标变小），
-    // 不再用主地图那种 0.2 次方的温和跟随——那样缩小时图标还是显得太大。
-    // 图标跟随地图缩放（线性），但最终像素尺寸由 markerMinSize/markerMaxSize 钳制：
-    // 缩小时图标不会小到看不见，放大看细节时图标也不会大到把地图挡完。
-    // 小地图额外放大 2 倍（窗口小、图标要更醒目）。
-    const sf = (this.mini
-      ? Math.max(0.1, this.view.scale / (ref || 1)) * 2
-      : Math.max(0.3, this.view.scale / (ref || 1))) * uiScale;
+    // 雷达继续以双倍倍率计算基础尺寸，主地图按图层计算屏幕视觉倍率。
+    const sf = Math.max(0.1, this.view.scale / ref) * 2 * uiScale;
+    const textScale = this.mini ? sf : uiScale * dampedMarkerZoom(this.view.scale / ref, MAP_MARKER_ZOOM.text);
     const miniLabeled = this.mini ? this.#miniLabelSet(markers) : null;
     const raidStatuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
     // 图钉优先的普通点先占位，再绘制任务标记与名称，最后才是其余普通点。
@@ -2960,14 +2994,17 @@ export class MapView {
       const baseSize = isBossGroup(m.group) ? 30 : (m.group.startsWith('loot:') ? 22 : 26);
       const rawSize = baseSize * (this.mini ? 1.12 : 1) * sf;
       const gScale = this.markerGroupScale(m.group);
-      const iconSize = Math.max(this.markerMinSize, Math.min(this.markerMaxSize, rawSize)) * gScale;
+      const baseline = Math.max(this.markerMinSize, Math.min(this.markerMaxSize, baseSize * uiScale));
+      const iconSize = (this.mini
+        ? Math.max(this.markerMinSize, Math.min(this.markerMaxSize, rawSize))
+        : baseline * dampedMarkerZoom(this.view.scale / (ref * DEFAULT_ZOOM_FACTOR), MAP_MARKER_ZOOM.icon)) * gScale;
       if (grid && !isLabelGroup(m.group)) {
         // Keep every exit and any specifically selected key. Thin secondary icons only
         // in overview, so adjacent points can be inspected individually at close zoom.
         const required = mapPriority(m) <= 1 || this.view.scale >= ref * 2.5 ||
           (m.group === 'wikiKey' && this.keyFilter?.size) || (m.group === 'wikiDoll' && this.dollCategories?.size);
         const side = icon ? iconSize + 2 : 12;
-        if (!grid.reserve(s.x, s.y, side, side, required, pin)) continue;
+        if (!grid.reserve(s.x, s.y, side, side, required, pin) && !m.group.startsWith('extract_')) continue;
       }
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'g');
       el.setAttribute('transform', `translate(${s.x} ${s.y})`);
@@ -2996,13 +3033,15 @@ export class MapView {
       let label = this.mini
         ? (miniLabeled && miniLabeled.has(m) ? shortText(m.shortLabel || m.label, 8) : null)
         : (this.#labelVisible(m) ? (m.shortLabel || m.label) : null);
-      const font = markerFontSize(this, m.group, sf, iconSize, baseSize);
-      const overview = grid && this.view.scale < ref * 1.25;
-      const fs = overview ? Math.min(13, font) : font;
-      if (overview && m.extractName) label = label && m.extractName;
+      const fs = markerFontSize(this, m.group, textScale, gScale);
+      const overview = !this.mini && this.view.scale < ref * MAP_MARKER_ZOOM.overview;
+      const isExtract = m.group.startsWith('extract_');
+      const secondary = m.group === 'wikiDoll' || m.group === 'loose' || m.group.startsWith('loot:');
+      if (overview && secondary && !pin) label = null;
       if (grid && label && icon) {
         const width = textWidth(label, fs) + 14;
-        if ((!pin && fs < 9) || !grid.reserve(s.x, s.y + iconSize / 2 + 1 + (fs + 6) / 2, width, fs + 6, false, pin)) label = null;
+        const fits = grid.reserve(s.x, s.y + iconSize / 2 + 1 + (fs + 6) / 2, width, fs + 6, isExtract, pin);
+        if (!isExtract && ((!pin && fs < 9) || !fits)) label = null;
       }
       if (icon) {
         const img = document.createElementNS(ns(), 'image');
@@ -3030,7 +3069,7 @@ export class MapView {
         const text = document.createElementNS(ns(), 'text');
         let fsLabel = (m.roomLabel
           ? roomLabelFontSize(this.view.scale, this.refScale, this.mini)
-          : mapLabelFontSize(sf, this.labelScale, this.mini, { min: this.markerMinSize, max: this.markerMaxSize })) * gScale;
+          : mapLabelFontSize(textScale, this.labelScale, this.mini, { min: this.markerMinSize, max: this.markerMaxSize })) * gScale;
         let roomLayout;
         if (m.roomLabel) {
           const widthPx = m.labelWidth ? metersToScreen(this.proj, m.x, m.z, m.labelWidth) * this.view.scale : Infinity;
@@ -3040,7 +3079,6 @@ export class MapView {
           text.setAttribute('dominant-baseline', 'central');
           el.setAttribute('pointer-events', 'none');
         }
-        if (overview && !m.roomLabel) fsLabel = Math.min(fsLabel, 15);
         if (grid && !grid.rotated(s.x, s.y - (m.roomLabel ? 0 : fsLabel * .5),
           textWidth(m.label, fsLabel) + 12, fsLabel + 9, roomLayout?.angle, pin)) continue;
         const style = mapLabelStyle(fsLabel);
@@ -3893,6 +3931,8 @@ export class MapView {
     return hit ? (hit.svgLayer || hit.name) : this.baseLayer;
   }
 
+  floorForMarker(marker) { return this.#markerFloorLayer(marker); }
+
   /** 构建当前地图的标记列表（含分组/坐标/颜色），并缓存计数供图例使用 */
   #buildMarkers() {
     const detail = this.detail;
@@ -3951,6 +3991,7 @@ export class MapView {
           conditionShort: e.conditionShort || null,    // 短标签（地图文字后面拼）
           isRandomExtract: e.isRandomExtract === true, // 不保证每局可用（信息卡挂红标签）
           extractIds: extractMarkerIds(e, rawExtracts),
+          wikiFloorLayer: e.wikiFloorLayer,
           extractName: e.name,                                  // 点开信息卡时按原名查表
           switchTo: swLink ? swLink.to : null,                  // 闸的世界坐标（没有就是 null）
           switchLabel: swLink ? swLink.label : null,

@@ -91,7 +91,7 @@ export function createRitualUI(api, host, render) {
     const base = plan ? `基准价 ${money(plan.baseSum)}${plan.over < 0 ? `（还差 ${money(-plan.over)}）` : ''}` : '';
     const cost = plan?.costSum == null ? '跳蚤成本不可用' : `跳蚤成本 ${money(plan.costSum)}`;
     UI.append(make('p', `${modeLabel} · ${affordability} · ${plan ? `${base} · ${cost} · ${plan.qty} 件 / ${MAX_ITEMS} 件` : '当前条件下没有达标方案'}`, 'ritual-summary'));
-    UI.append(make('p', '按基准价合计，跳蚤成本仅供采购参考。更换物品后需重新核算，时间和奖励以游戏为准。'));
+    UI.append(make('p', '按基准价合计，跳蚤成本按 24h 均价计算，缺失时使用当前最低价，两者均缺失时标为不可用。更换物品后需重新核算，时间和奖励以游戏为准。'));
     if (hasIncompatible) UI.append(make('p', '此方案含不可献祭的物品，可返回自动方案重新计算。', 'ritual-notice'));
     const status = make('p', notice, 'ritual-notice');
     status.setAttribute('role', 'status');
@@ -99,7 +99,7 @@ export function createRitualUI(api, host, render) {
     if (plan) {
       const table = make('table', '', 'ritual-table');
       const header = table.createTHead().insertRow();
-      for (const text of ['物品（点击复制跳蚤搜索词）', '数量', '基准单价', '基准小计', '跳蚤单价', '跳蚤小计', '']) header.append(make('th', text));
+      for (const text of ['物品（点击复制跳蚤搜索词）', '数量', '基准单价', '基准小计', '跳蚤单价（24h 均价优先）', '跳蚤小计', '']) header.append(make('th', text));
       const body = table.createTBody();
       for (const row of plan.items) {
         if (!matches(row.name)) continue;

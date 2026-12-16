@@ -69,7 +69,7 @@ test('调用点把图标大小设置传进去了，且不再写死 10/44', () =>
   const src = fs.readFileSync(VIEW, 'utf8');
   assert.doesNotMatch(src, /const min = mini \? 8 : 10;/, '又退回写死的下限了');
   assert.doesNotMatch(src, /const max = mini \? 26 : 44;/, '又退回写死的上限了');
-  assert.match(src, /mapLabelFontSize\(sf, this\.labelScale, this\.mini, \{ min: this\.markerMinSize, max: this\.markerMaxSize \}\)/,
+  assert.match(src, /mapLabelFontSize\(textScale, this\.labelScale, this\.mini, \{ min: this\.markerMinSize, max: this\.markerMaxSize \}\)/,
     '调用点没把图标大小设置传进去');
 });
 

@@ -38,7 +38,7 @@
     const record = item.p?.[mode];
     const base = Number(record?.base);
     const validPrice = n => Number.isSafeInteger(n) && n > 0;
-    const cost = [record?.last, record?.avg].find(validPrice);
+    const cost = [record?.avg, record?.last].find(validPrice);
     const minFlea = item.minFlea;
     const row = { id: item.id, name: item.name || item.nameEn || item.id, icon: item.icon, base, cost,
       offers: record?.offers ?? null };

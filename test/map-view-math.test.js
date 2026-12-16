@@ -14,13 +14,19 @@ const path = require('path');
 
 const dump = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'maps-dump.json'), 'utf8'));
 
-test('大地图撤离点字号跟随实际图标和文字倍率，普通点和雷达仍独立钳制', async () => {
-  const { markerFontSize } = await import('../renderer/common/map-view.js');
+test('主地图标记按图层阻尼缩放，撤离文字保留分组倍率', async () => {
+  const { markerFontSize, dampedMarkerZoom, MAP_MARKER_ZOOM } = await import('../renderer/common/map-view.js');
+  for (const profile of [MAP_MARKER_ZOOM.text, MAP_MARKER_ZOOM.icon, MAP_MARKER_ZOOM.player]) {
+    assert.equal(dampedMarkerZoom(1, profile), 1);
+    assert.equal(dampedMarkerZoom(1e-9, profile), profile.min);
+    assert.equal(dampedMarkerZoom(1e9, profile), profile.max);
+    assert.ok(dampedMarkerZoom(0.5, profile) > 0.5);
+  }
   const view = { markerMinSize: 9, markerMaxSize: 26, markerLabelScale: 1.25 };
-  assert.equal(markerFontSize(view, 'extract_pmc', 2, 26, 26), 15);
-  assert.equal(markerFontSize(view, 'extract_scav', 2, 52, 26), 30);
-  assert.equal(markerFontSize(view, 'loot:rare', 2, 52, 22), 15.6);
-  assert.equal(markerFontSize({ ...view, mini: true }, 'extract_pmc', 1, 52, 26), 12.5);
+  assert.equal(markerFontSize(view, 'extract_pmc', 1), 15);
+  assert.equal(markerFontSize(view, 'extract_scav', 1, 2), 30);
+  assert.equal(markerFontSize(view, 'loot:rare', 2), 15.6);
+  assert.equal(markerFontSize({ ...view, mini: true }, 'extract_pmc', 1), 12.5);
 });
 
 test('metersToScreen：所有地图都返回与 transform 一致的屏幕距离', async () => {

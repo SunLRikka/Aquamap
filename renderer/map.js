@@ -6,7 +6,7 @@ import { bindNameSchemes } from './common/name-schemes-ui.js';
 import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails } from './common/boss-wiki-details.js';
 'use strict';
 
-import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature } from './common/map-view.js';
+import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature, bossGroupKey } from './common/map-view.js';
 import { questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, showSettingsPage } from './common/settings-live.js';
@@ -281,6 +281,18 @@ async function init() {
     button.addEventListener('click', () => showSettingsPage(settingsDialog, button.dataset.settingsPage));
   }
   $('#btn-library').addEventListener('click', () => api.openLibrary({}));
+  $('#set-library-font-size').addEventListener('change', async event => {
+    const input = event.currentTarget;
+    const previous = state.cfg?.libraryFontSize ?? 14;
+    const size = input.valueAsNumber;
+    if (!input.validity.valid || !Number.isInteger(size) ||
+      (size > 14 && !confirm('超过推荐字号 14 px。继续增大可能导致列表名称自动换行、排版异常。仍要应用并保存吗？'))) {
+      input.value = previous;
+      return;
+    }
+    try { await api.setConfig({ libraryFontSize: size }); }
+    catch (error) { input.value = previous; alert(error.message); }
+  });
   $('#settings-player-status').addEventListener('click', () => {
     $('#settings-dialog').close();
     api.openLibrary({ tab: 'player-status' });
@@ -545,6 +557,7 @@ async function init() {
     // 只有当前图已经是目标图时才立刻聚焦，否则等状态推送把图装好（applyMainState 1b）。
     if (state.detail && state.detail.id === f.mapId) applyPendingFocus();
   });
+  api.onLibraryMapDetail(target => openLibraryMapDetail(target).catch(error => console.error('资料库定位失败', error)));
   api.onPricesUpdated(() => questInventory.refresh());
   const stopDollSync = api.onQuestInventoryChanged(message => {
     if (message?.mode === quest.progressMode) scheduleDollTracking();
@@ -1233,6 +1246,7 @@ function openSettings() {
   $('#set-marker-scale').value = c.markerScale ?? 1;
   $('#set-marker-min').value = c.markerMinSize ?? 9;
   $('#set-marker-max').value = c.markerMaxSize ?? 22;
+  $('#set-library-font-size').value = c.libraryFontSize ?? 14;
   $('#set-label-scale').value = c.labelScale ?? 1;
   if ($('#set-marker-label-scale')) $('#set-marker-label-scale').value = c.markerLabelScale ?? 1;
   $('#set-quest-opacity').value = quest.ui.opacity;
@@ -2679,9 +2693,7 @@ function renderFloorPicker() {
   const sel = $('#floor-select');
   const hint = $('#floor-hint');
   const layers = view.floors || [];
-  // 楼层选择器**永不消失**（用户 2026-11-25：「不要再让楼层选择消失了」）：
-  // 只有一层时也照常显示，只是没得选（下拉禁用、显示当前层名）。
-  wrap.classList.remove('hidden');
+  wrap.classList.toggle('hidden', layers.length <= 1);
   if (layers.length <= 1) {
     const only = layers[0];
     sel.disabled = true;
@@ -3289,6 +3301,39 @@ function openQuestCatalogItem(id) {
 }
 
 /** 点地图上的任务点 -> 详情卡 */
+async function openLibraryMapDetail(target) {
+  if (target.kind === 'task') {
+    await ensureQuestData();
+    const task = quest.dump?.tasks.find(entry => entry.id === target.id);
+    if (!task) { showQuestNotice('当前任务目录没有这项任务'); return; }
+    const model = questObjectiveModel(task, currentMapId());
+    const points = model.entries.flatMap(entry => entry.points.map(({ point }) => point));
+    const point = points.find(entry => entry.map === currentMapId()) || points.find(entry => state.maps.some(map => map.id === entry.map));
+    const mapId = point?.map || model.maps.find(entry => state.maps.some(map => map.id === entry.id))?.id;
+    if (mapId && currentMapId() !== mapId) await applyMainState(await api.gotoMap({ id: mapId }));
+    focusQuest(task.id, { fromLine: true });
+    if (point?.map === currentMapId()) {
+      focusWorld(point.x, point.z);
+      const entry = model.entries.find(objective => objective.points.some(candidate => candidate.point === point));
+      navigateQuestObjective(point.map, point, task, entry);
+    }
+    showQuestCard(task, point);
+    return;
+  }
+  if (currentMapId() !== target.mapId) {
+    await applyMainState(await api.gotoMap({ id: target.mapId }));
+  }
+  if (currentMapId() !== target.mapId) return;
+  const marker = view.markersOfGroup(bossGroupKey(target.id), true)[0] ||
+    view.markersOfGroup('cultist', true).find(entry => entry.boss === target.id);
+  if (!marker) { showQuestNotice('这张地图暂无该 BOSS 的可定位刷新点'); return; }
+  const floor = view.floorForMarker(marker);
+  if (view.floors.length > 1 && view.floors.some(entry => entry.key === floor)) pickFloor(floor);
+  focusWorld(marker.x, marker.z);
+  view.setQuestFocus({ x: marker.x, z: marker.z, label: marker.shortLabel });
+  showInfoCard(marker);
+}
+
 function showQuestCard(item, zone) {
   const card = $('#info-card');
   view.clearKeyLink(); // 同一张卡被任务详情顶掉了，钥匙连线跟着撤

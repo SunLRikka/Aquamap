@@ -3086,6 +3086,7 @@ function settingsDefaults() {
     showTrader: true,
     markerMinSize: 4,           // 图标最小像素（缩小时图标不低于此，避免看不见）
     markerMaxSize: 13,          // 图标最大像素（放大时图标不超过此，避免挡完地图）
+    libraryFontSize: 14,
     labelScale: 0.8,            // 地名文字大小乘数
     markerLabelScale: 1,        // 图标名字大小乘数（「SCAV营地（合作撤离点）」这种）
     // 图例开关的出厂值：跟着日常用法走 —— 默认只留"找东西用得上"的几类
@@ -3771,6 +3772,7 @@ function mergedDump() {
     // 还没 load（理论上不会：app:// 请求都发生在 load 之后）—— 退回老路，保证能用
     raw = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'maps-dump.json'), 'utf-8'));
     mapsData.applyOverlay(raw.maps, DATA_DIR);
+    mapsData.applyWoodsUnderground(raw.maps, DATA_DIR);
     mapsData.applyOverlay(raw.maps, DATA_DIR, 'custom_markers.json');
     mapsData.applyExtractFixes(raw.maps, DATA_DIR);
     mapsData.applyExtractConditions(raw.maps, DATA_DIR);
@@ -6258,14 +6260,23 @@ function openLibrary(opts) {
     else if (goto) libraryWin.webContents.send('library:goto', goto);
     return libraryWin;
   }
+  const { restoreLayout, rememberLayout } = require('./src/main-window-layout');
+  const limits = { minWidth: 940, minHeight: 600 };
+  const primary = screen.getPrimaryDisplay();
+  const restored = restoreLayout(settings.libraryLayout, screen.getAllDisplays(), primary, limits);
   libraryWin = new BrowserWindow({
-    width: 1240, height: 840, minWidth: 940, minHeight: 600,
+    width: Math.min(1240, primary.workArea.width), height: Math.min(840, primary.workArea.height),
+    ...restored, ...limits,
+    ...(process.platform === 'win32' ? { titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#101822', symbolColor: '#b8e5f0', height: 32 } } : {}),
     backgroundColor: '#0b0e13',
     title: '塔科夫资料库',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   pendingLibraryGoto = goto;
   const win = libraryWin;
+  if (restored && settings.libraryLayout.maximized) win.maximize();
+  rememberLayout(win, screen, layout => { settings.libraryLayout = layout; saveSettings(); });
   win.on('closed', () => {
     if (libraryWin === win) { libraryWin = null; pendingLibraryGoto = null; }
   });
@@ -7641,6 +7652,25 @@ function setupIpc() {
   // 从查价浮窗点「搜」也要把识别框一起收掉（用户："按下搜按钮并没有让识别框消失啊"）。
   // 主窗口自己的「在资料库中打开」走的是同一条路，浮窗没显示时这里无副作用。
   ipcMain.handle('library:open', (_e, opts) => { hideOcrPriceWin(); openLibrary(opts); return true; });
+  ipcMain.handle('library:open-map-detail', (event, target) => {
+    verifyLibrarySender(event);
+    if (!mainWin || mainWin.isDestroyed()) return false;
+    const send = payload => {
+      focusMainWindow();
+      if (mainWin.webContents.isLoading()) mainWin.webContents.once('did-finish-load', () => {
+        if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('library:map-detail', payload);
+      });
+      else mainWin.webContents.send('library:map-detail', payload);
+      return true;
+    };
+    if (target?.kind === 'task' && /^[a-f0-9]{24}$/i.test(target.id || '')) {
+      return send({ kind: 'task', id: target.id });
+    }
+    if (target?.kind !== 'boss' || !/^[a-z0-9_-]{1,80}$/i.test(target.id || '')) return false;
+    const detail = mapsData.getById(target.mapId);
+    if (!detail) return false;
+    return send({ kind: 'boss', id: target.id, mapId: detail.id });
+  });
   ipcMain.handle('player-progress:scan', scanTraderStatus);
   ipcMain.handle('player-progress:apply-scan', applyTraderStatusScan);
   ipcMain.handle('player-progress:get', (event, mode) => {
@@ -7717,6 +7747,10 @@ function setupIpc() {
     try { appLog(String(msg).slice(0, 400)); } catch {}
   });
   ipcMain.handle('config:set', (_e, patch) => {
+    if (Object.hasOwn(patch || {}, 'libraryFontSize')) {
+      const size = patch.libraryFontSize;
+      if (!Number.isInteger(size) || size < 12 || size > 40) throw new Error('Invalid library font size');
+    }
     if (Object.hasOwn(patch || {}, 'nameSchemes')) patch = { ...patch, nameSchemes: readNameSchemes(patch.nameSchemes) };
     if (Object.hasOwn(patch || {}, 'updateProxyAddress') && patch.updateProxyAddress) {
       updateCheck.proxyConfig('manual', patch.updateProxyAddress);

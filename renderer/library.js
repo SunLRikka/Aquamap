@@ -326,6 +326,9 @@ function collectionLevels() { return state.collection.hideoutLevels?.[state.coll
 
 // 位置等高频 state 广播不触发资料库 IO；只有模式或任务完成进度改变才刷新。
 function collectionStateChanged(st) {
+  if (Number.isInteger(st?.config?.libraryFontSize)) {
+    document.documentElement.style.setProperty('--library-font-size', st.config.libraryFontSize + 'px');
+  }
   let namesChanged = false;
   if (st?.config) {
     if (Object.hasOwn(st.config, 'nameSchemes') && state.nameSchemes !== st.config.nameSchemes) {
@@ -540,8 +543,11 @@ function wireImages(root) {
   for (const img of root.querySelectorAll('img')) {
     if (img.dataset.wired) continue;
     img.dataset.wired = '1';
-    img.addEventListener('error', function () { img.style.visibility = 'hidden'; });
-    if (img.complete && img.naturalWidth === 0) img.style.visibility = 'hidden';
+    const fallback = () => {
+      if (img.getAttribute('src') !== LIBRARY_PLACEHOLDER) img.src = LIBRARY_PLACEHOLDER;
+    };
+    img.addEventListener('error', fallback);
+    if (img.complete && img.naturalWidth === 0) fallback();
   }
 }
 function statGrid(pairs) {
@@ -560,9 +566,21 @@ function sellTableHtml(item) {
   for (const s of sells) html += '<tr><td>' + escapeHtml(traderName(s.t)) + '</td><td class="num">' + rub(s.p) + '</td></tr>';
   return html + '</tbody></table>';
 }
+const LIBRARY_PLACEHOLDER = 'app://renderer/common/item-placeholder.svg';
+
+function libraryIconHtml(src, cls = '') {
+  return '<img class="thumb ' + cls + '" loading="lazy" decoding="async" alt="" src="' + escapeHtml(src || LIBRARY_PLACEHOLDER) + '" />';
+}
+
 function itemIconHtml(it, cls) {
-  if (!it || !it.icon) return '<span class="thumb ' + (cls || '') + '"></span>';
-  return '<img class="thumb ' + (cls || '') + '" loading="lazy" alt="" src="app://data/item-icons/' + escapeHtml(it.icon) + '" />';
+  const file = it?.icon || (it?.id && itemById(it.id)?.icon);
+  return libraryIconHtml(/^[\w.-]+$/.test(file || '') ? 'app://data/item-icons/' + file : null, cls);
+}
+
+function itemNameHtml(item, name, short) {
+  return '<span class="library-item">' + itemIconHtml(item) +
+    '<span><span class="cell-name">' + escapeHtml(name) + '</span>' +
+    (short ? '<span class="cell-sub">' + escapeHtml(short) + '</span>' : '') + '</span></span>';
 }
 function fleaBlockHtml(item) {
   const q = priceRec(item, state.mode) || {};
@@ -918,7 +936,7 @@ function renderAmmo() {
   }
   const columns = [
     { key: 'name', label: '名称', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
-      return '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.a.short || '') + '</span>';
+      return itemNameHtml(r.a, r.name, r.a.short);
     } },
     { key: 'caliber', label: '口径', sortDir: 'asc', value: function (r) { return r.caliber; }, cell: function (r) { return escapeHtml(r.caliber); } },
     { key: 'pen', label: '穿透', sortDir: 'desc', align: 'num', value: function (r) { return r.pen; }, cell: function (r) { return num(r.pen); } },
@@ -954,7 +972,7 @@ function renderAmmo() {
 function showAmmoDetail(id) {
   const a = ((state.data.economy && state.data.economy.ammo) || []).filter(function (x) { return x.id === id; })[0];
   if (!a) { hideDetail(); return; }
-  let html = '<div class="detail-title"><div><div class="detail-name">' + escapeHtml(a.name) + '</div>' +
+  let html = '<div class="detail-title">' + itemIconHtml(a, 'big') + '<div><div class="detail-name">' + escapeHtml(a.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(a.short || '') + ' · ' + escapeHtml(caliberLabel(a.caliber)) + '</div>' +
     '<div class="detail-sub mono">' + escapeHtml(a.id) + '</div></div></div>';
   html += statGrid([
@@ -996,7 +1014,7 @@ function renderGear() {
   }
   const columns = [
     { key: 'name', label: '名称', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
-      return '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.g.short || '') + '</span>';
+      return itemNameHtml(r.g, r.name, r.g.short);
     } },
     { key: 'type', label: '类型', sortDir: 'asc', value: function (r) { return r.type; }, cell: function (r) { return escapeHtml(r.type); } },
     { key: 'cls', label: '防弹等级', sortDir: 'desc', align: 'num', value: function (r) { return r.cls; }, cell: function (r) { return r.cls == null ? '—' : 'Lv ' + r.cls; } },
@@ -1033,7 +1051,7 @@ function showGearDetail(id) {
   const g = ((state.data.economy && state.data.economy.gear) || []).filter(function (x) { return x.id === id; })[0];
   if (!g) { hideDetail(); return; }
   const zones = g.zones || [];
-  let html = '<div class="detail-title"><div><div class="detail-name">' + escapeHtml(g.name) + '</div>' +
+  let html = '<div class="detail-title">' + itemIconHtml(g, 'big') + '<div><div class="detail-name">' + escapeHtml(g.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(g.short || '') + ' · ' + escapeHtml(gearTypeOf(g).label) + '</div>' +
     '<div class="detail-sub mono">' + escapeHtml(g.id) + '</div></div></div>';
   html += statGrid([
@@ -1097,7 +1115,7 @@ function renderKeys() {
   }
   const columns = [
     { key: 'name', label: '名称', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
-      return '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.k.short || '') + '</span>';
+      return itemNameHtml(r.k, r.name, r.k.short);
     } },
     { key: 'maps', label: '使用地点', sortDir: 'asc', value: function (r) { return r.maps.length; }, cell: function (r) {
       if (!r.maps.length) return '<span class="cell-sub">—</span>';
@@ -1125,7 +1143,7 @@ function showKeyDetail(id) {
   if (!k) { hideDetail(); return; }
   const p = priceRec(k, state.mode) || {};
   const best = bestSell(k, state.mode);
-  let html = '<div class="detail-title"><div><div class="detail-name">' + escapeHtml(k.name) + '</div>' +
+  let html = '<div class="detail-title">' + itemIconHtml(k, 'big') + '<div><div class="detail-name">' + escapeHtml(k.name) + '</div>' +
     '<div class="detail-sub">' + escapeHtml(k.short || '') + '</div>' +
     '<div class="detail-sub mono">' + escapeHtml(k.id) + '</div></div></div>';
   html += statGrid([
@@ -1396,31 +1414,66 @@ function hideoutRemainingTotal() {
   return hideoutModules().reduce((sum, mod) => sum + hideoutModuleRemaining(mod), 0);
 }
 
+function hideoutIcon(mod, cls) {
+  return libraryIconHtml('app://data/hideout-icons/' + mod.id + '.webp', cls);
+}
+
+function hideoutBlocked(level, modules) {
+  const missingStation = level?.stationLevels?.some(req => {
+    const dependency = modules.get(req.station);
+    return dependency && hideoutCurrentLevel(dependency) < req.level;
+  });
+  if (missingStation) return true;
+  const stock = state.collection.inventory?.byMode?.[state.collection.mode] || {};
+  return level?.requirements?.some(req => {
+    const held = stock[req.item];
+    if (!held || req.item === RUB_ID) return false;
+    return (req.fir || req.foundInRaid ? held.fir : held.total) < req.count;
+  }) || false;
+}
+
 function renderHideout() {
   const q = queryTokens(state.q);
   const rows = [];
-  for (const mod of hideoutModules()) {
+  const modules = new Map(hideoutModules().map(mod => [mod.id, mod]));
+  const filter = state.filters.hideoutStatus || '';
+  for (const mod of modules.values()) {
     const nm = hideoutName(mod);
     if (q && !(matchText(nm, q) || matchText(mod.normalizedName, q))) continue;
     const levels = unfinishedLevels(mod, collectionLevels());
-    rows.push({ key: mod.normalizedName, mod, name: nm, levels: levels.length,
+    const status = !levels.length ? 'max' : hideoutBlocked(levels[0], modules) ? 'blocked' : 'available';
+    if (filter && (filter.startsWith('hide-') ? status === filter.slice(5) : status !== filter)) continue;
+    rows.push({ key: mod.normalizedName, mod, name: nm, status, levels: levels.length,
       current: hideoutCurrentLevel(mod), known: Object.hasOwn(collectionLevels(), mod.normalizedName),
       remaining: hideoutModuleRemaining(mod) });
   }
   const columns = [
     { key: 'name', label: '模块', sortDir: 'asc', value: r => r.name, cell: r =>
-      '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.mod.normalizedName) + '</span>' },
+      '<span class="library-item">' + hideoutIcon(r.mod) + '<span><span class="cell-name">' + escapeHtml(r.name) +
+      '</span><span class="cell-sub">' + escapeHtml(r.mod.normalizedName) + '</span></span></span>' },
+    { key: 'status', label: '状态', sortable: false, cell: r =>
+      ({ max: '已升满', blocked: '已记录的前置条件不足', available: '未发现已知缺项' })[r.status] },
     { key: 'current', label: '已保存等级', sortDir: 'desc', align: 'num', value: r => r.current,
       cell: r => r.known ? 'Lv ' + r.current : '<span class="muted">未识别（按 Lv 0）</span>' },
     { key: 'levels', label: '未建等级数', sortDir: 'desc', align: 'num', value: r => r.levels, cell: r => countText(r.levels) },
     { key: 'remaining', label: '剩余造价', sortDir: 'desc', align: 'num', value: r => r.remaining, cell: r => rub(r.remaining) },
   ];
   const tools = collectionTools('hideout', '剩余总造价 <b>' + rub(hideoutRemainingTotal()) + '</b> · ' +
-    escapeHtml(modeLabel(state.collection.mode)) + ' · 已建等级不计入');
+    escapeHtml(modeLabel(state.collection.mode)) + ' · 已建等级不计入') +
+    '<label>状态 ' + selectHtml('f-hideout-status', [
+      { value: 'max', label: '仅已升满' }, { value: 'blocked', label: '仅前置未满足' },
+      { value: 'hide-max', label: '隐藏已升满' }, { value: 'hide-blocked', label: '隐藏前置未满足' },
+    ], filter, '全部状态') + '</label>';
   renderList({ tabId: 'hideout', columns, rows, defaultSort: { key: 'remaining', dir: 'desc' }, tools,
     keyOf: r => r.key, selectedKey: state.sel.hideout, emptyText: '没有匹配的模块。',
     onSelect: r => { state.sel.hideout = r.key; showHideoutDetail(r.key); } });
-  if (state.sel.hideout) showHideoutDetail(state.sel.hideout);
+  $('#f-hideout-status')?.addEventListener('change', event => {
+    state.filters.hideoutStatus = event.currentTarget.value;
+    renderHideout();
+    $('#f-hideout-status')?.focus();
+  });
+  if (rows.some(r => r.key === state.sel.hideout)) showHideoutDetail(state.sel.hideout);
+  else hideDetail();
 }
 
 function showHideoutDetail(norm) {
@@ -1434,7 +1487,7 @@ function showHideoutDetail(norm) {
   for (let level = 0; level <= max; level++) {
     options += '<option value="' + level + '"' + (known && current === level ? ' selected' : '') + '>Lv ' + level + '</option>';
   }
-  let html = '<div class="detail-title"><div><div class="detail-name">' + escapeHtml(hideoutName(mod)) + '</div>' +
+  let html = '<div class="detail-title">' + hideoutIcon(mod, 'big') + '<div><div class="detail-name">' + escapeHtml(hideoutName(mod)) + '</div>' +
     '<div class="detail-sub">未建 ' + levels.length + ' 级 · 剩余造价 ' + rub(hideoutModuleRemaining(mod)) + '</div></div></div>' +
     '<label class="collection-level-picker">已保存等级 <select data-act="collection-level" data-module="' + escapeHtml(norm) + '">' + options + '</select></label>';
   if (!levels.length) html += '<div class="detail-note">已建满。</div>';
@@ -1497,6 +1550,8 @@ const UNLOCK_COLUMN = {
         content = '<button type="button" class="requirement-link" data-act="open-unlock" data-kind="' + type +
           '" data-id="' + escapeHtml(id) + '">' + content + '</button>';
       } else if (type === 'task' && /^[a-f0-9]{24}$/i.test(id)) {
+        content = '<button type="button" class="requirement-link" data-act="map-detail" data-kind="task" data-id="' +
+          escapeHtml(id) + '">' + content + ' ↗</button>';
         content += wikiButtonsHtml({ type: 'task', id, en: state.data.quests?.tasks?.find(task => task.id === id)?.wiki }, 'requirement-link');
       }
       return '<li>' + content + '</li>';
@@ -1520,14 +1575,14 @@ function matsText(list) {
   if (!list || !list.length) return '<span class="muted">无</span>';
   let html = '';
   for (const m of list) {
-    html += '<span class="tag">' + escapeHtml(m.name) + ' ×' + countText(m.count) + (m.tool ? ' <span class="muted">（工具）</span>' : '') + '</span>';
+    html += '<span class="tag">' + itemIconHtml(m.item) + escapeHtml(m.name) + ' ×' + countText(m.count) + (m.tool ? ' <span class="muted">（工具）</span>' : '') + '</span>';
   }
   return html;
 }
 function namesText(list) {
   if (!list || !list.length) return '<span class="muted">无</span>';
   let html = '';
-  for (const r of list) html += '<span class="cell-name">' + escapeHtml(r.name) + '</span>';
+  for (const r of list) html += itemNameHtml(r.item, r.name);
   return html;
 }
 function countsText(list) {
@@ -1555,7 +1610,7 @@ function renderCraft() {
       const unit = priceById(r.item, state.mode);
       // 工具不消耗，只占设施槽位：算进"材料成本"会凭空抬高成本、压低利润
       if (!r.tool) cost += unit * (r.count || 0);
-      mats.push({ name: it ? it.name : r.item, count: r.count, tool: !!r.tool });
+      mats.push({ item: it, name: it ? it.name : r.item, count: r.count, tool: !!r.tool });
     }
     let value = 0;
     const rewards = [];
@@ -1563,7 +1618,7 @@ function renderCraft() {
       const it = itemById(r.item);
       const unit = priceById(r.item, state.mode);
       value += unit * (r.count || 0);
-      rewards.push({ name: it ? it.name : r.item, count: r.count });
+      rewards.push({ item: it, name: it ? it.name : r.item, count: r.count });
     }
     const hours = (c.duration || 0) / 3600;
     const profit = value - cost;
@@ -1630,7 +1685,7 @@ function renderBarter() {
       const it = itemById(r.item);
       const unit = priceById(r.item, state.mode);
       cost += unit * (r.count || 0);
-      mats.push({ name: it ? it.name : r.item, count: r.count, tool: false });
+      mats.push({ item: it, name: it ? it.name : r.item, count: r.count, tool: false });
     }
     let value = 0;
     const rewards = [];
@@ -1638,7 +1693,7 @@ function renderBarter() {
       const it = itemById(r.item);
       const unit = priceById(r.item, state.mode);
       value += unit * (r.count || 0);
-      rewards.push({ name: it ? it.name : r.item, count: r.count });
+      rewards.push({ item: it, name: it ? it.name : r.item, count: r.count });
     }
     const profit = value - cost;
     const trader = traderName(b.traderId || b.trader);
@@ -1711,7 +1766,7 @@ function renderResale() {
   }
   const columns = [
     { key: 'name', label: '物品', sortDir: 'asc', value: function (r) { return r.name; }, cell: function (r) {
-      return '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.it.short || '') + '</span>';
+      return itemNameHtml(r.it, r.name, r.it.short);
     } },
     { key: 'trader', label: '买入商人', sortDir: 'asc', value: r => r.trader, cell: r => traderOfferCell(r, state.offerContext) },
     { key: 'level', label: '所需等级', sortDir: 'desc', align: 'num', value: r => r.level,
@@ -1762,7 +1817,9 @@ function renderBoss() {
       if (!r.maps.length) return '<span class="muted">无地图数据</span>';
       let html = '';
       for (const m of r.maps) {
-        html += '<span class="tag">' + escapeHtml(globalThis.AquaDisplayNames.mapName(m.mapId, m.mapName, m.mapKey) || m.mapId) + ' <b>' + pctInt(m.spawnChance) + '</b></span>';
+        html += '<button type="button" class="tag requirement-link" data-act="map-detail" data-kind="boss" data-map="' +
+          escapeHtml(m.mapId) + '" data-id="' + escapeHtml(r.b.normalizedName || r.b.id) + '" title="在地图上查看 BOSS">' +
+          escapeHtml(globalThis.AquaDisplayNames.mapName(m.mapId, m.mapName, m.mapKey) || m.mapId) + ' <b>' + pctInt(m.spawnChance) + '</b> ↗</button>';
       }
       return html;
     } },
@@ -1848,7 +1905,7 @@ function renderCollect() {
       '<input type="checkbox" data-act="check-collect" data-item="' + escapeHtml(r.key) + '"' + (r.collected ? ' checked' : '') +
       ' title="手动覆盖勾选；在详情中恢复自动判断" />' + (r.override !== null ? '<span class="cell-sub">手动</span>' : '') },
     { key: 'name', label: '物品', sortDir: 'asc', value: r => r.name, cell: r =>
-      '<span class="cell-name">' + escapeHtml(r.name) + '</span><span class="cell-sub">' + escapeHtml(r.it?.short || '') + '</span>' },
+      itemNameHtml(r.it, r.name, r.it?.short) },
     { key: 'taskCount', label: '任务需要', sortDir: 'desc', align: 'num', value: r => r.taskCount, cell: r => countText(r.taskCount) },
     { key: 'taskText', label: '需要任务', sortable: false, cell: r => r.taskText ? escapeHtml(r.taskText) : '<span class="muted">—</span>' },
     { key: 'hideoutCount', label: '藏身处需要', sortDir: 'desc', align: 'num', value: r => r.hideoutCount, cell: r => countText(r.hideoutCount) },
@@ -2003,7 +2060,7 @@ function renderTraitSection(title, cat, q) {
     const cls = 'trait-card' + (selected ? ' selected' : '') + (conflict ? ' blocked' : '');
     cards += '<button type="button" class="' + cls + '" data-act="toggle-trait" data-id="' + escapeHtml(t.id) + '"' +
       (conflict ? ' title="与「' + escapeHtml(conflict) + '」冲突：先取消那一个"' : '') + '>' +
-      '<span class="trait-name">' + escapeHtml(t.name) + '</span>' +
+      libraryIconHtml('app://data/trait-icons/' + t.id + '.webp') + '<span class="trait-name">' + escapeHtml(t.name) + '</span>' +
       '<span class="trait-points">' + (toNum(t.points) == null ? '—' : t.points) + ' 点</span>' +
       (selected ? '<span class="trait-tag">已选</span>' : '') +
       (conflict ? '<span class="trait-tag warn">与 ' + escapeHtml(conflict) + ' 冲突</span>' : '') +
@@ -2478,6 +2535,13 @@ function wireChrome() {
     const el = e.target.closest('[data-act]');
     if (!el) return;
     const act = el.getAttribute('data-act');
+    if (act === 'map-detail') {
+      e.preventDefault();
+      api.openLibraryMapDetail({ kind: el.dataset.kind, id: el.dataset.id, mapId: el.dataset.map })
+        .then(ok => { if (!ok) alert('无法打开主地图上的详情'); })
+        .catch(error => alert(error.message));
+      return;
+    }
     if (act === 'close-detail') hideDetail();
     else if (act === 'open-url') {
       e.preventDefault();

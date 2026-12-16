@@ -174,9 +174,9 @@ jobs:
             for f in dist/*.delta; do if [[ -f "$f" ]]; then cp "$f" release/; fi; done
           fi
           # 修复版本必须从上一正式版生成并重建验证增量，避免再次只发布全量。
-          if [[ "${{ steps.ver.outputs.publish }}" == true && "${{ steps.ver.outputs.version }}" == 3.3.5 ]]; then
-            if [[ ! -s release/SunMap-3.3.4-to-3.3.5-win-x64.delta ]]; then
-              echo "::error::v3.3.5 is missing the verified delta from v3.3.4"
+          if [[ "${{ steps.ver.outputs.publish }}" == true && "${{ steps.ver.outputs.version }}" == 3.3.6 ]]; then
+            if [[ ! -s release/SunMap-3.3.5-to-3.3.6-win-x64.delta ]]; then
+              echo "::error::v3.3.6 is missing the verified delta from v3.3.5"
               exit 1
             fi
           fi

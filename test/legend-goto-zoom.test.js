@@ -71,7 +71,7 @@ test('倍率乘到图标尺寸上（全局「标记大小」× 单类倍率）',
   assert.match(mv, /setMarkerGroupScales\(map\) \{/, '没有 setMarkerGroupScales');
   assert.match(mv, /markerGroupScale\(groupKey\) \{/, '没有查询单类倍率的方法');
   assert.match(mv, /const gScale = this\.markerGroupScale\(m\.group\);/, '图标尺寸没有乘单类倍率');
-  assert.match(mv, /min\(this\.markerMaxSize, rawSize\)\) \* gScale/, '倍率没乘在钳制之后的尺寸上');
+  assert.match(mv, /baseline \* dampedMarkerZoom\([^\n]*\)\) \* gScale/, '倍率没乘在钳制之后的尺寸上');
   assert.match(mv, /mapLabelFontSize\([^)]*\)\) \* gScale/, '地名文字也要跟着放大');
 });
 

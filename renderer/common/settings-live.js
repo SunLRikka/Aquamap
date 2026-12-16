@@ -124,6 +124,7 @@ export const LIVE_FIELDS = [
 
 /** 设置页里"只做事、不写配置"的控件（选了目录、打开文件夹、按下按键捕获…） */
 export const LIVE_ACTIONS = [
+  '#set-library-font-size', // 超过推荐值时由设置页确认后保存。
   '#name-entry-add', '#name-scheme-save', '#name-scheme-import', '#name-scheme-export', '#name-scheme-delete',
   '#set-logs-pick', '#set-logs-open', '#set-shots-pick', '#set-shots-open',
   '#set-ocr-capture', '#quest-reset', '#story-reset',

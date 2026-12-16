@@ -116,6 +116,8 @@ contextBridge.exposeInMainWorld('api', {
   },
   // 资料库窗口（物品/价格/弹药/藏身处/制作/交换/BOSS…）：tab/id 用来直接跳转
   openLibrary: (opts) => ipcRenderer.invoke('library:open', opts),
+  openLibraryMapDetail: target => ipcRenderer.invoke('library:open-map-detail', target),
+  onLibraryMapDetail: cb => ipcRenderer.on('library:map-detail', (_event, target) => cb(target)),
   libraryCollectionState: () => ipcRenderer.invoke('library:collection-state'),
   getProgressContext: (mode) => ipcRenderer.invoke('player-progress:get', mode),
   recognizeTraderStatus: token => ipcRenderer.invoke('player-progress:scan', token),

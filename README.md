@@ -12,6 +12,8 @@
 
 **[下载 Windows 免安装版](https://github.com/SunLRikka/SunMap/releases/latest)** · [更新与迁移](#更新与迁移) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/SunLRikka/SunMap/issues)
 
+资料库支持单独调节字号，默认 14 px。制作解锁条件可打开任务详情，BOSS 页可按刷新地图定位。森林的地下 1 层可在楼层菜单中选择。
+
 ## 第一局，先找到自己
 
 <img align="right" src="renderer/guides/camera.png" width="108" alt="林瞳阳举起相机">

@@ -1,0 +1,14 @@
+{
+  "name": "Basement",
+  "svgLayer": "Woods_Underground",
+  "image": "Woods-Underground.svg",
+  "source": "https://www.eftarkov.com/map/5704e3c2d2720bac5b8b4567",
+  "imageBounds": [[601.242, -926.212], [-804.683, 484.912]],
+  "exits": ["Scav地堡", "ZB-014", "ZB-016"],
+  "extents": [
+    { "bounds": [[[209, -722], [235, -698]]], "height": [16, 21] },
+    { "bounds": [[[435, 48], [464, 80]]], "height": [-18, -10] },
+    { "bounds": [[[-294, -430], [-258, -398]]], "height": [-22, -11] },
+    { "bounds": [[[-405, 0], [-379, 29]]], "height": [0, 5] }
+  ]
+}

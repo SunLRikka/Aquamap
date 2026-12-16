@@ -299,11 +299,27 @@ function applyMapFixes(maps) {
   return fixed;
 }
 
+function applyWoodsUnderground(maps, dataRoot) {
+  const file = path.join(dataRoot, 'woods-underground.json');
+  if (!fs.existsSync(file)) return;
+  const layer = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const { detail } of maps) {
+    if (detail?.key !== 'woods') continue;
+    detail.layers ||= [];
+    if (detail.layers.some(entry => entry.svgLayer === layer.svgLayer)) continue;
+    detail.layers.push(layer);
+    for (const exit of detail.extracts || []) {
+      if (layer.exits.includes(exit?.name)) exit.wikiFloorLayer = layer.svgLayer;
+    }
+  }
+}
+
 function load(dumpPath, opts = {}) {
   const raw = JSON.parse(fs.readFileSync(dumpPath, 'utf-8'));
   const maps = raw.maps;
   const dataRoot = opts.dataRoot || path.dirname(dumpPath);
   const manual = applyOverlay(maps, dataRoot, opts.overlayPath || OVERLAY_FILE);
+  applyWoodsUnderground(maps, dataRoot);
   applyOverlay(maps, dataRoot, 'custom_markers.json');
   // 上游 dump 的硬伤修正（transform 写错这种，没有独立修正文件）
   applyMapFixes(maps);
@@ -620,4 +636,4 @@ function bossStats() {
   return DATA ? DATA.bosses : null;
 }
 
-module.exports = { load, get, getById, getByKey, getVariantByKey, getByRaidCode, findByName, listMaps, applyOverlay, applyExtractFixes, applyFloorFixes, applyExtractConditions, applyBossOverlay, applyBossFixes, applyBossPoints, manualStats, extractFixStats, floorFixStats, conditionsStats, bossStats, bossFixStats, isVariantMap, OVERLAY_FILE, EXTRACT_FIXES_FILE, FLOOR_FIXES_FILE, BOSS_LIVE_FILE, BOSS_FIXES_FILE };
+module.exports = { load, applyWoodsUnderground, get, getById, getByKey, getVariantByKey, getByRaidCode, findByName, listMaps, applyOverlay, applyExtractFixes, applyFloorFixes, applyExtractConditions, applyBossOverlay, applyBossFixes, applyBossPoints, manualStats, extractFixStats, floorFixStats, conditionsStats, bossStats, bossFixStats, isVariantMap, OVERLAY_FILE, EXTRACT_FIXES_FILE, FLOOR_FIXES_FILE, BOSS_LIVE_FILE, BOSS_FIXES_FILE };

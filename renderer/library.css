@@ -19,10 +19,29 @@
   --red: #f87171;
 }
 html, body { height: 100%; }
+.library-title-strip {
+  height: env(titlebar-area-height, 0px);
+  flex: 0 0 auto;
+  overflow: hidden;
+  padding-inline: 12px;
+  line-height: env(titlebar-area-height, 0px);
+  background: #101822;
+  color: #d4edf3;
+  font-weight: 600;
+  -webkit-app-region: drag;
+  width: env(titlebar-area-width, 100%);
+}
+/* 当前快照按 Segoe UI / 微软雅黑测得最长名称在 14px 约 453px。 */
+.lib-table .cell-name { width: max-content; max-width: 456px; overflow-wrap: anywhere; }
+.lib-table .library-item > span { min-width: 0; }
+.library-item { display: flex; align-items: center; gap: 6px; }
+.library-item .thumb, .tag .thumb { flex: none; }
+.tag .thumb { vertical-align: middle; width: 20px; height: 20px; margin-inline-end: 4px; }
+.missing-unlocks li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 body {
   display: flex; flex-direction: column;
   background: var(--bg); color: var(--text);
-  font: 13px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+  font: calc(var(--library-font-size, 14px) + 1px)/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
   overflow: hidden;
 }
 
@@ -106,7 +125,7 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .list-summary { font-size: 12px; color: var(--muted); }
 .table-wrap { flex: 1; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); min-height: 0; }
 
-.lib-table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.lib-table { border-collapse: collapse; width: 100%; font-size: var(--library-font-size, 14px); }
 .lib-table thead th {
   position: sticky; top: 0; z-index: 1;
   background: var(--panel2); color: var(--muted); font-weight: 600;
@@ -182,7 +201,7 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .detail-close { padding: 1px 8px; }
 .detail-body { flex: 1; overflow: auto; padding: 8px 10px 12px; }
 .detail-title { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
-.detail-name { font-size: 15px; font-weight: 600; }
+.detail-name { font-size: calc(var(--library-font-size, 14px) + 3px); font-weight: 600; }
 .detail-sub { color: var(--muted); font-size: 11px; }
 .mono { font-family: Consolas, "Courier New", monospace; }
 .detail-body h4 {
