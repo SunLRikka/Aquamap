@@ -12,6 +12,11 @@ const fs = require('fs');
 const path = require('path');
 const { SESSION_DIR_RE } = require('./constants');
 const { parseLogLine } = require('./parsers');
+const { RaidStallAlerts } = require('./raid-stall-alerts');
+
+const APPLICATION_LOG = /(?:^| )application_\d+\.log$/i;
+const WATCHED_LOG = /(?:^| )(?:application|errors)(?:_\d+)?\.log$/i;
+const LOG_TIMESTAMP = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?)[| ]/;
 
 const POLL_INTERVAL = 700; // ms
 const BACKFILL_BYTES = 2 * 1024 * 1024; // 启动时回补解析的字节数
@@ -32,6 +37,8 @@ class LogWatcher {
     this.buffers = new Map(); // 文件名 -> 残余半行
     this.timer = null;
     this.started = false;
+    this.stallAlerts = new RaidStallAlerts();
+    this.startedAt = 0;
     this.needSync = null; // 切换会话后需要回扫定位当前地图的目录
     this.sawMapEvent = false; // 回补窗口里是否已经解析出地图行
     this.dirCache = null; // { mtimeMs, list }：根目录 mtime 没变就复用会话列表
@@ -39,8 +46,10 @@ class LogWatcher {
 
   start() {
     if (this.timer) return;
-    this.scan(false);
-    this.timer = setInterval(() => this.scan(true), POLL_INTERVAL);
+    this.startedAt = Date.now();
+    this.stallAlerts.reset();
+    this.scan();
+    this.timer = setInterval(() => this.scan(), POLL_INTERVAL);
     this.started = true;
     this.onStatus({
       state: 'watching',
@@ -58,6 +67,7 @@ class LogWatcher {
       this.tails.delete(name);
     }
     this.started = false;
+    this.buffers.clear();
   }
 
   setRoot(root) {
@@ -95,7 +105,7 @@ class LogWatcher {
     return out;
   }
 
-  scan(fileChanged) {
+  scan() {
     const dirs = this.sessionDirs();
     if (dirs.length === 0) {
       if (this.currentDir) {
@@ -112,7 +122,8 @@ class LogWatcher {
       // 切换会话：关闭旧尾巴，打开最新会话（回补最近 2MB 历史）
       this.closeTails();
       this.currentDir = latest;
-      this.openSession(latest, true);
+      this.stallAlerts.reset();
+      this.openMissing(latest, true);
       this.needSync = latest.full;
       this.sawMapEvent = false;
       this.onStatus({ state: 'watching', root: this.root, session: latest.name, version: latest.version });
@@ -122,7 +133,7 @@ class LogWatcher {
     // openSession 只在"切换会话"那一次调用，扑空的话这个会话就永远没有尾巴 ——
     // 表现就是"进了图却不切图、定位也不动"。所以每次轮询都把新出现的日志文件补开。
     this.openMissing(this.currentDir);
-    this.readTails(fileChanged);
+    this.readTails();
     // 回补窗口里没解析出任何地图行时才做回扫：
     // 窗口是文件尾部，只要窗口里有一条地图行，那它必然就是最后一条，不需要再扫。
     if (this.needSync && !this.sawMapEvent) {
@@ -134,70 +145,36 @@ class LogWatcher {
     }
   }
 
-  openSession(dir, backfill) {
-    if (!fs.existsSync(dir.full)) return;
-    const files = fs
-      .readdirSync(dir.full)
-      .filter((n) => /(?:^| )application_\d+\.log$/i.test(n))
-      .sort((a, b) => a.localeCompare(b));
-    for (const name of files) {
-      const full = path.join(dir.full, name);
-      let pos = 0;
-      if (backfill) {
-        try {
-          const size = fs.statSync(full).size;
-          pos = Math.max(0, size - BACKFILL_BYTES);
-        } catch {}
-      }
-      try {
-        const fd = fs.openSync(full, 'r');
-        this.tails.set(name, { full, fd, pos });
-        this.buffers.set(name, '');
-      } catch (e) {
-        this.onStatus({ state: 'error', message: `open ${full}: ${e.message}` });
-      }
-    }
-  }
-
-  /**
-   * 补开会话目录里"后出现"的 application_*.log。
-   * @param {object|null} dir 当前会话目录
-   * @returns {boolean} 是否补开了新文件
-   */
-  openMissing(dir) {
-    if (!dir) return false;
+  openMissing(dir, backfill = false) {
+    if (!dir) return;
     let files;
     try {
-      files = fs.readdirSync(dir.full).filter((n) => /(?:^| )application_\d+\.log$/i.test(n));
+      files = fs.readdirSync(dir.full).filter(name => WATCHED_LOG.test(name)).sort();
     } catch {
-      return false;
+      return;
     }
-    let added = false;
     for (const name of files) {
       if (this.tails.has(name)) continue;
       const full = path.join(dir.full, name);
-      // 从**末尾**开始跟：这个文件是"刚出现"的，里面的历史进图行不该再重放一遍
-      // （重放会把地图抢回上一张图，还会和界面联动成死循环）。
-      // 当前在哪张图交给 syncLastMap 只报"最后一条地图行"。
-      let pos = 0;
       try {
-        pos = fs.statSync(full).size;
-      } catch {}
-      try {
+        const stat = fs.statSync(full);
+        const application = APPLICATION_LOG.test(name);
+        const liveFrom = !this.started || stat.birthtimeMs < this.startedAt ? stat.size : 0;
+        const mapFrom = backfill && application ? Math.max(0, stat.size - BACKFILL_BYTES) : stat.size;
+        // Read one byte before the live boundary to recognize an unfinished historical line.
+        const phaseFrom = !this.started && application ? Math.max(0, stat.size - BACKFILL_BYTES) : liveFrom;
+        const pos = Math.min(Math.max(0, liveFrom - 1), mapFrom, phaseFrom);
         const fd = fs.openSync(full, 'r');
-        this.tails.set(name, { full, fd, pos });
-        this.buffers.set(name, '');
-        added = true;
+        this.tails.set(name, { full, fd, pos, liveFrom, mapFrom, application, at: null });
+        this.buffers.set(name, Buffer.alloc(0));
+        if (application) {
+          this.needSync = dir.full;
+          this.sawMapEvent = false;
+        }
       } catch (e) {
-        this.onStatus({ state: 'error', message: `open ${full}: ${e.message}` });
+        this.onStatus({ state: 'error', message: full + ': ' + e.message });
       }
     }
-    if (added) {
-      // 补开的文件里可能已经有进图行了（轮到这次轮询时文件已经写了一截）：回扫兜底
-      this.needSync = dir.full;
-      this.sawMapEvent = false;
-    }
-    return added;
   }
 
   closeTails() {
@@ -247,30 +224,42 @@ class LogWatcher {
     if (best) this.onEvent(best);
   }
 
-  readTails(fileChanged) {
+  readTails() {
+    const records = [];
+    const now = Date.now();
     for (const [name, t] of this.tails) {
-      let st;
-      try { st = fs.statSync(t.full); } catch { continue; }
-      if (st.size < t.pos) {
-        // 文件被截断/轮转
+      let size;
+      try { size = fs.fstatSync(t.fd).size; } catch { continue; }
+      if (size < t.pos) {
         t.pos = 0;
-        this.buffers.set(name, '');
+        t.liveFrom = 0;
+        t.mapFrom = 0;
+        t.at = null;
+        this.buffers.set(name, Buffer.alloc(0));
       }
-      if (st.size <= t.pos) continue;
-      const readLen = Math.min(st.size - t.pos, 512 * 1024);
+      if (size <= t.pos) continue;
+      const readLen = Math.min(size - t.pos, 512 * 1024);
       const buf = Buffer.alloc(readLen);
-      const n = fs.readSync(t.fd, buf, 0, readLen, t.pos);
+      let n;
+      try { n = fs.readSync(t.fd, buf, 0, readLen, t.pos); } catch { continue; }
       if (n <= 0) continue;
+      const pending = this.buffers.get(name);
+      const start = t.pos - pending.length;
       t.pos += n;
-      let text = this.buffers.get(name) + buf.toString('utf8', 0, n);
-      const lines = text.split('\n');
-      text = lines.pop();
-      this.buffers.set(name, text);
-      for (const line of lines) {
+      const bytes = Buffer.concat([pending, buf.subarray(0, n)]);
+      let offset = 0;
+      for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, offset)) {
+        const live = start + offset >= t.liveFrom;
+        const reportMap = t.application && start + offset >= t.mapFrom;
+        const line = bytes.toString('utf8', offset, end);
+        offset = end + 1;
         if (!line.trim()) continue;
-        const ev = parseLogLine(line);
-        if (!ev) continue;
-        // 认不出来的地图在这里报上去（只会写进诊断日志），下次遇到新版本改名的图能直接看到
+        const ev = t.application ? parseLogLine(line) : null;
+        const stamp = line.match(LOG_TIMESTAMP)?.[1];
+        if (stamp) t.at = Date.parse(stamp.replace(' ', 'T'));
+        const at = ev?.ts ?? (Number.isFinite(t.at) ? t.at : now);
+        if (ev || live) records.push({ line, ev, at, live });
+        if (!ev || !reportMap) continue;
         if (ev.type === 'scene-preset' && !ev.raidCode) {
           this.onStatus({ state: 'unknown-map', bundle: ev.bundle, rcid: ev.rcid, sample: line.trim().slice(0, 200) });
         }
@@ -279,8 +268,16 @@ class LogWatcher {
         }
         this.onEvent(ev);
       }
+      this.buffers.set(name, bytes.subarray(offset));
+    }
+    // A single poll can contain a phase transition and an exception from another file.
+    records.sort((a, b) => a.at - b.at);
+    for (const { line, ev, at, live } of records) {
+      const alert = this.stallAlerts.feed(line, ev, at, live);
+      if (alert) this.onEvent(alert);
     }
   }
+
 }
 
 /**

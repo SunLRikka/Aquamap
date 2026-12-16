@@ -30,10 +30,18 @@ const floorMappings = {
   [labyrinth]: { '1': { layer: '__base__', y: 1.25 } },
   [icebreaker]: { '1': { layer: 'Infirmary', y: 19.46 }, '3': { layer: 'Gym/Canteen', y: 24.84 }, '4': { layer: 'Accommodation (lower)', y: 27.54 }, '9': { layer: 'Bridge', y: 42.2 } },
   '5b0fc42d86f7744a585f9105': { '1': { layer: '__base__', y: 0 } },
-  '5714dc692459777137212e12': { '1': { layer: 'Ground_Level', y: 0 }, '2': { layer: 'Second_Floor', y: 4 } },
+  '5714dc692459777137212e12': {
+    '-1': { layer: 'Underground_Level', y: -5, extentY: true }, '1': { layer: 'Ground_Level', y: 0 },
+    '2': { layer: 'Second_Floor', y: 4, extentY: true }, '3': { layer: 'Third_Floor', y: 8, extentY: true },
+    '4': { layer: 'Fourth_Floor', y: 12, extentY: true }, '5': { layer: 'Fifth_Floor', y: 16, extentY: true },
+  },
   '56f40101d2720b2a4d8b45d6': { '-1': { layer: 'Underground_Level', y: -4 }, '1': { layer: 'Ground_Level', y: 0 }, '2': { layer: 'Second_Floor', y: 4, extentY: true }, '3': { layer: 'Third_Floor', y: 8, extentY: true } },
   '5714dbc024597771384a510d': { '1': { layer: 'Ground_Level', y: 22.49 }, '2': { layer: 'First_Floor', y: 28.12 }, '3': { layer: 'Second_Floor', y: 37.6 } },
-  '5704e5fad2720bc05b8b4567': { '3': { layer: 'Third_Floor', y: 8, extentY: true } },
+  '5704e5fad2720bc05b8b4567': {
+    '-1': { layer: 'Bunkers', y: -5, extentY: true }, '1': { layer: 'Ground_Level', y: 0 },
+    '2': { layer: 'Second_Floor', y: 4, extentY: true }, '3': { layer: 'Third_Floor', y: 8, extentY: true },
+    '4': { layer: 'Fourth_Floor', y: 12, extentY: true }, '5': { layer: 'Fifth_Floor', y: 16, extentY: true },
+  },
   [groundZero]: {
     '-1': { layer: 'Underground_Level', y: 13.5 },
     '1': { layer: 'Ground_Level', y: 24.5 },
@@ -277,7 +285,7 @@ function calibrate(detail, config) {
   return { transform: fit(anchors, affine), validation, candidateCount };
 }
 
-function convert(detail, config, sourceRooms = []) {
+function convert(detail, config, sourceRooms = [], { dollsOnly = false } = {}) {
   const floors = floorMappings[detail.id];
   if (!floors || config.mapId !== detail.id) throw new Error('Unverified map/floor mapping');
   const dimensions = new Set(config.floors.map(f => f.width + 'x' + f.height));
@@ -291,6 +299,8 @@ function convert(detail, config, sourceRooms = []) {
   const references = addedMaps.includes(detail.id) ? axisAnchors(detail, config) : [];
   for (const marker of config.markers) {
     const category = String(marker.category_path);
+    const doll = /塔科夫玩偶|限定玩偶刷点/.test(category);
+    if (dollsOnly && !doll) continue;
     const extraCategory = detail.id === labyrinth && (category.startsWith('限定玩偶刷点') || category.endsWith('钥匙刷点'));
     if (!category.includes('塔科夫玩偶') && !category.startsWith('钥匙刷新点') && !extraCategory) continue;
     if (marker.marker_type !== 'point' || !marker.id || existing.has(marker.id)) continue;
@@ -325,6 +335,7 @@ function convert(detail, config, sourceRooms = []) {
 
 async function main() {
   const check = process.argv.includes('--check');
+  const dollsOnly = process.argv.includes('--dolls');
   if (check && process.argv.includes('--write')) throw new Error('--check and --write are mutually exclusive');
   const htmlArg = process.argv.find(a => a.startsWith('--html='));
   const cacheArg = process.argv.find(a => a.startsWith('--cache='));
@@ -333,13 +344,21 @@ async function main() {
   const maps = require('../data/maps-dump.json').maps;
   const output = path.join(root, 'data', 'custom_markers.json');
   const old = fs.existsSync(output) ? JSON.parse(fs.readFileSync(output, 'utf8')) : { maps: {} };
-  const ids = process.argv.includes('--missing') ? addedMaps : process.argv.includes('--all') ? Object.keys(floorMappings) : [groundZero];
+  const ids = process.argv.includes('--missing') ? addedMaps : dollsOnly || process.argv.includes('--all') ? Object.keys(floorMappings) : [groundZero];
   for (const id of ids) {
     try {
       const config = cacheArg ? JSON.parse(fs.readFileSync(path.join(cacheArg.slice(8), 'map-' + id + '.json'), 'utf8')) : parseMapConfig(htmlArg ? fs.readFileSync(htmlArg.slice(7), 'utf8') : await fetch(source + id, { signal: AbortSignal.timeout(30000) }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }));
       const detail = maps.find(m => m.detail.id === id)?.detail;
-      const { lootLoose, roomLabels, validation, candidateCount, rejected, maxError, method } = convert(detail, config, rooms[id] || []);
+      const { lootLoose, roomLabels, validation, candidateCount, rejected, maxError, method } = convert(detail, config, rooms[id] || [], { dollsOnly });
       const previous = old.maps[id] || {};
+      if (dollsOnly) {
+        const known = new Set((previous.lootLoose || []).map(marker => marker.id));
+        const added = lootLoose.filter(marker => !known.has(marker.id));
+        if (check) assert.equal(added.length, 0, '缺少玩偶刷点 ' + detail.key);
+        console.log(JSON.stringify({ map: detail.key, sourceDolls: lootLoose.length, added: added.length }));
+        if (added.length) old.maps[id] = { ...previous, lootLoose: [...(previous.lootLoose || []), ...added] };
+        continue;
+      }
       const fallbackCount = lootLoose.filter(p => !p.wikiCalibrationRegion).length;
       if (check) {
         assert.deepEqual(lootLoose, previous.lootLoose, 'Marker snapshot mismatch: ' + detail.key);
@@ -358,6 +377,11 @@ async function main() {
   if (!process.argv.includes('--write') || process.exitCode) return;
   old.source = source;
   old.fetchedAt = new Date().toISOString();
+  if (dollsOnly) {
+    fs.writeFileSync(output + '.tmp', JSON.stringify(old, null, 1) + '\n');
+    fs.renameSync(output + '.tmp', output);
+    return;
+  }
   // Data audit is kept beside the overlay so subsequent refreshes preserve the known limitations.
   old._phase6Audit = {
     ...old._phase6Audit,

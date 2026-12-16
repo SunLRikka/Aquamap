@@ -29,6 +29,15 @@ export function factionKind(e) {
   return 'pmc';
 }
 
+export function recommendExtract(extract, mode) {
+  return mode !== 'pve' || !extract.cooperative;
+}
+
+export function isCooperativeExtract(extract) {
+  const text = [extract.name, extract.faction, extract.condition, extract.conditionShort, extract.conditions].join(' ');
+  return /合作|co[\s_-]*op(?:erative)?\b/i.test(text);
+}
+
 const num = (v, dflt) => (Number.isFinite(Number(v)) ? Number(v) : dflt);
 
 /**

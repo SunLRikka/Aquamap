@@ -419,7 +419,7 @@ test('合并的撤离点保留条件、点击与两个阵营的 ID，全队纯�
   marker().dispatch('click');
   assert.deepEqual(clicked.extractIds, ['pmc-exit', 'scav-exit']);
   assert.equal(clicked.condition, door.condition);
-  assert.equal(clicked.shortLabel, 'Door · 需供电');
+  assert.equal(clicked.shortLabel, 'Door');
   view.setPeers([{ ...peer, extracts: ['pmc-exit'] }, { id: 'different-map', map: 'other', extracts: ['pmc-exit'] }]);
   flush();
   assert.deepEqual(dotColors(), ['#010203', '#c080a0']);

@@ -182,7 +182,7 @@ test('渲染层：applyMainState 必须把 gameMode 落进 state', () => {
   assert.match(js, /if \(s\.gameModeSource !== undefined\) state\.gameModeSource = s\.gameModeSource;/, 'gameModeSource 没落进 state');
   assert.match(js, /if \(s\.gameModeDetail !== undefined\) state\.gameModeDetail = s\.gameModeDetail;/, 'gameModeDetail 没落进 state');
   // 换模式要换一整套任务进度（三份独立存档），不是只改个显示用的字符串
-  assert.match(js, /if \(normMode\(prevMode\) !== normMode\(s\.gameMode\)\) applyQuestMode\(normMode\(s\.gameMode\)\);/, '换模式没切任务进度');
+  assert.match(js, /if \(normMode\(prevMode\) !== normMode\(s\.gameMode\)\) \{\s*applyQuestMode\(normMode\(s\.gameMode\)\);/, '换模式没切任务进度');
   // 设置那行要兜 regular，第一次广播到达前不能是空字符串
   assert.match(js, /当前生效：\$\{modeLabel\(state\.gameMode \|\| 'pve'\)\}/, '设置那行没兜底到默认 PVE');
 });

@@ -9345,6 +9345,55 @@
       "name": "Skier 玩偶"
      }
     ]
+   },
+   {
+    "id": "6b1eb6f03919d7f496d52a01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -94.421,
+     "y": 0,
+     "z": 14.761
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Reshala 玩偶、Elvisvista 玩偶、BEAR 干员玩偶、Prapor 玩偶、Fence 玩偶、Skier 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612132316356284.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "66572be36a723f7f005a066e",
+      "name": "Reshala 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "BEAR 干员玩偶"
+     },
+     {
+      "id": "68f25c64b2b53abd200b954f",
+      "name": "Prapor 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25eba19a2b503d70dc28f",
+      "name": "Skier 玩偶"
+     }
+    ]
    }
   ],
   "5704e3c2d2720bac5b8b4567": [
@@ -14784,6 +14833,546 @@
     "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202612102138205675.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d977f4f972c7407590a01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 221.885,
+     "y": -13.27,
+     "z": -706.655
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130250038544.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d98792c6ce4549b635601",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -35.772,
+     "y": 16.57,
+     "z": -746.242
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130254049214.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d9901c72077e2f39a6801",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -176.636,
+     "y": 16.57,
+     "z": -694.405
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130256348965.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d99a1c1216a4342488601",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -268.567,
+     "y": -13.27,
+     "z": -422.273
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130259281395.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d9a3c07a6bb859d7a5101",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -457.487,
+     "y": 16.56,
+     "z": -400.703
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130302058766.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d9a94dd022408b4f1b301",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -457.994,
+     "y": 16.56,
+     "z": -366.445
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130303146704.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d9adbb4f91b5437f6e801",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -503.784,
+     "y": 16.56,
+     "z": -401.72
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130304325729.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d9b4f809525858c940901",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -459.684,
+     "y": 16.56,
+     "z": -400.533
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130306411638.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d9ba93bd72efb002d1901",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -504.291,
+     "y": 16.56,
+     "z": -364.24
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130307594022.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1eba959b56bbeb5368b101",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 77.645,
+     "y": -20.72,
+     "z": -37.909
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612132331507943.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1ebc4e344a87fd5fc18501",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -609.122,
+     "y": 8.69,
+     "z": 159.284
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612132339434135.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "655c669103999d3c810c025b",
+      "name": "邪教徒玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1ec8b625e082a443071001",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -52.975,
+     "y": 16.57,
+     "z": -599.199
+    },
+    "wikiFloorLayer": "__base__",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、Ryzhy 玩偶、Mastichin 玩偶、USEC 干员玩偶、Jaeger 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612140032139183.webp"
     ],
     "items": [
      {
@@ -20772,6 +21361,63 @@
       "name": "BTR 模型"
      }
     ]
+   },
+   {
+    "id": "6b1d85254c83feea276f6601",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -126.09,
+     "y": 21.96,
+     "z": 411.35
+    },
+    "wikiFloorLayer": "Underground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、黑色军团小队指挥官玩偶、Wedge 玩偶、无赖战士玩偶、Ryzhy 玩偶、USEC 干员玩偶、Peacekeeper 玩偶、Jaeger 玩偶、Lightkeeper 玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130132051211.webp"
+    ],
+    "items": [
+     {
+      "id": "68f25eba19a2b503d70dc28f",
+      "name": "Skier 玩偶"
+     },
+     {
+      "id": "6ad9cce9e1f879d17605ca33",
+      "name": "黑色军团小队指挥官玩偶"
+     },
+     {
+      "id": "6ad9cf0b5394c084310cac90",
+      "name": "Wedge 玩偶"
+     },
+     {
+      "id": "68f26124b84c6e1f8a09cfff",
+      "name": "无赖战士玩偶"
+     },
+     {
+      "id": "655c67782a1356436041c9c5",
+      "name": "Ryzhy 玩偶"
+     },
+     {
+      "id": "655c663a6689c676ce57af85",
+      "name": "USEC 干员玩偶"
+     },
+     {
+      "id": "68f25eef19a2b503d70dc291",
+      "name": "Peacekeeper 玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     },
+     {
+      "id": "68f25fdf928cd23ddf0471fb",
+      "name": "Lightkeeper 玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
    }
   ],
   "5704e554d2720bac5b8b456e": [
@@ -25430,6 +26076,251 @@
     "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、黑色军团干员玩偶、Wedge 玩偶、Therapist 玩偶、Peacekeeper 玩偶、Jaeger 玩偶",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202612120032163409.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "68f25eba19a2b503d70dc28f",
+      "name": "Skier 玩偶"
+     },
+     {
+      "id": "68f25eef19a2b503d70dc291",
+      "name": "Peacekeeper 玩偶"
+     },
+     {
+      "id": "68f25f1201fb9de974058be4",
+      "name": "Mechanic 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1d8a7d989b8f3ca393f601",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -416.894,
+     "y": -2.7,
+     "z": -240.062
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、黑色军团干员玩偶、Wedge 玩偶、Therapist 玩偶、Peacekeeper 玩偶、Jaeger 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130155031587.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "68f25eba19a2b503d70dc28f",
+      "name": "Skier 玩偶"
+     },
+     {
+      "id": "68f25eef19a2b503d70dc291",
+      "name": "Peacekeeper 玩偶"
+     },
+     {
+      "id": "68f25f1201fb9de974058be4",
+      "name": "Mechanic 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1d8b2073d4fc850f0bd901",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -348.988,
+     "y": 0.14,
+     "z": -83.239
+    },
+    "wikiFloorLayer": "Second_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、黑色军团干员玩偶、Wedge 玩偶、Therapist 玩偶、Peacekeeper 玩偶、Jaeger 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130157298229.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "68f25eba19a2b503d70dc28f",
+      "name": "Skier 玩偶"
+     },
+     {
+      "id": "68f25eef19a2b503d70dc291",
+      "name": "Peacekeeper 玩偶"
+     },
+     {
+      "id": "68f25f1201fb9de974058be4",
+      "name": "Mechanic 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1d8b8377f1e3aae323a401",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -217.131,
+     "y": -2.7,
+     "z": -102.06
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、黑色军团干员玩偶、Wedge 玩偶、Therapist 玩偶、Peacekeeper 玩偶、Jaeger 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130159098178.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "68f25eba19a2b503d70dc28f",
+      "name": "Skier 玩偶"
+     },
+     {
+      "id": "68f25eef19a2b503d70dc291",
+      "name": "Peacekeeper 玩偶"
+     },
+     {
+      "id": "68f25f1201fb9de974058be4",
+      "name": "Mechanic 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1d8bc4967f262aecb49301",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -195.694,
+     "y": -2.7,
+     "z": -75.305
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、黑色军团干员玩偶、Wedge 玩偶、Therapist 玩偶、Peacekeeper 玩偶、Jaeger 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130200236578.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "68f25eba19a2b503d70dc28f",
+      "name": "Skier 玩偶"
+     },
+     {
+      "id": "68f25eef19a2b503d70dc291",
+      "name": "Peacekeeper 玩偶"
+     },
+     {
+      "id": "68f25f1201fb9de974058be4",
+      "name": "Mechanic 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1d8d08ba85cf619129fe01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -346.702,
+     "y": -39.78,
+     "z": 510.618
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、邪教徒玩偶、黑色军团干员玩偶、Wedge 玩偶、Therapist 玩偶、Peacekeeper 玩偶、Jaeger 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130205021167.webp"
     ],
     "items": [
      {
@@ -30741,6 +31632,186 @@
       "name": "Prapor 玩偶"
      }
     ]
+   },
+   {
+    "id": "6b1d83006524dfaacd97ca01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 84.113,
+     "y": 0,
+     "z": 23.557
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、无赖战士玩偶、Den 玩偶、黑色军团干员玩偶、黑色军团小队指挥官玩偶、BEAR 干员玩偶、Prapor 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130122082328.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f26124b84c6e1f8a09cfff",
+      "name": "无赖战士玩偶"
+     },
+     {
+      "id": "66572b8d80b1cd4b6a67847f",
+      "name": "Den 玩偶"
+     },
+     {
+      "id": "6ad9cd192b8132e9720f993a",
+      "name": "黑色军团干员玩偶"
+     },
+     {
+      "id": "6ad9cce9e1f879d17605ca33",
+      "name": "黑色军团小队指挥官玩偶"
+     },
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "BEAR 干员玩偶"
+     },
+     {
+      "id": "68f25c64b2b53abd200b954f",
+      "name": "Prapor 玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1d831fc782d2f4bb886e01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -170.079,
+     "y": 0,
+     "z": -19.468
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、无赖战士玩偶、Den 玩偶、黑色军团干员玩偶、黑色军团小队指挥官玩偶、BEAR 干员玩偶、Prapor 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130123138807.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f26124b84c6e1f8a09cfff",
+      "name": "无赖战士玩偶"
+     },
+     {
+      "id": "66572b8d80b1cd4b6a67847f",
+      "name": "Den 玩偶"
+     },
+     {
+      "id": "6ad9cd192b8132e9720f993a",
+      "name": "黑色军团干员玩偶"
+     },
+     {
+      "id": "6ad9cce9e1f879d17605ca33",
+      "name": "黑色军团小队指挥官玩偶"
+     },
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "BEAR 干员玩偶"
+     },
+     {
+      "id": "68f25c64b2b53abd200b954f",
+      "name": "Prapor 玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1ebffc768f7505a48ca801",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -107.594,
+     "y": 7.25,
+     "z": 102.297
+    },
+    "wikiFloorLayer": "Fifth_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、无赖战士玩偶、Den 玩偶、黑色军团干员玩偶、黑色军团小队指挥官玩偶、BEAR 干员玩偶、Prapor 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612132355112172.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f26124b84c6e1f8a09cfff",
+      "name": "无赖战士玩偶"
+     },
+     {
+      "id": "66572b8d80b1cd4b6a67847f",
+      "name": "Den 玩偶"
+     },
+     {
+      "id": "6ad9cd192b8132e9720f993a",
+      "name": "黑色军团干员玩偶"
+     },
+     {
+      "id": "6ad9cce9e1f879d17605ca33",
+      "name": "黑色军团小队指挥官玩偶"
+     },
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "BEAR 干员玩偶"
+     },
+     {
+      "id": "68f25c64b2b53abd200b954f",
+      "name": "Prapor 玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1ec0b4bae7bf6de4f43701",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 57.001,
+     "y": -2.07,
+     "z": 104.013
+    },
+    "wikiFloorLayer": "Second_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、无赖战士玩偶、Den 玩偶、黑色军团干员玩偶、黑色军团小队指挥官玩偶、BEAR 干员玩偶、Prapor 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612132358375680.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f26124b84c6e1f8a09cfff",
+      "name": "无赖战士玩偶"
+     },
+     {
+      "id": "66572b8d80b1cd4b6a67847f",
+      "name": "Den 玩偶"
+     },
+     {
+      "id": "6ad9cd192b8132e9720f993a",
+      "name": "黑色军团干员玩偶"
+     },
+     {
+      "id": "6ad9cce9e1f879d17605ca33",
+      "name": "黑色军团小队指挥官玩偶"
+     },
+     {
+      "id": "655c652d60d0ac437100fed7",
+      "name": "BEAR 干员玩偶"
+     },
+     {
+      "id": "68f25c64b2b53abd200b954f",
+      "name": "Prapor 玩偶"
+     }
+    ]
    }
   ],
   "5714dbc024597771384a510d": [
@@ -34320,6 +35391,153 @@
     "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、Killa 玩偶、藏身处之猫玩偶、Skier 玩偶、Peacekeeper 玩偶、Mechanic 玩偶、Ragman 玩偶、Jaeger 玩偶",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202612112141371698.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "68f25eba19a2b503d70dc28f",
+      "name": "Skier 玩偶"
+     },
+     {
+      "id": "68f25eef19a2b503d70dc291",
+      "name": "Peacekeeper 玩偶"
+     },
+     {
+      "id": "68f25f1201fb9de974058be4",
+      "name": "Mechanic 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1d884feda1244121a9f601",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 78.659,
+     "y": 28.12,
+     "z": -30.531
+    },
+    "wikiFloorLayer": "First_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、Killa 玩偶、藏身处之猫玩偶、Skier 玩偶、Peacekeeper 玩偶、Mechanic 玩偶、Ragman 玩偶、Jaeger 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130145315204.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "68f25eba19a2b503d70dc28f",
+      "name": "Skier 玩偶"
+     },
+     {
+      "id": "68f25eef19a2b503d70dc291",
+      "name": "Peacekeeper 玩偶"
+     },
+     {
+      "id": "68f25f1201fb9de974058be4",
+      "name": "Mechanic 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1d8869f4594afebb5a1101",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -37.779,
+     "y": 28.12,
+     "z": -66.616
+    },
+    "wikiFloorLayer": "First_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、Killa 玩偶、藏身处之猫玩偶、Skier 玩偶、Peacekeeper 玩偶、Mechanic 玩偶、Ragman 玩偶、Jaeger 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130145533996.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "66572c82ad599021091c6118",
+      "name": "Killa 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "68f25eba19a2b503d70dc28f",
+      "name": "Skier 玩偶"
+     },
+     {
+      "id": "68f25eef19a2b503d70dc291",
+      "name": "Peacekeeper 玩偶"
+     },
+     {
+      "id": "68f25f1201fb9de974058be4",
+      "name": "Mechanic 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f25faa22c8979ee308f4da",
+      "name": "Jaeger 玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1d888902d05fbd6b8f1001",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -102.509,
+     "y": 28.12,
+     "z": 114.673
+    },
+    "wikiFloorLayer": "First_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、Killa 玩偶、藏身处之猫玩偶、Skier 玩偶、Peacekeeper 玩偶、Mechanic 玩偶、Ragman 玩偶、Jaeger 玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130146184108.webp"
     ],
     "items": [
      {
@@ -40745,6 +41963,642 @@
       "name": "BTR 模型"
      }
     ]
+   },
+   {
+    "id": "6b1d9ddc3c24f25441977301",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 60.801,
+     "y": 7.75,
+     "z": 336.259
+    },
+    "wikiFloorLayer": "Second_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130317168172.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d9e68cc4a3893c85a5c01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 158.587,
+     "y": -2,
+     "z": 354.896
+    },
+    "wikiFloorLayer": "Underground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130319551769.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d9ef31dd7809352598f01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 111.307,
+     "y": 8,
+     "z": 292.353
+    },
+    "wikiFloorLayer": "Second_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130323007472.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1d9fd34a30573516e50601",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 228.637,
+     "y": 0,
+     "z": 175.801
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130325342066.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1da04a6b5602998b4ccb01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 194.967,
+     "y": 4,
+     "z": 180.859
+    },
+    "wikiFloorLayer": "Second_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130328043753.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1da0db39877a875136f201",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 47.153,
+     "y": 0,
+     "z": 163.492
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130330063915.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1da1cee3d21f361b092001",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 39.066,
+     "y": 12,
+     "z": 99.404
+    },
+    "wikiFloorLayer": "Fourth_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130333023068.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1da25e238d23429c34ac01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -64.819,
+     "y": 4,
+     "z": 48.225
+    },
+    "wikiFloorLayer": "Second_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130336387190.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1da2f0bd144f6e2bbb8801",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -133.226,
+     "y": 4,
+     "z": -13.976
+    },
+    "wikiFloorLayer": "Second_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130339003212.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1da363d99460278444c801",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -30.723,
+     "y": 4,
+     "z": -115.584
+    },
+    "wikiFloorLayer": "Second_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130341103713.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1da3a8dba5c807c81fcb01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": -60.508,
+     "y": 8,
+     "z": -143.54
+    },
+    "wikiFloorLayer": "Third_Floor",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130342065352.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
+   },
+   {
+    "id": "6b1da4e1bd9ba669d75de901",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 150.123,
+     "y": 0,
+     "z": 135.453
+    },
+    "wikiFloorLayer": "Ground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、藏身处之猫玩偶、Mutkevich 政客玩偶、Mastichin 玩偶、Elvisvista 玩偶、Fence 玩偶、Ragman 玩偶、竞技场裁判玩偶、BTR 模型",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612130347338341.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "68f260d7b84c6e1f8a09cffd",
+      "name": "藏身处之猫玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "68f261f6928cd23ddf0471fd",
+      "name": "Mastichin 玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25da3b84c6e1f8a09cffb",
+      "name": "Fence 玩偶"
+     },
+     {
+      "id": "68f25f3a5d977110860c3350",
+      "name": "Ragman 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     },
+     {
+      "id": "68f2608301fb9de974058be6",
+      "name": "BTR 模型"
+     }
+    ]
    }
   ],
   "5b0fc42d86f7744a585f9105": [
@@ -45925,6 +47779,129 @@
     "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、Den 玩偶、Mutkevich 政客玩偶、Elvisvista 玩偶、Therapist 玩偶、竞技场裁判玩偶",
     "images": [
      "https://www.eftarkov.com/uploads/infoImg/202612100145379509.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "66572b8d80b1cd4b6a67847f",
+      "name": "Den 玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25ce9b2b53abd200b9551",
+      "name": "Therapist 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1ec31ba5b66b762dd36c01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 55.593,
+     "y": 13.5,
+     "z": 149.136
+    },
+    "wikiFloorLayer": "Underground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、Den 玩偶、Mutkevich 政客玩偶、Elvisvista 玩偶、Therapist 玩偶、竞技场裁判玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612140008378604.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "66572b8d80b1cd4b6a67847f",
+      "name": "Den 玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25ce9b2b53abd200b9551",
+      "name": "Therapist 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1ec3b1e6d02933a1924901",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 108.556,
+     "y": 13.5,
+     "z": 286.287
+    },
+    "wikiFloorLayer": "Underground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、Den 玩偶、Mutkevich 政客玩偶、Elvisvista 玩偶、Therapist 玩偶、竞技场裁判玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612140011038793.webp"
+    ],
+    "items": [
+     {
+      "id": "655c673673a43e23e857aebd",
+      "name": "Scav 玩偶"
+     },
+     {
+      "id": "66572b8d80b1cd4b6a67847f",
+      "name": "Den 玩偶"
+     },
+     {
+      "id": "655c66e40b2de553b618d4b8",
+      "name": "Mutkevich 政客玩偶"
+     },
+     {
+      "id": "690c70a2a1461a01d605a1bd",
+      "name": "Elvisvista 玩偶"
+     },
+     {
+      "id": "68f25ce9b2b53abd200b9551",
+      "name": "Therapist 玩偶"
+     },
+     {
+      "id": "68f26063b2b53abd200b9553",
+      "name": "竞技场裁判玩偶"
+     }
+    ]
+   },
+   {
+    "id": "6b1ec6deaabf75f1d1d18d01",
+    "kind": "doll",
+    "name": "玩偶刷新点",
+    "position": {
+     "x": 101.695,
+     "y": 13.5,
+     "z": 51.879
+    },
+    "wikiFloorLayer": "Underground_Level",
+    "description": "玩偶刷新点是共用的，所有的刷新点都会刷新以下玩偶：\nScav 玩偶、Den 玩偶、Mutkevich 政客玩偶、Elvisvista 玩偶、Therapist 玩偶、竞技场裁判玩偶",
+    "images": [
+     "https://www.eftarkov.com/uploads/infoImg/202612140025516161.webp"
     ],
     "items": [
      {

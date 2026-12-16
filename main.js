@@ -2965,7 +2965,8 @@ function applyMiniHotkey(input) {
  * 图例单类倍率是否合法：只认 0.5 / 1 / 2 / 3 / 4（用户 2026-11-15 追加 0.5x）。
  * 手改配置写 7、写 "abc"、写 -1 一律丢掉。
  */
-function isGroupScale(n) {
+function isGroupScale(n, key) {
+  if (key === 'player' || key?.startsWith('peer:pos:')) return n >= 0.6 && n <= 1.5;
   return n === 0.5 || (Number.isInteger(n) && n >= 1 && n <= 4);
 }
 
@@ -3028,7 +3029,8 @@ function settingsDefaults() {
     autoFloor: true,            // 自动切换地图图层
     // 关闭主窗口时最小化到系统托盘而不是退出（用户 2026-11-24，默认关：不改变现有行为）
     minimizeToTray: false,
-    sound: true,                // 声音提示（只用于战局：开始匹配 / 匹配到了 / 进图倒计时最后几秒）
+    sound: true,
+    raidStallAlerts: true,                // 声音提示（只用于战局：开始匹配 / 匹配到了 / 进图倒计时最后几秒）
     alertLeadSec: 3,            // 进图倒计时"最后几秒"开始提示（1~10 秒）
     // 自动更新（用户 2026-12-01）：启动后台查一次 GitHub Release，有新版本就提示。
     // 这是本项目**唯一**的联网行为，所以必须能关 —— 关了就连检查请求都不发。
@@ -3267,7 +3269,7 @@ function loadSettings() {
     if (src && typeof src === 'object') {
       for (const [k, v] of Object.entries(src)) {
         const n = Number(v);
-        if (isGroupScale(n)) clean[k] = n;
+        if (isGroupScale(n, k)) clean[k] = n;
       }
     }
     merged.markerGroupScales = clean;
@@ -3447,6 +3449,7 @@ const state = {
   appVersion: null,   // 关于页面显示用（app.getVersion()）
   annosAt: null,      // 标注数据最后一次变更的时间戳（雷达靠它决定要不要重取）
   ocrHotkey: null,      // OCR 查价快捷键的注册状态 {accel, ok, error, active}（设置页提示行用）
+  raidStallAlert: null,
   raidAlert: null,    // 最近一次战局提示音 {kind, at, remain}（渲染层按 at 变化响一次）
   gameMode: DEFAULT_MODE, // 实际生效的模式：'regular'(PVP) | 'pve' | 'pvps'(PVP 赛季)；默认 PVE
   gameModeSource: null, // 'logs' = 日志判定 | 'config' = 手动锁定 | null = 默认
@@ -4295,6 +4298,12 @@ function feedRaidAlerts(ev) {
 const raidPreflight = require('./src/raid-preflight').createRaidPreflight();
 const raidContinuity = require('./src/raid-continuity').createRaidContinuity();
 function applyLogEvent(ev) {
+  if (ev.type === 'raid-stall') {
+    if (settings.raidStallAlerts !== false) {
+      broadcast({ raidStallAlert: { kind: ev.kind, message: ev.message, at: Date.now() } });
+    }
+    return;
+  }
   if (ev.type === 'transit-status') return;
   const events = raidContinuity.feed(ev);
   if (!events.length && ev.type === 'reconnect' && ev.raidIdentity) {
@@ -7914,7 +7923,7 @@ function setupIpc() {
       const clean = {};
       for (const [k, v] of Object.entries(src)) {
         const n = Number(v);
-        if (isGroupScale(n)) clean[k] = n;
+        if (isGroupScale(n, k)) clean[k] = n;
       }
       settings.markerGroupScales = clean;
     }

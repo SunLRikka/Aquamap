@@ -20,11 +20,11 @@ function roomsFor(key) {
 
 test('13 张地图的 Wiki 刷点有实际来源详情，链接仅使用 HTTPS', () => {
   assert.equal(Object.keys(overlay.maps).length, 13);
-  assert.equal(all.length, 393);
-  assert.equal(new Set(all.map(p => p.id)).size, 393);
-  assert.equal(all.filter(p => p.wikiDetails.description).length, 373);
-  assert.equal(all.filter(p => p.wikiDetails.imageUrl).length, 390);
-  assert.equal(all.filter(p => p.wikiDetails.wikiZh).length, 393);
+  assert.equal(all.length, 505);
+  assert.equal(new Set(all.map(p => p.id)).size, 505);
+  assert.equal(all.filter(p => p.wikiDetails.description).length, 485);
+  assert.equal(all.filter(p => p.wikiDetails.imageUrl).length, 502);
+  assert.equal(all.filter(p => p.wikiDetails.wikiZh).length, 505);
   assert.equal(all.filter(p => p.wikiDetails.wikiEn).length, 130);
   for (const marker of all) {
     assert.ok(marker.wikiSourceFloor && Number.isFinite(marker.wikiSourcePosition.x));
@@ -100,7 +100,12 @@ test('立交桥和储备站刷点代表高度落入匹配楼层范围', () => {
     for (const marker of overlay.maps[detail.id].lootLoose) {
       const { x, y, z } = marker.position;
       const layer = detail.layers.find(l => (l.svgLayer || l.name) === marker.wikiFloorLayer);
-      if (!layer) { assert.ok(y >= 18 && y < 25); continue; }
+      if (!layer) {
+        assert.equal(marker.wikiFloorLayer, detail.svgLayer);
+        assert.ok(Number.isFinite(y));
+        if (key === 'interchange') assert.ok(y >= 18 && y < 25);
+        continue;
+      }
       assert.ok(layer.extents.some(e => y >= e.height[0] && y <= e.height[1] && e.bounds.some(([a,b]) => x >= Math.min(a[0],b[0]) && x <= Math.max(a[0],b[0]) && z >= Math.min(a[1],b[1]) && z <= Math.max(a[1],b[1]))), marker.id);
     }
   }
@@ -110,7 +115,7 @@ test('立交桥和储备站刷点代表高度落入匹配楼层范围', () => {
 test('海关和海岸线房号按实际地图和楼层加载，一样的房号保留不同房间', () => {
   const maps = structuredClone(dump.maps);
   const first = mapsData.applyOverlay(maps, data, 'custom_markers.json');
-  assert.equal(first.applied, 393);
+  assert.equal(first.applied, 505);
   assert.equal(first.roomLabelsApplied, 235);
   assert.equal(first.roomLabelsSkipped, 0);
   const second = mapsData.applyOverlay(maps, data, 'custom_markers.json');

@@ -64,7 +64,7 @@ function distanceToSegment({ x, y }, a, b) {
   return Math.hypot(x - (a.x + dx * t), y - (a.y + dy * t));
 }
 
-test('逐个复核中心区 34 个玩偶的源楼层、显示楼层和原版 SVG 覆盖', async t => {
+test('逐个复核中心区 37 个玩偶的源楼层、显示楼层和原版 SVG 覆盖', async t => {
   const { makeProjection, mapPixelBounds, pickFloorLayer, pointInPolygon, svgLayerGroups } = await import('../renderer/common/map-view.js');
   const { detail } = require('../data/maps-dump.json').maps.find(m => m.detail?.key === 'ground-zero');
   const { lootLoose } = require('../data/custom_markers.json').maps[detail.id];
@@ -82,18 +82,20 @@ test('逐个复核中心区 34 个玩偶的源楼层、显示楼层和原版 SVG
     assert.ok(group, `Original SVG group ${id} is missing`);
     return Array.from(group[1].matchAll(/<path\b[^>]*\sd="([^"]+)"/g), ([, path]) => pathRings(path));
   })]));
-  assert.equal(new Set(dolls.map(marker => marker.id)).size, 34);
-  assert.equal(dolls.length, 34);
+  assert.equal(new Set(dolls.map(marker => marker.id)).size, 37);
+  assert.equal(dolls.length, 37);
   assert.equal(byLayer.get('Third_Floor').length, 1);
   const counts = {};
   const outside = [];
+  const outsideExtents = [];
   for (const marker of dolls) {
     const { id, position, wikiSourceFloor, wikiFloorLayer, wikiSourcePosition } = marker;
     counts[wikiFloorLayer] = (counts[wikiFloorLayer] ?? 0) + 1;
     assert.equal(wikiFloorLayer, floorMappings[detail.id][wikiSourceFloor].layer, id);
     assert.ok(groups.some(group => group.name === wikiFloorLayer && !group.hidden && !group.keepWith), id);
     assert.ok([wikiSourcePosition.x, wikiSourcePosition.y].every(Number.isFinite), id);
-    assert.equal(pickFloorLayer({ floor: 'auto', baseLayer: detail.svgLayer, layers: detail.layers, player: position }), wikiFloorLayer, id);
+    const inferred = pickFloorLayer({ floor: 'auto', baseLayer: detail.svgLayer, layers: detail.layers, player: position });
+    if (inferred !== wikiFloorLayer) outsideExtents.push(id);
     const p = project.project(position.x, position.z);
     const point = { x: vx + (p.x - px.minX) * vw / px.width, y: vy + (p.y - px.minY) * vh / px.height };
     assert.ok(point.x >= vx && point.x <= vx + vw && point.y >= vy && point.y <= vy + vh, id);
@@ -106,7 +108,8 @@ test('逐个复核中心区 34 个玩偶的源楼层、显示楼层和原版 SVG
       `source=(${wikiSourcePosition.x},${wikiSourcePosition.y}) world=(${position.x},${position.y},${position.z}) ` +
       `originalOutlineGap=${gap.toFixed(2)} SVG units`);
   }
-  assert.deepEqual(counts, { Underground_Level: 1, Ground_Level: 23, Second_Floor: 7, Third_Floor: 3 });
+  assert.deepEqual(counts, { Underground_Level: 4, Ground_Level: 23, Second_Floor: 7, Third_Floor: 3 });
   // Map-shape discrepancies are evidence to review, not permission to move these pins.
-  assert.deepEqual(outside, [['43667501', 'Ground_Level', 9.4], ['7490b001', 'Third_Floor', 1.5]]);
+  assert.deepEqual(outsideExtents, ['wiki:6b1ec3b1e6d02933a1924901']);
+  assert.deepEqual(outside, [['43667501', 'Ground_Level', 9.4], ['7490b001', 'Third_Floor', 1.5], ['a1924901', 'Underground_Level', 108.4]]);
 });

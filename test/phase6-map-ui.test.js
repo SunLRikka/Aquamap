@@ -794,7 +794,7 @@ test('共享钥匙去重，消耗品按各自任务和进度计算', async () =>
 
 test('大地图用本局可撤点更新雷达路线，未知时回退阵营，清除时发布 null', async () => {
   const { planRoute, extractForFaction } = await import('../renderer/common/route-planner.js');
-  const { mergeExtractFactions } = await import('../renderer/common/extract-merge.js');
+  const { mergeExtractFactions, isCooperativeExtract, recommendExtract } = await import('../renderer/common/extract-merge.js');
   const { raidExtractStatuses, raidExtractStatus, extractMarkerIds } = await import('../renderer/common/phase6-map-ui.js');
   const { routeFloorKey } = await import('../renderer/common/radar-navigation.js');
   const { isRoutePoint } = await import('../renderer/common/route-planner-contract.js');
@@ -815,7 +815,7 @@ test('大地图用本局可撤点更新雷达路线，未知时回退阵营，�
     api: { setLocalRoute: route => { payloads.push(route); return Promise.resolve(true); } },
     view: { player: { x: 0, z: 0 }, setRoute(_plan, options) { onCancel = options.onCancel; return true; },
       cancelRouteStartPick() {}, clearRoute() { const callback = onCancel; onCancel = null; callback?.('clear'); } },
-    planRoute, extractForFaction, Option: class { constructor(label, value) { Object.assign(this, { label, value }); } }, mergeExtractFactions, isRoutePoint, routeFloorKey, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
+    planRoute, extractForFaction, Option: class { constructor(label, value) { Object.assign(this, { label, value }); } }, mergeExtractFactions, isCooperativeExtract, recommendExtract, isRoutePoint, routeFloorKey, raidExtractStatuses, raidExtractStatus, extractMarkerIds });
   vm.runInContext(source.slice(source.indexOf('let routeActive = false;'), source.indexOf('function currentMapId()')), context);
   vm.runInContext('startTaskRoute()', context);
   assert.equal(payloads.at(-1).points.at(-1).label, 'PMC door');

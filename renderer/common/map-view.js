@@ -21,8 +21,8 @@ import { calloutFloor, mapLandmarkKey } from './map-callouts.js';
  */
 import { peerInitial, peerLabel, relTime, staleLevel, peerLegendLabel } from './room.js';
 import { effectiveMemberColor, extractHighlight, extractMarkerIds, memberColorValue, raidExtractStatuses, SELF_MEMBER_COLOR, TEAM_EXTRACT_COLOR } from './phase6-map-ui.js';
-import { floorLabelAtPoint, floorAtPoint } from './floor-names.js';
-import { mergeExtractFactions } from './extract-merge.js';
+import { floorLabelAtPoint, floorAtPoint, markerOnFloor } from './floor-names.js';
+import { mergeExtractFactions, isCooperativeExtract, recommendExtract } from './extract-merge.js';
 import { switchTargetOf } from './extract-switch-links.js';
 import { trustLockKey } from './lock-key.js';
 import { zoneLabel } from './zone-names.js';
@@ -153,7 +153,7 @@ export function isBossGroup(key) {
 export const MAP_MARKER_ZOOM = Object.freeze({
   text: Object.freeze({ k: 0.85, min: 0.65, max: 1.25 }),
   icon: Object.freeze({ k: 0.65, min: 0.45, max: 1.35 }),
-  player: Object.freeze({ k: 0.75, min: 0.65, max: 1.3 }),
+  player: Object.freeze({ k: 0.35, min: 0.82, max: 1.12 }),
   overview: 1.25,
 });
 
@@ -162,9 +162,14 @@ export function dampedMarkerZoom(relativeZoom, { k, min, max }) {
   return Math.max(min, Math.min(max, zoom ** (1 - k)));
 }
 
+export function positionMarkerSize(base, relativeZoom, groupScale, mini = false) {
+  const zoom = mini ? 1 : dampedMarkerZoom(relativeZoom, MAP_MARKER_ZOOM.player);
+  return base * zoom * groupScale;
+}
+
 export function markerFontSize(view, group, sf, groupScale = 1) {
   const scale = view.markerLabelScale || 1;
-  if (!view.mini && group.startsWith('extract_')) return 12 * sf * scale * groupScale;
+  if (!view.mini && group.startsWith('extract_')) return 10 * sf * scale * groupScale;
   const raw = (view.mini ? 10 : 12) * sf * scale;
   return Math.max(view.markerMinSize * 0.55, Math.min(view.markerMaxSize * 0.6, raw));
 }
@@ -691,18 +696,8 @@ export const OVERLAY_LAYER_ORDER = [
  */
 export function pickFloorLayer({ floor, baseLayer, layers, player }) {
   if (floor !== 'auto' && floor) return floor;
-  if (player) {
-    for (const l of layers || []) {
-      for (const ext of l.extents || []) {
-        const h = ext && ext.height;
-        if (!h || h.length < 2) continue;
-        const [lo, hi] = h;
-        if (player.y < lo || player.y > hi) continue;
-        if (inFloorExtent(ext, player.x, player.z)) return l.svgLayer;
-      }
-    }
-  }
-  return baseLayer;
+  const hit = player && floorAtPoint(layers, player.x, player.z, player.y);
+  return hit?.svgLayer || hit?.name || baseLayer;
 }
 
 // On maps with regional floor coverage, do not place an upstairs pin over unrelated ground.
@@ -1614,11 +1609,16 @@ export class MapView {
     });
   }
 
+  // Position markers are drawn in CSS pixels, outside the world-space transform.
+  #positionMarkerSize(base, group) {
+    return positionMarkerSize(base, this.view.scale / this.refScale, this.markerGroupScale(group), this.mini);
+  }
+
   // ------------------------------------------------------------------ Players & markers
   setPlayer(pos, quat, headingDeg) {
-    this.player = pos ? { x: pos.x, y: pos.y ?? pos.z ?? 0, z: pos.z } : null;
-    // 注意：我们的 position 字段 {x, y=高度, z}
-    if (this.player && pos) this.player.y = pos.y;
+    const previousFloor = this.#resolveFloorLayer();
+    this.player = pos ? { x: pos.x, y: pos.y, z: pos.z } : null;
+    if (this.detail && previousFloor !== this.#resolveFloorLayer()) this.#applyFloor();
     this.heading = !pos ? null : quat ? headingAngle(this.detail, quat, this.proj)
       : Number.isFinite(headingDeg)
         ? { yawDeg: headingDeg, screenAngleDeg: headingScreenAngle(this.detail, headingDeg, this.proj) }
@@ -1635,7 +1635,9 @@ export class MapView {
    * 上一局的轨迹投到新图上会是一条横穿地图的假路线，必须在进图那一刻就抹掉。
    */
   clearPlayer() {
+    const previousFloor = this.#resolveFloorLayer();
     this.player = null;
+    if (this.detail && previousFloor !== this.#resolveFloorLayer()) this.#applyFloor();
     this.heading = null;
     this.trail = [];
     this.nearestExfil = null; // 上一局的"最近撤离点"高亮也要撤掉
@@ -1933,8 +1935,6 @@ export class MapView {
     const now = Date.now();
     const trailFrag = document.createDocumentFragment();
     const frag = document.createDocumentFragment();
-    const uiScale = Math.max(0.4, Math.min(3, this.markerScale || 1));
-    const scaleFactor = this.mini ? 1 : dampedMarkerZoom(this.view.scale / this.refScale, MAP_MARKER_ZOOM.player);
 
     for (const peer of this.peers) {
       if (!peer || !peer.pos) continue;
@@ -1953,8 +1953,7 @@ export class MapView {
       let clamped = false;
       let bearing = 0;
       let radarR = 0;
-      // 队友图标半径也用像素钳制（圆底半径约为普通图标的一半）
-      const iconR = Math.max(this.markerMinSize / 2, Math.min(this.markerMaxSize / 2, (this.mini ? 10 : 14) * uiScale * scaleFactor));
+      const iconR = this.#positionMarkerSize(this.mini ? 5 : 7, 'peer:pos:' + peer.id);
       if (this.mini) {
         const rect = this.el.getBoundingClientRect();
         const cx = rect.width / 2;
@@ -2003,7 +2002,7 @@ export class MapView {
       const hdg = Number(peer.pos.hdg);
       if (Number.isFinite(hdg)) {
         const ang = headingScreenAngle(this.detail, hdg, this.proj);
-        const tip = r + 11;
+        const tip = r * 1.8;
         const arrow = document.createElementNS(ns(), 'path');
         arrow.setAttribute('d', `M${tip} 0 L${r * 0.15} ${-r * 0.6} L${r * 0.15} ${r * 0.6} Z`);
         arrow.setAttribute('transform', `rotate(${ang})`);
@@ -2016,7 +2015,7 @@ export class MapView {
 
       // 出范围：在图标外侧再补一个朝外的小箭头，明确"他还在这个方向的外面"
       if (clamped) {
-        const tip = r + 9;
+        const tip = r * 1.8;
         const chevron = document.createElementNS(ns(), 'path');
         chevron.setAttribute('d', `M${tip} 0 L${r + 2} ${-r * 0.5} L${r + 2} ${r * 0.5} Z`);
         chevron.setAttribute('transform', `rotate(${bearing})`);
@@ -2030,7 +2029,7 @@ export class MapView {
       circle.setAttribute('r', String(r));
       circle.setAttribute('fill', 'rgba(9,12,18,0.85)');
       circle.setAttribute('stroke', color);
-      circle.setAttribute('stroke-width', clamped ? '2' : '2.5');
+      circle.setAttribute('stroke-width', clamped ? '1.25' : '1.6');
       if (clamped) circle.setAttribute('stroke-dasharray', '4 3'); // 虚线 = 位置被钳到边缘了
       g.appendChild(circle);
 
@@ -2048,7 +2047,7 @@ export class MapView {
       if (!this.mini && !this.#textOff(`peer:pos:${peer.id}`)) {
         const when = relTime(peer.at || peer.pos.ts, now);
         const caption = when ? `${peerLabel(peer, this.peers)} · ${when}` : peerLabel(peer, this.peers);
-        g.appendChild(labelPill(shortText(caption, 16), r * 2, 11));
+        g.appendChild(labelPill(shortText(caption, 16), r * 2, 9.5, true));
       }
       const dist = this.player ? Math.round(Math.hypot(peer.pos.x - this.player.x, peer.pos.z - this.player.z)) : null;
       const bits = [peerLabel(peer, this.peers), relTime(peer.at || peer.pos.ts, now) || '刚刚'];
@@ -2880,16 +2879,7 @@ export class MapView {
       if (this.player && this.proj && !this.#off('player')) {
         const p = this.proj.project(this.player.x, this.player.z);
         const s = this.#worldToScreen(p.x, p.y);
-        // 玩家箭头也跟随缩放，同样用像素钳制（箭头约普通图标的一半大小）
-        const pScale = this.mini ? 1 : dampedMarkerZoom(this.view.scale / this.refScale, MAP_MARKER_ZOOM.player);
-        // 上下限也跟着倍率放大，否则放大后会被 markerMaxSize 的钳制吃掉、改了等于没改
-        const size = Math.max(
-          this.markerMinSize * 0.6 * PLAYER_ARROW_SCALE,
-          Math.min(
-            this.markerMaxSize * 0.7 * PLAYER_ARROW_SCALE,
-            (this.mini ? 6 : 18) * pScale * PLAYER_ARROW_SCALE,
-          ),
-        );
+        const size = this.#positionMarkerSize(this.mini ? 6 * PLAYER_ARROW_SCALE : 23, 'player');
         const rot = this.heading ? this.heading.screenAngleDeg : 0;
         this.playerEl.innerHTML = `
           <g transform="translate(${s.x} ${s.y})">
@@ -2945,6 +2935,7 @@ export class MapView {
     const textScale = this.mini ? sf : uiScale * dampedMarkerZoom(this.view.scale / ref, MAP_MARKER_ZOOM.text);
     const miniLabeled = this.mini ? this.#miniLabelSet(markers) : null;
     const raidStatuses = raidExtractStatuses(this.raidExtracts, this.detail?.id);
+    const { width: vw = 0, height: vh = 0 } = this._rect || {};
     // 图钉优先的普通点先占位，再绘制任务标记与名称，最后才是其余普通点。
     for (const m of markers) {
       if (!m.bossInfo && m.group !== 'cultist') continue;
@@ -3039,9 +3030,10 @@ export class MapView {
       const secondary = m.group === 'wikiDoll' || m.group === 'loose' || m.group.startsWith('loot:');
       if (overview && secondary && !pin) label = null;
       if (grid && label && icon) {
-        const width = textWidth(label, fs) + 14;
-        const fits = grid.reserve(s.x, s.y + iconSize / 2 + 1 + (fs + 6) / 2, width, fs + 6, isExtract, pin);
-        if (!isExtract && ((!pin && fs < 9) || !fits)) label = null;
+        const width = textWidth(label, fs) + (isExtract ? 8 : 14);
+        const height = fs + (isExtract ? 4 : 6);
+        const fits = grid.reserve(s.x, s.y + iconSize / 2 + 1 + height / 2, width, height, false, pin);
+        if (!fits || (!isExtract && !pin && fs < 9)) label = null;
       }
       if (icon) {
         const img = document.createElementNS(ns(), 'image');
@@ -3052,7 +3044,7 @@ export class MapView {
         img.setAttribute('height', String(iconSize));
         img.setAttribute('preserveAspectRatio', 'xMidYMid meet');
         el.appendChild(img);
-        if (label) el.appendChild(labelPill(label, iconSize, fs));
+        if (label) el.appendChild(labelPill(label, iconSize, fs, isExtract));
         // 最近撤离点高亮圈
         if (this.nearestExfil && m === this.nearestExfil) {
           const ring = document.createElementNS(ns(), 'circle');
@@ -3079,11 +3071,21 @@ export class MapView {
           text.setAttribute('dominant-baseline', 'central');
           el.setAttribute('pointer-events', 'none');
         }
-        if (grid && !grid.rotated(s.x, s.y - (m.roomLabel ? 0 : fsLabel * .5),
-          textWidth(m.label, fsLabel) + 12, fsLabel + 9, roomLayout?.angle, pin)) continue;
+        const labelWidth = textWidth(m.label, fsLabel) + 12;
+        const labelHeight = fsLabel + 9;
+        let dx = 0;
+        let dy = m.roomLabel ? 0 : -2;
+        if (grid && !m.roomLabel && s.x >= 0 && s.x <= vw && s.y >= 0 && s.y <= vh) {
+          const half = Math.min(vw / 2, labelWidth / 2);
+          dx = Math.max(half, Math.min(vw - half, s.x)) - s.x;
+          const top = fsLabel + 4;
+          dy = Math.max(top, Math.min(vh - 5, s.y + dy)) - s.y;
+        }
+        if (grid && !grid.rotated(s.x + dx, s.y + dy - (m.roomLabel ? 0 : fsLabel * .5),
+          labelWidth, labelHeight, roomLayout?.angle, pin)) continue;
         const style = mapLabelStyle(fsLabel);
-        text.setAttribute('x', '0');
-        text.setAttribute('y', m.roomLabel ? '0' : '-2');
+        text.setAttribute('x', String(dx));
+        text.setAttribute('y', String(dy));
         text.setAttribute('text-anchor', 'middle');
         text.setAttribute('font-size', String(fsLabel));
         text.setAttribute('font-weight', m.roomLabel ? '500' : '600');
@@ -3758,7 +3760,9 @@ export class MapView {
   markerGroupScale(groupKey) {
     const v = this.groupScales && this.groupScales[groupKey];
     const n = Number(v);
-    return Number.isFinite(n) && n > 0 ? n : 1;
+    if (!Number.isFinite(n) || n <= 0) return 1;
+    if (groupKey === 'player' || groupKey.startsWith('peer:pos:')) return n >= 0.6 && n <= 1.5 ? n : 1;
+    return n;
   }
 
   /**
@@ -3814,11 +3818,11 @@ export class MapView {
   }
 
   /** 从标记缓存中找出距 (x,z) 最近的撤离点并高亮，返回 {label, meters} */
-  highlightNearestExtract(x, z) {
+  highlightNearestExtract(x, z, mode) {
     if (!this.markerCache) this.markerCache = this.#buildMarkers();
     let best = null, bestD = Infinity;
     for (const m of this.markerCache) {
-      if (!m.group.startsWith('extract')) continue;
+      if (!m.group.startsWith('extract') || !recommendExtract(m, mode)) continue;
       const d = Math.hypot(m.x - x, m.z - z);
       if (d < bestD) { bestD = d; best = m; }
     }
@@ -3872,7 +3876,8 @@ export class MapView {
       if (m.callout && currentFloor && this.#markerFloorLayer(m) !== currentFloor) continue;
       if (m.roomLabel && !roomLabelOnFloor(m, currentFloor, this.baseLayer)) continue;
       if (m.roomLabel && !markerPin(this.markerPins, m.group) && !roomLabelAtZoom(this.view.scale, this.refScale)) continue;
-      if (floorTarget && !(this.sniperScavNormal && m.group === 'sniperScav') && !FLOOR_ALWAYS_GROUPS.has(m.group) && this.#markerFloorLayer(m) !== floorTarget) {
+      if (floorTarget && !(this.sniperScavNormal && m.group === 'sniperScav') && !FLOOR_ALWAYS_GROUPS.has(m.group) &&
+          !markerOnFloor({ floor: this.floor, player: this.player, marker: m, markerLayer: this.#markerFloorLayer(m), currentLayer: floorTarget })) {
         if (this.offFloorStyle !== 'ghost') continue;
         m.offFloor = true;
       }
@@ -3923,11 +3928,13 @@ export class MapView {
    * 和 tooltip 里写的楼层是同一套判定，否则会出现"写着二层、却被当成不在本层"。
    */
   #markerFloorLayer(m) {
-    if (m.wikiFloorLayer) return m.wikiFloorLayer === '__base__' ? this.baseLayer : m.wikiFloorLayer;
     // An alias names the source landmark, including aliases saved from other floors in 2.6.9.
     const explicitFloor = !m.landmarkKey && calloutFloor(m.callout, this.baseLayer, this.layers);
     if (explicitFloor) return explicitFloor;
     const hit = floorAtPoint(this.layers, m.x, m.z, m.y);
+    const sourceFloor = m.wikiFloorLayer === '__base__' ? this.baseLayer : m.wikiFloorLayer;
+    if (m.wikiHeightEstimated && sourceFloor) return sourceFloor;
+    if (!Number.isFinite(m.y) && sourceFloor) return sourceFloor;
     return hit ? (hit.svgLayer || hit.name) : this.baseLayer;
   }
 
@@ -3973,7 +3980,7 @@ export class MapView {
       // 会把 condition / conditionShort / isRandomExtract 写进每条 extract）——
       // 三层来源：上游 conditions 字符串 + data/extract-conditions.json 人工表 + switches/名字推导。
       const name = globalThis.AquaDisplayNames.locationName(detail.id, e.name, this.communityNames);
-      const shortLabel = e.conditionShort ? `${name} · ${e.conditionShort}` : name;
+      const shortLabel = name;
       // 「这个撤离点要拉哪个闸」：上游的 extracts[].switches 永远是空数组，只能查人工表
       // （见 renderer/common/extract-switch-links.js）。查到了就把闸的世界坐标挂在标记上，
       // 点这个撤离点时渲染层据此画一条黄色虚线过去。
@@ -3985,7 +3992,7 @@ export class MapView {
       }
       push(group, e.position.x, e.position.z, e.position.y, `撤离点[${e.faction}]: ${name}`,
         {
-          outline: e.outline, wikiDetails: e.conditionWiki ? { ...e.wikiDetails, wikiEn: e.conditionWiki } : e.wikiDetails,
+          cooperative: isCooperativeExtract(e), outline: e.outline, wikiDetails: e.conditionWiki ? { ...e.wikiDetails, wikiEn: e.conditionWiki } : e.wikiDetails,
           shortLabel,
           condition: e.condition || null,              // 完整句子（信息卡里展示）
           conditionShort: e.conditionShort || null,    // 短标签（地图文字后面拼）
@@ -4109,7 +4116,7 @@ export class MapView {
       const wiki = lc.source === 'eftarkov.com' && String(lc.id).startsWith('wiki:');
       const group = !wiki ? 'loose' : lc.wikiKind === 'doll' || lc.name === '玩偶刷新点' || /玩偶/.test(lc.wikiSourceCategory) ? 'wikiDoll'
         : lc.wikiKind === 'key' || /钥匙刷新点|钥匙刷点$/.test(lc.wikiSourceCategory) ? 'wikiKey' : 'wikiOther';
-      push(group, q.x, q.z, q.y, lc.name || `散落物资${lc.highValue ? ' ★高价值' : ''}`, { color: group === 'loose' ? (lc.highValue ? '#fde047' : '#facc15') : MARKER_GROUPS[group].color, highValue: !!lc.highValue, wikiFloorLayer: lc.wikiFloorLayer, wikiDetails: lc.wikiDetails, shortLabel: lc.name,
+      push(group, q.x, q.z, q.y, lc.name || `散落物资${lc.highValue ? ' ★高价值' : ''}`, { color: group === 'loose' ? (lc.highValue ? '#fde047' : '#facc15') : MARKER_GROUPS[group].color, highValue: !!lc.highValue, wikiFloorLayer: lc.wikiFloorLayer, wikiHeightEstimated: wiki && lc.wikiHeightEstimated !== false, wikiDetails: lc.wikiDetails, shortLabel: lc.name,
         keyItems: group === 'wikiKey' ? lc.items : undefined,
         dollCategories: group === 'wikiDoll' ? dollCategoriesForPoint(lc) : undefined });
     }
@@ -4735,20 +4742,21 @@ function textWidth(text, fs) {
 }
 
 /** 图标下方的中文名标签（深色药丸） */
-function labelPill(text, iconSize, fs) {
+function labelPill(text, iconSize, fs, compact = false) {
   const w = textWidth(text, fs);
+  const pad = compact ? 3 : 4;
   const g = document.createElementNS(ns(), 'g');
   const rect = document.createElementNS(ns(), 'rect');
-  rect.setAttribute('x', String(-w / 2 - 4));
+  rect.setAttribute('x', String(-w / 2 - pad));
   rect.setAttribute('y', String(iconSize / 2 + 1));
-  rect.setAttribute('width', String(w + 8));
-  rect.setAttribute('height', String(fs + 6));
+  rect.setAttribute('width', String(w + pad * 2));
+  rect.setAttribute('height', String(fs + (compact ? 4 : 6)));
   rect.setAttribute('rx', '3');
   rect.setAttribute('fill', 'rgba(8,11,16,0.82)');
   rect.setAttribute('stroke', 'rgba(255,255,255,0.22)');
   const textEl = document.createElementNS(ns(), 'text');
   textEl.setAttribute('x', '0');
-  textEl.setAttribute('y', String(iconSize / 2 + fs + 3.5));
+  textEl.setAttribute('y', String(iconSize / 2 + fs + (compact ? 2.5 : 3.5)));
   textEl.setAttribute('text-anchor', 'middle');
   textEl.setAttribute('font-size', String(fs));
   textEl.setAttribute('font-weight', '600');

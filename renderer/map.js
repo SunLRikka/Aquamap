@@ -23,7 +23,7 @@ import { applyTaskWikiData, loadTaskWikiData, taskWikiItemIcon } from './common/
 import { bossCostume } from './common/boss-costume.js';
 import { createNearbySpawnCard, nearbyTaskSpawns, guideSpawnImage } from './common/nearby-spawn.js';
 import { routeFloorKey } from './common/radar-navigation.js';
-import { mergeExtractFactions } from './common/extract-merge.js';
+import { mergeExtractFactions, isCooperativeExtract, recommendExtract } from './common/extract-merge.js';
 import { createScaleStore } from './common/map-scale-store.js';
 import { traderDisplayName, traderOrderIndex } from './common/trader-order.js';
 import { groupScanRows } from './common/scan-changes.js';
@@ -226,19 +226,20 @@ async function init() {
     const visible = await api.toggleMini();
     $('#btn-mini').classList.toggle('active', visible);
   });
-  onToggle('#btn-legend', (e) => {
-    $('#legend-panel').classList.toggle('collapsed');
-    e.currentTarget.classList.toggle('active', !$('#legend-panel').classList.contains('collapsed'));
-  });
-  $('#legend-close').addEventListener('click', () => {
-    $('#legend-panel').classList.add('collapsed');
-    $('#btn-legend').classList.remove('active');
-  });
+  const toggleLegend = () => setLegendOpen($('#legend-panel').classList.contains('collapsed'));
+  onToggle('#btn-legend', toggleLegend);
+  $('#legend-edge').addEventListener('click', toggleLegend);
+  $('#legend-close').addEventListener('click', () => setLegendOpen(false));
   // 窄视口（高 DPI 缩放时 CSS 视口可能只有 ~950px）默认折叠图例，保证地图可视面积
-  if (window.innerWidth < 1180) {
-    $('#legend-panel').classList.add('collapsed');
-    $('#btn-legend').classList.remove('active');
-  }
+  setLegendOpen(window.innerWidth >= 1180);
+  window.addEventListener('keydown', event => {
+    if (!event.altKey || event.ctrlKey || event.shiftKey || event.repeat || isEditableKeyEvent(event) ||
+        document.querySelector('dialog[open]')) return;
+    if (event.code === 'Digit1') $('#btn-quests').click();
+    else if (event.code === 'Digit2') toggleLegend();
+    else return;
+    event.preventDefault();
+  });
   $('#legend-all').addEventListener('click', () => setAllToggles(true));
   $('#legend-none').addEventListener('click', () => setAllToggles(false));
   $('#btn-import').addEventListener('click', async () => {
@@ -458,6 +459,12 @@ async function init() {
   $('#route-inspect').addEventListener('click', () => handleRouteStop(nextRouteStop, 'inspect'));
   $('#route-skip').addEventListener('click', () => handleRouteStop(nextRouteStop, 'skip'));
   $('#route-skip-task').addEventListener('click', () => handleRouteStop(nextRouteStop, 'task'));
+  $('#route-complete').addEventListener('click', () => void completeRouteObjective(nextRouteStop));
+  $('#route-fold').addEventListener('click', event => {
+    const collapsed = $('#route-summary').classList.toggle('folded');
+    event.currentTarget.setAttribute('aria-expanded', String(!collapsed));
+    event.currentTarget.textContent = collapsed ? '展开' : '折叠';
+  });
   $('#route-reset-stops').addEventListener('click', () => {
     routeStopDecisions.clear();
     skippedRouteTasks.clear();
@@ -535,6 +542,7 @@ async function init() {
   window.addEventListener('resize', () => view.handleResize());
 
   // 主进程状态推送
+  $('#raid-stall-dismiss').onclick = () => $('#raid-stall-banner').classList.add('hidden');
   api.onState((s) => applyMainState(s));
   // 订阅先于取快照，避免窗口加载期间遗漏读取；已收到推送时使用较新的诊断。
   let gotQuestLogDiagnostic = false;
@@ -623,8 +631,7 @@ function showDollSelection(categories, reveal = false) {
     view.setMarkerToggles(markerToggles);
     api.setConfig({ markerToggles }).catch(() => {});
     collapsedLegendGroups.delete('g-wiki-doll');
-    $('#legend-panel').classList.remove('collapsed');
-    $('#btn-legend').classList.add('active');
+    setLegendOpen(true);
   }
   renderLegend();
   if (reveal) $('#legend-body .legend-doll-category')?.scrollIntoView({ block: 'nearest' });
@@ -898,16 +905,18 @@ function renderLegend() {
       zoomBtn.type = 'button';
       zoomBtn.className = 'legend-zoom';
       const curScale = view.markerGroupScale(it.id);
+      const position = it.id === 'player' || it.id.startsWith('peer:pos:');
+      const scaleSteps = position ? [0.6, 0.8, 1, 1.25, 1.5] : SCALE_STEPS;
       zoomBtn.textContent = curScale + 'x';
-      zoomBtn.title = '单独调整这一类图标的大小（0.5x → 1x → 2x → 3x → 4x 循环）';
+      zoomBtn.title = '图标大小（' + scaleSteps.map(value => value + 'x').join(' → ') + '）';
       zoomBtn.classList.toggle('on', curScale !== 1);
       zoomBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         // 档位 0.5 / 1 / 2 / 3 / 4（用户 2026-11-15 追加 0.5x）：找当前档位的下一个
         const cur = view.markerGroupScale(it.id);
-        const at = SCALE_STEPS.indexOf(cur);
-        const next = SCALE_STEPS[(at + 1) % SCALE_STEPS.length];
+        const at = scaleSteps.indexOf(cur);
+        const next = scaleSteps[(at + 1) % scaleSteps.length];
         // 整体合并（不能只传一项，mergeSettings 是浅合并，会把别的类冲掉）
         const scales = { ...(state.cfg.markerGroupScales || {}), [it.id]: next };
         state.cfg = mergeSettings(state.cfg, { markerGroupScales: scales });
@@ -2389,6 +2398,14 @@ async function applyMainState(s) {
 
   // 0a) 战局提示音：主进程按日志判定（开始匹配 / 匹配到了 / 进图倒计时最后几秒）。
   // 截图定位、队友位置、换图都没有提示音 —— 这里只认主进程广播的 raidAlert。
+  if (state.cfg.raidStallAlerts === false) $('#raid-stall-banner').classList.add('hidden');
+  if (s.raidStallAlert && s.raidStallAlert.at !== state.lastStallAlertAt) {
+    state.lastStallAlertAt = s.raidStallAlert.at;
+    if (state.cfg.raidStallAlerts !== false && Date.now() - s.raidStallAlert.at < 15000) {
+      $('#raid-stall-message').textContent = s.raidStallAlert.message;
+      $('#raid-stall-banner').classList.remove('hidden');
+    }
+  }
   if (s.raidAlert && s.raidAlert.at && s.raidAlert.at !== state.lastAlertAt) {
     state.lastAlertAt = s.raidAlert.at;
     // 只响"刚刚发生"的：窗口重载/应用启动时拿到的历史状态不该突然来一声
@@ -2515,7 +2532,7 @@ async function applyMainState(s) {
       view.setViewMode({ follow: true });
     }
     // 最近撤离点指引（迷路核心）
-    const near = view.highlightNearestExtract(s.position.x, s.position.z);
+    const near = view.highlightNearestExtract(s.position.x, s.position.z, s.gameMode ?? state.gameMode);
     $('#st-exfil').textContent = near ? `最近撤离: ${near.label} · ${Math.round(near.meters)}米` : '最近撤离: -';
     if (isNewPos && autoZoom && !view.userZoomed) {
       // 定位自动缩放：以玩家为中心显示约 130m 跨度
@@ -2578,7 +2595,14 @@ async function applyMainState(s) {
     // 换模式 = 换一整套任务进度（勾选 / 已完成 / 不想做/失败）和藏身处等级：
     // 三套模式是三份独立存档（用户 2026-11-12："PVP/PVE/PVPS 的任务和藏身处等级分开处理"）。
     // 只换集合不够 —— 地图上的任务点、图例计数、底栏「本图要带」都得跟着重画。
-    if (normMode(prevMode) !== normMode(s.gameMode)) applyQuestMode(normMode(s.gameMode));
+    if (normMode(prevMode) !== normMode(s.gameMode)) {
+      applyQuestMode(normMode(s.gameMode));
+      if (view.player && !s.position) {
+        const near = view.highlightNearestExtract(view.player.x, view.player.z, s.gameMode);
+        $('#st-exfil').textContent = near ? `最近撤离: ${near.label} · ${Math.round(near.meters)}米` : '最近撤离: -';
+      }
+      renderTaskRoute();
+    }
   }
   if (s.gameModeSource !== undefined) state.gameModeSource = s.gameModeSource;
   if (s.gameModeDetail !== undefined) state.gameModeDetail = s.gameModeDetail;
@@ -2603,7 +2627,8 @@ async function applyMainState(s) {
   const lw = s.logWatcherStatus, sw = s.shotWatcherStatus;
   const logEl = $('#st-log'), shotEl = $('#st-shot');
   if (lw) {
-    logEl.textContent = `日志: ${lw.state === 'watching' ? (lw.session || '监听中') : lw.state}`;
+    logEl.textContent = lw.state === 'watching' ? '日志已连接' : '日志未连接';
+    logEl.title = lw.session || lw.state;
     logEl.className = lw.state === 'watching' ? 'ok' : 'bad';
   }
   if (sw) {
@@ -3938,6 +3963,13 @@ function currentAnnos() {
 }
 
 async function initAnnos() {
+  $('#btn-draw').addEventListener('click', event => {
+    const bar = $('#anno-bar');
+    bar.hidden = !bar.hidden;
+    if (bar.hidden && view.drawMode) view.setDrawMode(null);
+    event.currentTarget.setAttribute('aria-expanded', String(!bar.hidden));
+    event.currentTarget.classList.toggle('active', !bar.hidden);
+  });
   try {
     anno.store = (await api.getAnnotations()) || {};
   } catch (e) {
@@ -4145,9 +4177,26 @@ function setQuestChecked(taskId, on) {
 /** 展开/收起任务侧边栏（面板、顶栏按钮、信息卡片让位 三处状态保持一致） */
 function setQuestPanelOpen(open) {
   $('#quest-panel').classList.toggle('collapsed', !open);
+  $('#quest-panel').inert = !open;
   $('#btn-quests').classList.toggle('active', Boolean(open));
   document.body.classList.toggle('quest-open', Boolean(open));
   quest.ui.open = Boolean(open);
+  const edge = $('#quest-edge');
+  if (edge) {
+    edge.textContent = open ? '‹' : '›';
+    edge.setAttribute('aria-expanded', String(open));
+    edge.setAttribute('aria-label', open ? '收起任务栏' : '展开任务栏');
+  }
+}
+
+function setLegendOpen(open) {
+  $('#legend-panel').classList.toggle('collapsed', !open);
+  $('#legend-panel').inert = !open;
+  $('#btn-legend').classList.toggle('active', open);
+  const edge = $('#legend-edge');
+  edge.textContent = open ? '›' : '‹';
+  edge.setAttribute('aria-expanded', String(open));
+  edge.setAttribute('aria-label', open ? '收起图例' : '展开图例');
 }
 
 /**
@@ -4548,6 +4597,7 @@ function initQuests() {
     setQuestPanelOpen(panel.classList.contains('collapsed'));
     saveQuestCfg();
   });
+  $('#quest-edge').addEventListener('click', () => $('#btn-quests').click());
   $('#quest-close').addEventListener('click', () => {
     setQuestPanelOpen(false);
     saveQuestCfg();
@@ -8201,6 +8251,21 @@ function handleRouteStop(point, action) {
   renderTaskRoute();
 }
 
+async function completeRouteObjective(point) {
+  if (!point?.objectiveId || point.mapId !== currentMapId()) return;
+  const button = $('#route-complete');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await setQuestItemSubmitted(point.taskId, point.objectiveId, true, true);
+    showQuestNotice(`已完成目标 · ${point.label}`);
+  } catch {
+    showQuestNotice('任务目标进度保存失败，请重试');
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function remainingRouteTaskPoints(mapId) {
   const hidden = questSuppressedObjectives();
   const points = new Map();
@@ -8321,14 +8386,15 @@ function refreshRouteOptions() {
     // OCR 读到的是自己的撤离列表，阵营下拉只用于未知时的静态回退。
     return { ...routePoint(e.position, e.name), exitKey: `${e.id}:${e.position.x}:${e.position.z}`,
       caption: [e.name, e.conditionShort].filter(Boolean).join(' · '), faction: statuses ? 'shared' : e.faction,
-      status, available: status ? status === 'available' : e.available !== false };
+      cooperative: isCooperativeExtract(e), status, available: status ? status === 'available' : e.available !== false };
   });
   const factionSelect = $('#route-faction');
   factionSelect.disabled = Boolean(statuses);
   const availability = $('#route-available');
   availability.hidden = !statuses;
   availability.textContent = statuses ? `本局可撤离 ${extracts.filter(e => e.status === 'available').length} 处` : '';
-  routeOptions = extracts.filter(e => extractForFaction(e, factionSelect.value));
+  routeOptions = extracts.filter(e => extractForFaction(e, factionSelect.value) ||
+    (state.gameMode === 'pve' && e.cooperative));
   const endSelect = $('#route-end');
   const signature = JSON.stringify(routeOptions.map(e => [e.exitKey, e.caption]));
   if (endSelect.dataset.options !== signature) {
@@ -8339,13 +8405,15 @@ function refreshRouteOptions() {
   // Recheck on OCR changes. An invalid fixed endpoint must not bypass eligibility.
   if (routeEnd) routeEnd = routeOptions.find(e => e.exitKey === routeEnd.exitKey);
   endSelect.value = routeEnd === null ? 'none' : routeEnd?.exitKey ?? 'auto';
-  return { extracts, faction: factionSelect.value };
+  return { extracts: extracts.filter(e => recommendExtract(e, state.gameMode)), faction: factionSelect.value };
 }
 
 function drawRoutePlan(plan, mapId) {
   const next = plan.points[1];
   nextRouteStop = next?.spawnKey ? next : null;
   $('#route-progress').hidden = !nextRouteStop;
+  const finish = $('#route-complete');
+  if (finish) finish.hidden = !nextRouteStop?.objectiveId;
   $('#route-reset-stops').hidden = !routeStopDecisions.size && !skippedRouteTasks.size;
   const status = $('#route-status');
   status.textContent = next
@@ -9160,14 +9228,24 @@ function questObjectives(task, mapId, focus = null) {
       const include = document.createElement('input');
       include.type = 'checkbox';
       include.className = 'quest-skip';
+      include.dataset.taskId = task.id;
+      include.dataset.objectiveId = o.id;
       include.checked = !quest.hiddenObjectives.has(o.id);
+      participation.addEventListener('click', event => event.stopPropagation());
       include.addEventListener('change', event => {
         event.stopPropagation();
+        if (!quest.tasksById.get(task.id)?.objectives?.some(objective => objective.id === o.id)) return;
         if (include.checked) quest.hiddenObjectives.delete(o.id);
         else quest.hiddenObjectives.add(o.id);
+        for (const control of document.querySelectorAll('.quest-skip')) {
+          if (control.dataset.taskId === task.id && control.dataset.objectiveId === o.id) {
+            control.checked = include.checked;
+            control.closest('.quest-obj')?.classList.toggle('obj-hidden', !include.checked);
+          }
+        }
         publishQuestPlan();
-        refreshQuests();
-        refreshQuestCardForMap(true);
+        quest.lastDrawn = syncQuestLayer();
+        renderQuestCarry();
       });
       participation.append(include, '本局参与');
       if (!complete(entry)) actions.append(participation);
@@ -9732,7 +9810,7 @@ function syncPreflight(s) {
   const root = $('#carry-proposals');
   root.replaceChildren();
   const actions = [];
-  for (const [list, title] of [[missing, '未勾选携带 · 本次跳过相关目标'], [local, '局内可搜 · 追踪钥匙刷点'], [shared, '队友已带 · 无需调整']]) {
+  for (const [list, title] of [[missing, '未带任务物品（勾选后，本局隐藏对应目标）'], [local, '可在本局找的钥匙'], [shared, '队友已带的钥匙']]) {
     if (!list.length) continue;
     const section = document.createElement('details');
     section.open = true;
@@ -9756,7 +9834,7 @@ function syncPreflight(s) {
           }
         });
       }
-      label.append(`${item.names?.join(' 或 ') || item.name} · ${item.tasks.join('、')}` +
+      label.append(`${item.names?.join(' 或 ') || item.name} ×${item.count || 1}（${item.tasks.map(name => `《${name}》`).join('、')}）` +
         (peers?.length ? `（${peers.map(p => peerNameOf(p.id)).join('、')}）` : ''));
       section.append(label);
     }
@@ -9796,9 +9874,10 @@ function carryControl(chip, key, mapId) {
     publishQuestPlan();
     renderQuestCarry();
   });
-  label.append(check, check.checked ? '撤销' : '我已带');
+  label.append(check);
+  row.prepend(label);
   row.dataset.carried = String(check.checked);
-  row.append(chip, label);
+  row.append(chip);
   if (state.gameMode === 'pve' && key.startsWith('k:')) {
     const matches = keySearchMarkers(key);
     if (matches.length) {

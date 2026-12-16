@@ -41,6 +41,7 @@ export const LIVE_FIELDS = [
   // ---- 提示与行为 ----
   { sel: '#set-game-mode', path: 'gameMode', kind: 'str' },
   { sel: '#set-sound', path: 'sound', kind: 'bool' },
+  { sel: '#set-raid-stall-alerts', path: 'raidStallAlerts', kind: 'bool' },
   { sel: '#set-minimize-to-tray', path: 'minimizeToTray', kind: 'bool' },
   { sel: '#set-alert-lead', path: 'alertLeadSec', kind: 'int', min: 1, max: 10, fallback: 3 },
   { sel: '#set-nearby-reminders', path: 'nearbyReminders', kind: 'bool' },

@@ -55,9 +55,9 @@ test('渲染层：?bigmap=1 藏外围界面 + Esc 关闭 + 顶栏按钮', () => 
   assert.ok(css.includes('body.bigmap .topbar'), '顶栏没藏');
   assert.ok(!/body\.bigmap #quest-panel[^{]*\{[^}]*display: none/.test(css), '任务面板被藏了');
   assert.ok(!/body\.bigmap #legend-panel[^{]*\{[^}]*display: none/.test(css), '图例被藏了');
-  // 两个面板强制展开（顶栏藏了，没有开关能再点）
-  assert.ok(css.includes('body.bigmap #quest-panel,'), '任务面板没参与强制展开');
-  assert.ok(css.includes('transform: none !important'), '面板没强制展开');
+  // 大地图隐藏顶栏，任务与图例仍可从贴边按钮恢复。
+  assert.match(css, /#quest-panel\.collapsed\) #quest-edge/);
+  assert.match(css, /#legend-panel\.collapsed\) #legend-edge/);
   const html = read('renderer/map.html');
   assert.match(html, /id="btn-bigmap"/, '顶栏没有大地图按钮');
 });

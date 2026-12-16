@@ -54,19 +54,23 @@ function inBounds(bounds, x, z) {
  * @returns {object|null} 命中的层；没命中任何一层返回 null（= 基础层/地面）
  */
 export function floorAtPoint(layers, x, z, y) {
-  const yy = Number(y);
-  if (!Array.isArray(layers) || !layers.length || !Number.isFinite(yy)) return null;
+  if (!Array.isArray(layers) || !layers.length || !Number.isFinite(y)) return null;
   for (const l of layers) {
     for (const ext of (l && l.extents) || []) {
       const range = ext && ext.height;
       if (!Array.isArray(range) || range.length < 2) continue;
-      if (yy < Number(range[0]) - 0.5 || yy > Number(range[1]) + 0.5) continue;
+      if (y < Number(range[0]) || y > Number(range[1])) continue;
       // 有区域矩形就必须落在矩形里（和自动切层同一套判定）
       if (ext.bounds && ext.bounds.length && !inBounds(ext.bounds, x, z)) continue;
       return l;
     }
   }
   return null;
+}
+
+export function markerOnFloor({ floor, player, marker, markerLayer, currentLayer }) {
+  return markerLayer === currentLayer || ((!floor || floor === 'auto') &&
+    Number.isFinite(player?.y) && Number.isFinite(marker.y) && Math.abs(marker.y - player.y) <= 2.5);
 }
 
 /**

@@ -260,3 +260,41 @@ test('会话目录正则：补零 / 不补零、分钟秒一位都能认，版�
   assert.strictEqual('random_folder'.match(SESSION_DIR_RE), null);
 });
 
+
+test('Raid stall alerts use live application and errors logs, once per cycle', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'logw-stall-'));
+  const session = path.join(root, SESSION);
+  const application = path.join(session, LOGNAME);
+  const errors = path.join(session, 'errors_000.log');
+  fs.mkdirSync(session);
+  const line = (sec, message, channel = 'application') =>
+    '2026-09-18 21:01:' + String(sec).padStart(2, '0') + '.000|1.1.5.1.47473|Info|' + channel + '|' + message + '\n';
+  fs.writeFileSync(application, line(0, 'Matching with group id: 1') + line(1, 'Invalid matching operation'));
+  fs.writeFileSync(errors, line(2, 'NullReferenceException at ConfigurePrecipitation', 'errors'));
+  const { w, events } = startWatcher(root);
+  t.after(() => { w.stop(); fs.rmSync(root, { recursive: true, force: true }); });
+  const alerts = () => events.filter(e => e.type === 'raid-stall').map(e => e.kind);
+  assert.deepStrictEqual(alerts(), []);
+
+  fs.appendFileSync(errors, line(3, 'Invalid matching operation', 'errors') + line(4, 'Invalid matching operation', 'errors'));
+  w.scan();
+  assert.deepStrictEqual(alerts(), ['matching']);
+
+  fs.appendFileSync(application, line(5, 'GameCreated:') + line(6, 'Invalid matching operation') +
+    line(7, 'GamePooled:') + line(8, 'NullReferenceException'));
+  w.scan();
+  assert.deepStrictEqual(alerts(), ['matching'], 'historical stack must not supply the other half');
+  fs.appendFileSync(errors, line(9, 'at Weather.ConfigurePrecipitation', 'errors'));
+  w.scan();
+  assert.deepStrictEqual(alerts(), ['matching', 'precipitation']);
+  fs.appendFileSync(errors, line(10, 'NullReferenceException at ConfigurePrecipitation', 'errors'));
+  w.scan();
+  assert.deepStrictEqual(alerts(), ['matching', 'precipitation']);
+
+  fs.appendFileSync(application, line(11, 'GameStarted:') + line(12, 'Invalid matching operation') +
+    line(13, 'Matching with group id: 2') + line(14, 'Invalid matching operation') +
+    line(15, 'GameCreated:') + line(16, 'GamePooled:'));
+  fs.appendFileSync(errors, line(17, 'NullReferenceException', 'errors') + '   at Weather.ConfigurePrecipitation()\n');
+  w.scan();
+  assert.deepStrictEqual(alerts(), ['matching', 'precipitation', 'matching', 'precipitation']);
+});

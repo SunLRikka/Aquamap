@@ -151,7 +151,7 @@ test('阵营合并后条件字段不丢（一 pmc 一 scav 两条里任意一条
 
 test('渲染端真的在用条件字段（标签/悬浮/信息卡/数据加载）', () => {
   const view = fs.readFileSync(path.join(ROOT, 'renderer/common/map-view.js'), 'utf-8');
-  assert.match(view, /e\.conditionShort \? `\$\{name\} · \$\{e\.conditionShort\}`/, '撤离点标签没拼短条件');
+  assert.match(view, /const shortLabel = name;/, '\u5730\u56fe\u6807\u7b7e\u5e94\u53ea\u663e\u793a\u64a4\u79bb\u70b9\u540d\u79f0');
   assert.match(view, /m\.condition \? `\$\{m\.label\} ｜ \$\{m\.condition\}`/, '悬浮提示没带完整条件');
   const map = fs.readFileSync(path.join(ROOT, 'renderer/map.js'), 'utf-8');
   assert.match(map, /撤离条件/, '信息卡没有单独的条件行');

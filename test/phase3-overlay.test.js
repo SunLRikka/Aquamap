@@ -73,7 +73,7 @@ test('地图补录按稳定 ID 判重，同名的密集刷点保留，坐标与�
     }
   }
   const gz = maps.find(m => m.detail.id === '653e6760052c01c1c805532f').detail;
-  assert.equal(gz.lootLoose.filter(p => p.name === '玩偶刷新点').length, 34);
+  assert.equal(gz.lootLoose.filter(p => p.name === '玩偶刷新点').length, 37);
 });
 
 test('任务进度迁移先备份，三模式与四类状态分别保存，房间仅发送原版 ID', t => {
@@ -161,9 +161,9 @@ test('七张新增地图完整覆盖来源刷点，按来源像素复算坐标�
   const maps = require('../data/maps-dump.json').maps;
   const expected = {
     factory: [30, 0, {'-1': 2, '1': 15, '2': 7, '3': 6}],
-    woods: [60, 0, {'-1': 4, '1': 56}],
-    lighthouse: [49, 5, {'-1': 3, '1': 39, '2': 11, '3': 1}],
-    shoreline: [17, 9, {'1': 21, '2': 4, '3': 1}],
+    woods: [72, 0, {'-1': 6, '1': 66}],
+    lighthouse: [50, 5, {'-1': 4, '1': 39, '2': 11, '3': 1}],
+    shoreline: [24, 9, {'1': 27, '2': 5, '3': 1}],
     terminal: [0, 10, {'1': 10}],
     'the-labyrinth': [15, 32, {'1': 47}],
     icebreaker: [0, 15, {'1': 2, '3': 8, '4': 2, '9': 3}],

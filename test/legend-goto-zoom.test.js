@@ -29,7 +29,7 @@ test('图例每行有「→」轮流定位与「Nx」倍率按钮', () => {
   assert.match(js, /legendCursor\.set\(it\.id, \(at \+ 1\) % marks\.length\);/, '游标没有循环前进');
   // 倍率：0.5 → 1 → 2 → 3 → 4 → 0.5（用户 2026-11-15 追加 0.5x）
   assert.match(js, /const SCALE_STEPS = \[0\.5, 1, 2, 3, 4\];/, '倍率档位表不是 0.5~4');
-  assert.match(js, /const next = SCALE_STEPS\[\(at \+ 1\) % SCALE_STEPS\.length\];/, '倍率不是按档位循环');
+  assert.match(js, /const next = scaleSteps\[\(at \+ 1\) % scaleSteps\.length\];/, '倍率不是按档位循环');
   assert.match(js, /api\.setConfig\(\{ markerGroupScales: scales \}\)/, '倍率没有落盘');
 });
 
@@ -89,7 +89,7 @@ test('markersOfGroup：按距玩家由近到远排（没有玩家时保持原顺
 test('配置：默认空对象、只收 1~4 整数、雷达也吃同一份', () => {
   const main = read('main.js');
   assert.match(main, /markerGroupScales: \{\},/, '默认配置里没有 markerGroupScales');
-  assert.match(main, /function isGroupScale\(n\) \{/, '没有倍率合法性判定');
+  assert.match(main, /function isGroupScale\(n, key\) \{/, '没有倍率合法性判定');
   assert.match(main, /n === 0\.5 \|\| \(Number\.isInteger\(n\) && n >= 1 && n <= 4\)/,
     '倍率判定没包含 0.5 档 / 没夹在 4x 以内');
   const mini = read('renderer/minimap.js');
