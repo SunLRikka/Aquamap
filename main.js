@@ -8714,8 +8714,10 @@ function pushQuests() {
   const ids = customQuestProgress.sharedChecked(progress.checked);
   const selected = new Set(ids);
   const tasks = selected.size ? ensureQuestTasks().filter(task => selected.has(task.id)) : [];
-  const suppressed = new Set([...(questPlan?.hidden || []), ...progress.completedObjectives,
-    ...blockedQuestObjectives(tasks, progress.completedObjectives)]);
+  // questSlice 读取 JSON 存档里的数组，跨图前置判断用 Set 查询已完成目标。
+  const completed = new Set(progress.completedObjectives);
+  const suppressed = new Set([...(questPlan?.hidden || []), ...completed,
+    ...blockedQuestObjectives(tasks, completed)]);
   // Do not publish progress on unchecked tasks or personal custom objectives.
   const hidden = [];
   if (suppressed.size) for (const task of tasks) {

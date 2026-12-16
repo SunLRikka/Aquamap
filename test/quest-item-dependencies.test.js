@@ -2,9 +2,39 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
+const { questSlice } = require('../src/game-mode');
 const { tasks } = require('../data/quests-dump.json');
 const dependencyModule = import('../renderer/common/quest-item-dependencies.mjs');
 const filterModule = import('../renderer/common/quest-filter.js');
+
+test('切图重置房间计划时用存档进度同步跨图拾取和放置', async () => {
+  const { blockedQuestObjectives } = await dependencyModule;
+  const task = tasks.find(value => value.id === '669fa38fad7f1eac2607ed46');
+  const [pickup, plant] = task.objectives;
+  const savedProgress = { checked: [task.id], completedObjectives: [] };
+  const settings = { quests: { byMode: { pve: savedProgress } } };
+  const state = { mapId: 'old-map', questEpoch: 0, questSkipped: ['old-objective'] };
+  const sent = [];
+  const main = readFileSync(join(__dirname, '..', 'main.js'), 'utf8');
+  const functions = ['resetQuestPlan', 'pushQuests'].map(name =>
+    main.match(new RegExp(`^function ${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'))[0]);
+  const resetQuestPlan = runInNewContext([...functions, 'resetQuestPlan'].join('\n'), {
+    state, settings, questSlice, blockedQuestObjectives,
+    questPlan: { hidden: [pickup.id] },
+    room: { sendQuests: (ids, { hidden }) => sent.push([ids, [...hidden]]) },
+    currentGameMode: () => 'pve',
+    customQuestProgress: { sharedChecked: checked => checked },
+    ensureQuestTasks: () => [task],
+  });
+  resetQuestPlan();
+  savedProgress.completedObjectives = [pickup.id];
+  resetQuestPlan();
+  assert.equal(state.questEpoch, 2);
+  assert.deepEqual(sent, [[[task.id], [plant.id]], [[task.id], [pickup.id]]]);
+});
 
 for (const [id, pickupMap, plantMap] of [
   ['669fa38fad7f1eac2607ed46', '55f2d3fd4bdc2d5f408b4567', '5704e3c2d2720bac5b8b4567'],
