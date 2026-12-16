@@ -3686,7 +3686,9 @@ function envFields() {
 function broadcast(patch) {
   const mapChanged = Object.hasOwn(patch, 'mapId') && patch.mapId !== state.mapId;
   if (mapChanged) { resetQuestPlan(); patch = { ...patch, localRoute: null }; }
-  Object.assign(state, patch);
+  // 转生重置和新日志快照一起送达，但后续状态广播不能重复清空进度。
+  const { questReset, ...nextState } = patch;
+  Object.assign(state, nextState);
   // 记住最后看的那张图：下次启动直接恢复到它（见 whenReady 里的"启动地图"）。
   // 放在这里是因为换图的所有入口（日志识别 / 手动选图 / 资料库跳转）最后都走 broadcast，
   // 只写一处就不会漏。settings 还没加载时（极早期）跳过。
@@ -3724,7 +3726,7 @@ function broadcast(patch) {
       ? { ...state, config: settings, room: roomSnap, displays, ...envFields() }
       : { ...state, room: roomSnap, displays, ...envFields() };
     if (withConfig) configSentTo.add(wc);
-    wc.send('state', payload);
+    wc.send('state', questReset ? { ...payload, questReset } : payload);
   }
   configDirty = false;
   // 运行状态转储（便于排查：地图识别/会话/监听状态/定位）
@@ -3975,7 +3977,7 @@ function questNameOf(id) {
   return ensureQuestCatalog().find(id)?.name || '';
 }
 
-function rebuildQuestLogProgress() {
+function rebuildQuestLogProgress(questReset) {
   const byMode = {};
   const catalog = ensureQuestCatalog();
   for (const ev of questLogEvents) {
@@ -3986,6 +3988,12 @@ function rebuildQuestLogProgress() {
   // 转生切点：转生过的模式，把上一世的通知全部丢掉（用户 2026-11-22）。
   // 存的是"最近一批新手任务的第一条"的时间戳，见 src/prestige.js。
   const cutoffs = (settings && settings.quests && settings.quests.logCutoff) || {};
+  for (const [mode, events] of Object.entries(byMode)) {
+    const cutoff = Number(cutoffs[mode]);
+    if (Number.isFinite(cutoff) && cutoff > 0) {
+      byMode[mode] = events.filter((ev) => !(Number(ev.dt) > 0 && Number(ev.dt) < cutoff));
+    }
+  }
   const modes = {};
   // 先把每个模式的判定都算出来：日志里要能说清"为什么没触发" ——
   // 尤其是"转生痕迹被分到两个模式"这种最容易误判的情况（2026-11-30 用户踩到：
@@ -4003,8 +4011,7 @@ function rebuildQuestLogProgress() {
   for (const [m, evs] of Object.entries(byMode)) {
     const prestige = prestigeByMode[m];
     const cut = Number(cutoffs[m]);
-    const usable = Number.isFinite(cut) && cut > 0 ? evs.filter((ev) => !(Number(ev.dt) > 0 && Number(ev.dt) < cut)) : evs;
-    const p = mergeQuestProgress(usable);
+    const p = mergeQuestProgress(evs);
     // **把检测结果写进日志**（用户 2026-11-30「没识别出来我转生」，但 app.log 里
     // 连一行 prestige 都没有 —— 到底 detectPrestige 返回了什么，完全看不见）
     if (prestige && prestige.prestige) {
@@ -4026,7 +4033,7 @@ function rebuildQuestLogProgress() {
       const hint = others.length
         ? `；注意 ${others.join('、')}新手任务接取 —— 转生痕迹可能被分到两个模式了`
         : '';
-      appLog(`[questlog] ${m}: 未检测到转生（事件 ${usable.length} 条；新手任务接取 ${starterAt.length} 次、`
+      appLog(`[questlog] ${m}: 未检测到转生（事件 ${evs.length} 条；新手任务接取 ${starterAt.length} 次、`
         + `分成 ${batches} 批，需 ≥2 批${starterAt.length ? '；时间 ' + starterAt.join(' / ') : ''}）${hint}`);
     }
     modes[m] = {
@@ -4041,7 +4048,7 @@ function rebuildQuestLogProgress() {
   }
   // count 给设置页「目录」那张卡用：重新读取后显示"上次读取 hh:mm:ss · N 条事件"
   questLogProgress = { at: Date.now(), count: questLogEvents.length, modes };
-  try { broadcast({ questLogProgress }); } catch {}
+  try { broadcast({ questLogProgress, questReset }); } catch {}
 }
 
 /** 最多留这么多条任务通知：再多也只会拖慢合并、吃光内存，对界面没有任何帮助 */
@@ -8281,7 +8288,11 @@ function setupIpc() {
       deleted = deleteSessionsBefore(settings.logsPath, at, { skip: current, log: (m) => appLog(m) }).deleted;
       if (logWatcher) logWatcher.dirCache = null;   // 目录变了，缓存作废
     }
-    if (valid) settings.quests.logCutoff[mode] = at;
+    if (valid) {
+      settings.quests.logCutoff[mode] = at;
+      // 下次打开窗口也要从新一世开始，包括任务物品已交数量和旧存档的隐藏目标。
+      settings.quests.byMode = { ...settings.quests.byMode, [mode]: { hiddenObjectives: [] } };
+    }
     else delete settings.quests.logCutoff[mode];
     saveSettings();
     // **清掉切点前的内存事件**（用户 2026-11-30：不管选「只读取转生后」还是「删除转生前」，
@@ -8303,10 +8314,8 @@ function setupIpc() {
       });
       removed = beforeCount - questLogEvents.length;
     }
-    rebuildQuestLogProgress();
-    if (valid) {
-      try { broadcast({ questReset: { mode, at, removed } }); } catch {}
-    }
+    rebuildQuestLogProgress(valid ? { mode, removed } : undefined);
+    if (valid) notifyLibraryCollectionChanged();
     appLog(`[questlog] 转生切点：${mode} ${valid ? '设为 ' + new Date(at).toISOString() : '已撤销'}`
       + (removed ? `，清掉 ${removed} 条转生前事件` : '')
       + (deleted ? `，删除 ${deleted} 个转生前的会话目录` : ''));

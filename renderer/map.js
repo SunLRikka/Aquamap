@@ -2606,8 +2606,14 @@ async function applyMainState(s) {
   }
   if (s.gameModeSource !== undefined) state.gameModeSource = s.gameModeSource;
   if (s.gameModeDetail !== undefined) state.gameModeDetail = s.gameModeDetail;
-  if (s.questReset) resetQuestProgress(s.questReset);
+  const resetCurrentQuests = s.questReset && resetQuestProgress(s.questReset);
   if (s.questLogProgress !== undefined) applyQuestLogProgress(s.questLogProgress);
+  if (resetCurrentQuests) {
+    refreshQuests();
+    refreshQuestCardForMap(true);
+    qlRepaintSoon();
+    if (!BIGMAP) publishQuestPlan();
+  }
   syncPreflight(s);
   if (hasConfig || s.gameMode !== undefined) refreshQuestRequirementPanels();
   if (modeEl) {
@@ -4237,23 +4243,18 @@ function applyQuestProgress(mode) {
  * quest.checked 是用户点出来的，日志里没有它）。
  */
 function resetQuestProgress(info) {
-  try {
-    quest.byMode?.[quest.progressMode]?.hiddenObjectives.clear();
-    quest.checked.clear();
-    quest.hiddenObjectives.clear();
-    quest.completedObjectives.clear();
-    quest.objectiveSubmittedCounts.clear();
-    if (questLine.done) questLine.done.clear();
-    if (questLine.skip) questLine.skip.clear();
-    if (questLine.ignored) questLine.ignored.clear();
-    questLine.failed?.clear();
-    quest.carried?.clear();
-    refreshQuests();
-    saveQuestCfg();
-    qlRepaintSoon();
-    const n = info && info.removed ? `（清掉 ${info.removed} 条转生前日志）` : '';
-    storyToast(`已清空任务勾选 / 已完成 / 失败${n}`);
-  } catch {}
+  const progress = quest.byMode?.[info.mode];
+  if (!progress) return false;
+  for (const collection of Object.values(progress)) collection.clear();
+  if (info.mode !== quest.progressMode) return false;
+  quest.hiddenObjectives.clear();
+  quest.carried.clear();
+  userUnchecked.clear();
+  routeStopDecisions.clear();
+  skippedRouteTasks.clear();
+  const n = info.removed ? `（清掉 ${info.removed} 条转生前日志）` : '';
+  storyToast(`已清空任务勾选 / 已完成 / 失败${n}`);
+  return true;
 }
 
 /**
@@ -4409,27 +4410,13 @@ async function handlePrestigeResult(pres) {
   if (!c) return;
   try {
     const r = await api.questLogCutoff({ mode: c.mode, at: c.at, deleteFiles: pres === 'delete' });
+    if (!r?.ok || !r.cutoff) throw new Error('cutoff not saved');
     if (pres === 'delete') storyToast(`已删除 ${(r && r.deleted) || 0} 个转生前的会话日志`);
     else if (pres === 'manual') storyToast('已按你选的时间只读取转生后的日志');
     else storyToast('已设置：只读取转生后的日志');
-  } catch { /* 存不下来就照常识别，别把功能拦死 */ }
-  // 切点定了就清空这一世之外的所有任务状态（主进程只过滤日志事件，
-  // 渲染层的 quest.checked 是用户手点的、不在日志里）
-  try {
-    quest.byMode?.[quest.progressMode]?.hiddenObjectives.clear();
-    quest.checked.clear();
-    quest.hiddenObjectives.clear();
-    quest.completedObjectives.clear();
-    quest.objectiveSubmittedCounts.clear();
-    if (questLine.done) questLine.done.clear();
-    if (questLine.skip) questLine.skip.clear();
-    if (questLine.ignored) questLine.ignored.clear();
-    questLine.failed?.clear();
-    quest.carried?.clear();
-    refreshQuests();
-    saveQuestCfg();
-    qlRepaintSoon();
-  } catch { /* 清不掉也别拦着识别 */ }
+  } catch {
+    storyToast('转生时间保存失败，请重试。');
+  }
 }
 
 /**
@@ -4467,11 +4454,13 @@ async function askPrestigeNotice(opts = {}) {
   const detected = Boolean(pres && pres.prestige);
   // 自动检测没认出转生、但用户自己点了「我转生了」——照样让他设切点
   if (!detected && !force) return 'skip';
-  if (detected && prog.cutoff && !force) return 'skip';
+  const at = Number(pres?.at);
+  const hasAt = Number.isFinite(at) && at > 0;
+  if (prog?.cutoff && !force && (!hasAt || at <= prog.cutoff)) return 'skip';
   // **同一个切点只弹一次**（用户 2026-11-28：原来每次点按钮刷新任务都会再弹一遍）。
   // 按"模式 + 切点时间戳"去重：用户处理过之后就不再骚扰，真又转生一次（时间戳变了）才重弹。
   // 手动点「我转生了」不算打扰，不看这个账本。
-  const presKey = `${mode}@${(pres && pres.at) || 0}`;
+  const presKey = `${mode}@${hasAt ? at : 0}`;
   if (!force && prestigeDismissed.has(presKey)) return 'skip';
   const dlg = $('#prestige-dialog');
   if (!dlg || typeof dlg.showModal !== 'function') return 'skip';
@@ -4481,7 +4470,6 @@ async function askPrestigeNotice(opts = {}) {
 
   const label = mode === 'regular' ? 'PVP' : mode === 'pvps' ? 'PVPS' : 'PVE';
   const fmt = (ms) => (ms ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : '时间未知');
-  const hasAt = Number.isFinite(Number(pres && pres.at)) && Number(pres.at) > 0;
 
   // 检测依据：用户 2026-11-22 放宽成"任何任务接取过两次"，所以把那个任务点名说出来
   const rep = (pres && pres.repeated && pres.repeated[0]) || null;
@@ -4512,7 +4500,8 @@ async function askPrestigeNotice(opts = {}) {
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
-  if (timeInput) timeInput.value = hasAt ? toLocalInput(pres.at) : '';  if (manualBox) manualBox.hidden = hasAt;   // 没有自动切点就直接展开让人选
+  if (timeInput) timeInput.value = hasAt ? toLocalInput(at) : '';
+  if (manualBox) manualBox.hidden = hasAt;
 
   // 没有切点就不许"只读取"/"删除" —— 否则等于把整份日志都作废
   const cutoffBtn = dlg.querySelector('button[value="cutoff"]');
@@ -4520,7 +4509,7 @@ async function askPrestigeNotice(opts = {}) {
   if (cutoffBtn) cutoffBtn.disabled = !hasAt;
   if (deleteBtn) deleteBtn.disabled = !hasAt;
 
-  quest.pendingCutoff = { mode, at: hasAt ? pres.at : null };
+  quest.pendingCutoff = { mode, at: hasAt ? at : null };
 
   const ret = await new Promise((resolve) => {
     const onClose = () => {

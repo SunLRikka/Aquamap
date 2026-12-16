@@ -9,6 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
@@ -18,6 +19,72 @@ const DAY = 24 * 3600 * 1000;
 const T0 = 1795000000;   // 秒（和游戏通知里的 dt 同一个口径）
 
 const ev = (id, sec, status = 'started') => ({ questId: id, dt: sec, status });
+
+function sourceFunction(filename, name) {
+  const source = read(filename);
+  const start = source.indexOf(`function ${name}(`);
+  assert.ok(start >= 0);
+  return source.slice(source.slice(start - 6, start) === 'async ' ? start - 6 : start, source.indexOf('\n}', start) + 2);
+}
+
+test('转生重置和新日志快照一起送达，后续刷新只带日志快照', () => {
+  const messages = [];
+  const state = {};
+  const webContents = { send: (_event, message) => messages.push(message) };
+  const broadcast = vm.runInNewContext(`(${sourceFunction('main.js', 'broadcast')})`, {
+    state, settings: {}, room: null, configDirty: false, configSentTo: new Set([webContents]),
+    BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents }] },
+    envFields: () => ({}), lastStateWrite: Date.now(),
+  });
+  const questLogProgress = { modes: { pve: { checked: ['new-task'] } } };
+  const questReset = { mode: 'pve', removed: 13 };
+  broadcast({ questLogProgress, questReset });
+  broadcast({ roomAt: 1 });
+  broadcast({ roomAt: 2 });
+  assert.strictEqual(messages[0].questReset, questReset);
+  assert.ok(messages.every(message => message.questLogProgress === questLogProgress));
+  assert.ok(messages.slice(1).every(message => !Object.hasOwn(message, 'questReset')));
+  assert.ok(!Object.hasOwn(state, 'questReset'));
+});
+
+test('转生只清目标模式的任务、冲突和部分提交数量', () => {
+  const pve = { checked: new Set(['old-task']), conflictFailed: new Set(['conflict']), objectiveSubmittedCounts: new Map([['objective', 2]]) };
+  const regular = { checked: new Set(['pvp-task']) };
+  const carried = new Set(['pvp-item']);
+  const reset = vm.runInNewContext(`(${sourceFunction('renderer/map.js', 'resetQuestProgress')})`, {
+    quest: { byMode: { pve, regular }, progressMode: 'regular', carried },
+  });
+  assert.strictEqual(reset({ mode: 'pve', removed: 13 }), false);
+  assert.ok(Object.values(pve).every(collection => collection.size === 0));
+  assert.deepStrictEqual([...regular.checked], ['pvp-task']);
+  assert.deepStrictEqual([...carried], ['pvp-item']);
+});
+
+test('没有自动切点时仍能手动设置，已有切点后仍提示更新的转生', async () => {
+  const mode = { cutoff: 1000, prestige: null };
+  const quest = { progressMode: 'pve' };
+  const manual = { hidden: true };
+  const input = { value: '' };
+  const dialog = {
+    querySelector: () => ({}),
+    addEventListener(_event, close) { this.close = close; },
+    removeEventListener() {},
+    showModal() { this.returnValue = 'cancel'; this.close(); },
+  };
+  const ask = vm.runInNewContext(`(${sourceFunction('renderer/map.js', 'askPrestigeNotice')})`, {
+    quest, normMode: value => value, state: { questLogProgress: { modes: { pve: mode } } },
+    prestigeDismissed: new Set(),
+    $: selector => ({ '#prestige-dialog': dialog, '#prestige-manual': manual, '#prestige-time': input })[selector],
+  });
+  assert.strictEqual(await ask({ force: true }), 'cancel');
+  assert.strictEqual(manual.hidden, false);
+  assert.strictEqual(quest.pendingCutoff.at, null);
+  mode.prestige = { prestige: true, at: 1000 };
+  assert.strictEqual(await ask(), 'skip');
+  mode.prestige = { prestige: true, at: 2000, source: 'starter' };
+  assert.strictEqual(await ask(), 'cancel');
+  assert.strictEqual(quest.pendingCutoff.at, 2000);
+});
 
 test('六个新手任务的 id 和任务库对得上', () => {
   const dump = JSON.parse(read('data/quests-dump.json'));
@@ -93,7 +160,18 @@ test('主进程：dt 统一成毫秒、切点按模式生效、默认不删文�
   const main = read('main.js');
   assert.match(main, /dt: Number\.isFinite\(dt\) && dt > 0 && dt < 1e12 \? dt \* 1000 : ev\.dt/, '没把秒换算成毫秒');
   assert.match(main, /const cutoffs = \(settings && settings\.quests && settings\.quests\.logCutoff\) \|\| \{\};/, '没读切点');
-  assert.match(main, /evs\.filter\(\(ev\) => !\(Number\(ev\.dt\) > 0 && Number\(ev\.dt\) < cut\)\)/, '没按切点过滤');
+  const modeEvents = [];
+  const cutoff = T0 * 1000;
+  const events = [{ dt: cutoff - 1, mode: 'pve' }, { dt: cutoff, mode: 'pve' }, { dt: cutoff - 1, mode: 'regular' }];
+  const rebuild = vm.runInNewContext(`(${sourceFunction('main.js', 'rebuildQuestLogProgress')})`, {
+    settings: { quests: { logCutoff: { pve: cutoff } } }, questLogEvents: events,
+    ensureQuestCatalog: () => ({ eventMode: event => event.mode }),
+    detectPrestige: list => { modeEvents.push([...list]); return null; }, questNameOf: () => '',
+    STARTER_QUESTS: [], appLog: () => {}, questLogProgress: null, broadcast: () => {},
+    mergeQuestProgress: () => ({ checked: [], done: [], failed: [] }),
+  });
+  rebuild();
+  assert.deepStrictEqual(modeEvents, [[events[1]], [events[2]]]);
   assert.match(main, /logCutoff: \{\}/, '默认配置没有 logCutoff');
   assert.match(main, /ipcMain\.handle\('quest:log-cutoff'/, '没有保存切点的接口');
   // 两条路：默认只写切点（不动文件）；deleteFiles 才真删（实现见 src/log-cleanup.js）
@@ -204,7 +282,6 @@ test('弹窗：没有自动切点时禁用「只读取 / 删除」，并展开�
   const js = read('renderer/map.js');
   const at = js.indexOf('async function askPrestigeNotice');
   const fn = js.slice(at, js.indexOf('\n}\n', at));
-  assert.match(fn, /const hasAt = Number\.isFinite\(Number\(pres && pres\.at\)\) && Number\(pres\.at\) > 0;/, '没判断有没有自动切点');
   assert.match(fn, /cutoffBtn\.disabled = !hasAt;/, '没切点也能点「只读取」');
   assert.match(fn, /deleteBtn\.disabled = !hasAt;/, '没切点也能点「删除」');
   assert.match(fn, /manualBox\.hidden = hasAt;/, '没切点时应直接展开手动时间');

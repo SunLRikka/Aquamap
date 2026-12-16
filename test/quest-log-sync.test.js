@@ -31,7 +31,7 @@ test('默认 logSync=true，按钮可暂停，主进程广播按模式快照', (
   assert.match(js, /api\.questLogSync\(\)/, '按钮没有手动重扫');
   assert.match(main, /logSync: true/, '主进程默认配置没开');
   assert.match(main, /new QuestLogWatcher/, '没有实时监听');
-  assert.match(main, /broadcast\(\{ questLogProgress \}\)/, '没有广播任务快照');
+  assert.match(main, /broadcast\(\{ questLogProgress, questReset \}\)/, '没有广播任务快照');
   assert.match(read('preload.js'), /questLogSync: \(\) => ipcRenderer\.invoke\('quest:log-sync'\)/, 'preload 没接 IPC');
 });
 
