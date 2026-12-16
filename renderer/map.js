@@ -32,6 +32,7 @@ import { bindMapCallouts } from './common/map-callout-ui.js';
 import { buildQuestLines, lineProgress, inferDoneFromActive, lineMatchesQuery, stepsAfter, nextStepOf, activeShiftOnDone } from './common/quest-lines.js';
 import { buildQuestGraph, graphIdsFor, layoutQuestGraph, edgePath, inferDoneFromGraph, successorClosure, prereqClosure, isolatedIds, NODE_W, NODE_H, TITLE_W } from './common/quest-graph.js';
 import { burstFireworks, centerOf } from './common/fireworks.js';
+import { createPrestigePanel } from './common/prestige-panel.js';
 import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, reconcileQuestConflicts, objectiveCount, saveObjectiveCount } from './common/quest-progress.js';
 import { blockedQuestObjectives, pendingQuestItemPickups, questItemPickupMaps } from './common/quest-item-dependencies.mjs';
 import { taskBlockedOnMap } from './common/quest-filter.js';
@@ -501,6 +502,7 @@ async function init() {
   bindShotViewer();
   initQuests();
   initStories();
+  prestigePanel.setRecords(state.cfg.prestigeByMode);
   initAnnos();
   view.onQuestFocusChange = point => {
     if (!point) clearQuestLocation(false);
@@ -2082,6 +2084,9 @@ function showSandboxTroubleBanner(trouble) {
 //   2. api.onUpdateState()  —— 主进程主动推（下载进度、检查结果、安装中）
 // 两条路写同一个 renderUpdateState()，所以不会打架。
 // ---------------------------------------------------------------------------
+const prestigePanel = createPrestigePanel($, api, () => normMode(state.gameMode ?? state.applyState?.gameMode));
+let prestigeEpochs = {};
+
 const UPDATE_ERROR_TEXT = {
   'no-history': '没有可回退的正式版本',
   'signature-missing': '缺少更新签名，已停止更新',
@@ -2290,6 +2295,18 @@ async function onUpdateDownloadClick() {
 
 async function applyMainState(s) {
   if (!s) return;
+  const priorEpochs = prestigeEpochs;
+  const incomingEpochs = s.prestigeEpochs || {};
+  const currentSnapshot = () => QUEST_MODES.every(mode => (incomingEpochs[mode] || 0) >= (prestigeEpochs[mode] || 0));
+  if (currentSnapshot()) {
+    prestigeEpochs = incomingEpochs;
+    prestigePanel.setRecords(s.config?.prestigeByMode);
+    if (s.questLogProgress !== undefined) state.questLogProgress = s.questLogProgress;
+  }
+  const questReset = s.questReset;
+  const newReset = questReset && incomingEpochs[questReset.mode] > (priorEpochs[questReset.mode] || 0);
+  const resetCurrentQuests = newReset && questReset.resetQuests && resetQuestProgress(questReset);
+  if (newReset && questReset.resetStory) resetStoryProgress(questReset.mode);
   // 切图可能要 await，库存先按状态到达顺序切模式，立即收起上一模式的按钮。
   if (s.gameMode !== undefined) questInventory.setMode(s.gameMode);
   // 暂时不弹（用户 2026-11-26）：提示条先关掉，小地图切方形的逻辑保留。
@@ -2606,11 +2623,15 @@ async function applyMainState(s) {
   }
   if (s.gameModeSource !== undefined) state.gameModeSource = s.gameModeSource;
   if (s.gameModeDetail !== undefined) state.gameModeDetail = s.gameModeDetail;
-  const resetCurrentQuests = s.questReset && resetQuestProgress(s.questReset);
-  if (s.questLogProgress !== undefined) applyQuestLogProgress(s.questLogProgress);
+  // 切图等待期间到达的新切点有优先权，旧快照不能把上一世的任务加回来。
+  if (s.questLogProgress !== undefined && currentSnapshot()) {
+    applyQuestLogProgress(s.questLogProgress);
+    if (!BIGMAP && quest.ui?.logSync !== false) prestigePanel.suggest(s.questLogProgress);
+  }
   if (resetCurrentQuests) {
     refreshQuests();
     refreshQuestCardForMap(true);
+    questInventory.refresh();
     qlRepaintSoon();
     if (!BIGMAP) publishQuestPlan();
   }
@@ -4115,7 +4136,7 @@ const QUEST_UI_DEFAULT = {
 const MAX_DRAWN_TASKS = 40; // 一张图上同时画太多任务会糊成一片，超出只在列表里提示
 
 /** 已经处理过的转生提示（key = 模式@切点时间戳），避免每次刷新都弹 */
-const prestigeDismissed = new Set();
+
 
 /**
  * 用户**主动取消勾选**过的任务 id（用户 2026-11-30）。
@@ -4233,15 +4254,7 @@ function applyQuestProgress(mode) {
   return m;
 }
 
-/**
- * 把主进程从日志算出的任务快照落到**当前模式**的任务栏/任务线。
- * 只读快照，按模式取自己那一份；unknown 不碰。
- */
-/**
- * 清空当前模式的全部任务状态（用户 2026-11-30：设了转生切点之后，
- * 勾选 / 已完成 / 失败 必须一起清 —— 只靠日志快照重建是不够的，
- * quest.checked 是用户点出来的，日志里没有它）。
- */
+// 手动进度和日志状态共用集合，转生时清空指定档案再重放日志。
 function resetQuestProgress(info) {
   const progress = quest.byMode?.[info.mode];
   if (!progress) return false;
@@ -4252,8 +4265,11 @@ function resetQuestProgress(info) {
   userUnchecked.clear();
   routeStopDecisions.clear();
   skippedRouteTasks.clear();
-  const n = info.removed ? `（清掉 ${info.removed} 条转生前日志）` : '';
-  storyToast(`已清空任务勾选 / 已完成 / 失败${n}`);
+  dollTarget = null;
+  dollRequest++;
+  scheduleDollTracking();
+  clearQuestLocation();
+  if (routeActive) clearTaskRoute();
   return true;
 }
 
@@ -4285,10 +4301,11 @@ function paintLogState() {
 function applyQuestLogProgress(data) {
   state.questLogProgress = data || null;
   paintLogState();
-  if (!data || !quest.dump || !quest.ui || quest.ui.logSync === false) return false;
+  const storyChanged = applyStoryLogProgress(data);
+  if (!data || !quest.dump || !quest.ui || quest.ui.logSync === false) return storyChanged;
   const mode = normMode(quest.progressMode || state.gameMode);
   const m = data.modes && data.modes[mode];
-  if (!m) return false;
+  if (!m) return storyChanged;
   const known = new Set((quest.dump.tasks || []).map((t) => t.id));
   let changed = false;
   const add = (set, id) => {
@@ -4326,28 +4343,6 @@ function applyQuestLogProgress(data) {
     if (questLine.failed.has(id)) continue;
     add(quest.checked, id);
   }
-  // 剧情步骤也吃日志（用户 2026-11-21）：objId 本身就是任务 id，done 里出现就把那一步勾上。
-  // 只处理**当前模式**的进度（和上面的任务进度同一个口径）。
-  let storyChanged = false;
-  if (story.index && story.index.size) {
-    for (const id of m.done || []) {
-      const hits = story.index.get(String(id));
-      if (!hits) continue;
-      for (const h of hits) {
-        if (story.checked.has(h.key)) continue;
-        story.checked.add(h.key);
-        storyChanged = true;
-      }
-    }
-  }
-  if (storyChanged) {
-    saveStoryCfg();
-    const sdlg = $('#story-dialog');
-    if (sdlg && sdlg.open) {
-      const sl = ((story.data && story.data.storylines) || []).find((x) => x.id === story.current);
-      if (sl) renderStorySteps(sl);
-    }
-  }
 
   if (changed) {
     saveQuestCfg();
@@ -4377,7 +4372,7 @@ function applyQuestMode(mode) {
   // 切模式后，如果已经收到过日志快照，把该模式那一份立刻套上。
   if (state.questLogProgress) applyQuestLogProgress(state.questLogProgress);
   // 启动时补一次转生检测（识别一直开着的用户原来永远看不到弹窗）
-  checkPrestigeOnStartup();
+  if (!BIGMAP && quest.ui.logSync !== false) prestigePanel.suggest(state.questLogProgress);
   // 任务面板列表 + 地图上的任务点 + 图例计数 + 地图下拉 + 底栏「本图要带」一起重来
   if (quest.dump) refreshQuests();
   // 任务线弹窗：进度换了，列表/连线图的勾选态全要重画
@@ -4387,175 +4382,6 @@ function applyQuestMode(mode) {
   if (dlg && dlg.open) { renderPlayerSettings(); renderHideoutLevels(); }
   return m;
 }
-
-/**
- * 转生确认（用户 2026-11-22）：**只在检测到转生时**单独弹，不再混进「日志识别任务」的风险提示。
- *
- * 四个选项：
- *   - 取消：这次不开识别；
- *   - 不删除继续识别：什么都不动，照常识别（旧任务会被当成进行中）；
- *   - 只读取转生后日志：写切点，不动文件；
- *   - 删除转生前日志（谨慎）：删会话目录 + 写切点。
- *
- * @returns {Promise<'cancel'|'keep'|'cutoff'|'delete'|'skip'>} skip = 没检测到转生 / 已经处理过
- */
-/**
- * 处理转生弹窗的结果：写切点 + 清空任务状态。
- * 从任务日志同步的处理块里抽出来的（用户 2026-11-30：启动时也要检测，得复用）。
- */
-async function handlePrestigeResult(pres) {
-  if (pres !== 'cutoff' && pres !== 'delete' && pres !== 'manual') { quest.pendingCutoff = null; return; }
-  const c = quest.pendingCutoff;
-  quest.pendingCutoff = null;
-  if (!c) return;
-  try {
-    const r = await api.questLogCutoff({ mode: c.mode, at: c.at, deleteFiles: pres === 'delete' });
-    if (!r?.ok || !r.cutoff) throw new Error('cutoff not saved');
-    if (pres === 'delete') storyToast(`已删除 ${(r && r.deleted) || 0} 个转生前的会话日志`);
-    else if (pres === 'manual') storyToast('已按你选的时间只读取转生后的日志');
-    else storyToast('已设置：只读取转生后的日志');
-  } catch {
-    storyToast('转生时间保存失败，请重试。');
-  }
-}
-
-/**
- * **启动时也检测一次转生**（用户 2026-11-30 报「没识别出来我转生」）。
- *
- * 原来只有点「开启日志识别」那一刻才调 askPrestigeNotice —— 识别一直开着的用户
- * 永远不会看到这个弹窗。日志里明明有两批新手任务，界面却一声不吭。
- * 这里在启动 3.5 秒后（等日志扫完、进度建好）主动问一次，用户点了就照常处理。
- */
-function checkPrestigeOnStartup() {
-  setTimeout(async () => {
-    try {
-      if (!quest.ui || quest.ui.logSync === false) return;   // 没开识别就不打扰
-      if (!state.questLogProgress) return;
-      const pres = await askPrestigeNotice();
-      if (pres === 'cancel') return;
-      await handlePrestigeResult(pres);
-    } catch (e) {
-      console.warn('[prestige] 启动检测失败', e);
-    }
-  }, 3500);
-}
-
-/**
- * 转生提示。
- * @param {{force?:boolean}} [opts] force = 用户自己点「我转生了」，没自动检测到也照弹
- * @returns {Promise<'cancel'|'keep'|'cutoff'|'delete'|'skip'>} skip = 没检测到转生 / 已经处理过
- */
-async function askPrestigeNotice(opts = {}) {
-  const force = Boolean(opts && opts.force);
-  const mode = normMode(quest.progressMode || state.gameMode);
-  const prog = state.questLogProgress && state.questLogProgress.modes && state.questLogProgress.modes[mode];
-  const pres = (prog && prog.prestige) || null;
-  quest.pendingCutoff = null;
-  const detected = Boolean(pres && pres.prestige);
-  // 自动检测没认出转生、但用户自己点了「我转生了」——照样让他设切点
-  if (!detected && !force) return 'skip';
-  const at = Number(pres?.at);
-  const hasAt = Number.isFinite(at) && at > 0;
-  if (prog?.cutoff && !force && (!hasAt || at <= prog.cutoff)) return 'skip';
-  // **同一个切点只弹一次**（用户 2026-11-28：原来每次点按钮刷新任务都会再弹一遍）。
-  // 按"模式 + 切点时间戳"去重：用户处理过之后就不再骚扰，真又转生一次（时间戳变了）才重弹。
-  // 手动点「我转生了」不算打扰，不看这个账本。
-  const presKey = `${mode}@${hasAt ? at : 0}`;
-  if (!force && prestigeDismissed.has(presKey)) return 'skip';
-  const dlg = $('#prestige-dialog');
-  if (!dlg || typeof dlg.showModal !== 'function') return 'skip';
-  if (dlg.open) return 'skip';
-  // 一旦真的弹出来就记账：同一个切点不再重复打扰（用户 2026-11-28）
-  if (!force) prestigeDismissed.add(presKey);
-
-  const label = mode === 'regular' ? 'PVP' : mode === 'pvps' ? 'PVPS' : 'PVE';
-  const fmt = (ms) => (ms ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : '时间未知');
-
-  // 检测依据：用户 2026-11-22 放宽成"任何任务接取过两次"，所以把那个任务点名说出来
-  const rep = (pres && pres.repeated && pres.repeated[0]) || null;
-  const why = rep
-    ? `日志里「${rep.name}」被接取过 ${rep.count} 次`
-    : '日志里有任务被重复接取过';
-  // 切点能不能自动定，分三种情况说清楚（见 src/prestige.js 的注释）
-  const boundary = pres && pres.source === 'starter'
-    ? `这一世按六个新手任务最近一批的时间算：${fmt(pres.at)}`
-    : pres && pres.source === 'single'
-      ? '只找到一批新手任务记录，分不清哪次才是转生 —— 请手动选择转生时间'
-      : '日志里没有新手任务记录，请手动选择转生时间';
-
-  const text = $('#prestige-text');
-  if (text) {
-    text.textContent = detected
-      ? `检测到你转生过（${label}）。${why}，说明上一世的通知还留在日志里 —— `
-        + `直接识别会把那些旧任务当成「还在做」，结果是错的。${boundary}。`
-      : `你标记了转生（${label}）。选一个转生时间，软件就不再读那之前的任务通知 —— `
-        + `不然上一世的任务会被当成「还在做」。`;
-  }
-
-  // 手动选时间：有自动切点就预填它，没有就留空等用户填
-  const manualBox = $('#prestige-manual');
-  const timeInput = $('#prestige-time');
-  const toLocalInput = (ms) => {
-    const d = new Date(ms);
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  };
-  if (timeInput) timeInput.value = hasAt ? toLocalInput(at) : '';
-  if (manualBox) manualBox.hidden = hasAt;
-
-  // 没有切点就不许"只读取"/"删除" —— 否则等于把整份日志都作废
-  const cutoffBtn = dlg.querySelector('button[value="cutoff"]');
-  const deleteBtn = dlg.querySelector('button[value="delete"]');
-  if (cutoffBtn) cutoffBtn.disabled = !hasAt;
-  if (deleteBtn) deleteBtn.disabled = !hasAt;
-
-  quest.pendingCutoff = { mode, at: hasAt ? at : null };
-
-  const ret = await new Promise((resolve) => {
-    const onClose = () => {
-      dlg.removeEventListener('close', onClose);
-      resolve(dlg.returnValue || 'cancel');   // Esc 关闭 = 取消
-    };
-    dlg.returnValue = '';
-    dlg.addEventListener('close', onClose);
-    dlg.showModal();
-  });
-
-  // 用户可能在输入框里改过时间：以输入框为准（cutoff / delete / manual 都走这里）
-  if (ret === 'cutoff' || ret === 'delete' || ret === 'manual') {
-    const picked = timeInput && timeInput.value ? new Date(timeInput.value).getTime() : NaN;
-    if (Number.isFinite(picked) && picked > 0) quest.pendingCutoff = { mode, at: picked };
-  }
-  return ['cancel', 'keep', 'cutoff', 'delete', 'manual'].includes(ret) ? ret : 'cancel';
-}
-
-/** 「手动选择转生时间」：展开时间输入框，确认后把切点换成用户选的那个 */
-function wirePrestigeManual() {
-  const btn = $('#prestige-manual-btn');
-  const box = $('#prestige-manual');
-  const input = $('#prestige-time');
-  const ok = $('#prestige-time-ok');
-  const dlg = $('#prestige-dialog');
-  if (!btn || !box || !input || !ok || !dlg) return;
-  btn.addEventListener('click', () => {
-    box.hidden = false;
-    input.focus();
-  });
-  ok.addEventListener('click', () => {
-    const ms = new Date(input.value).getTime();
-    if (!Number.isFinite(ms) || ms <= 0) {
-      input.focus();
-      return;
-    }
-    if (quest.pendingCutoff) quest.pendingCutoff = { ...quest.pendingCutoff, at: ms };
-    dlg.returnValue = 'manual';
-    dlg.close();
-  });
-}
-
-
-// 顶层接线（脚本在 body 末尾加载，DOM 已就绪）
-wirePrestigeManual();
 
 function initQuests() {
   const cfg = (state.cfg && state.cfg.quests) || {};
@@ -4612,14 +4438,6 @@ function initQuests() {
    */
   const toggleLogSync = async () => {
     const turningOn = quest.ui.logSync === false;
-    // 开启前先过一遍风险提示（转生过的账号 / 日志被清过，识别结果会错或不全）。
-    // 只有「开启」才拦：关掉是安全操作，没必要为它弹窗。
-    if (turningOn) {
-      // ① 先单独问转生（"一定出错"，和"可能出错"的通用风险提示分开，用户 2026-11-22）
-      const pres = await askPrestigeNotice();
-      if (pres === 'cancel') return;
-      await handlePrestigeResult(pres);
-    }
     quest.ui.logSync = turningOn;
     state.questLogDiagnostic = null;
     paintLogSync();
@@ -4651,16 +4469,6 @@ function initQuests() {
     });
   }
 
-  // 「我转生了」：不等自动检测，用户自己说转生过就走一遍转生流程
-  const setLogPrestige = $('#set-log-prestige');
-  if (setLogPrestige) {
-    setLogPrestige.addEventListener('click', async () => {
-      const pres = await askPrestigeNotice({ force: true });
-      if (pres === 'cancel' || pres === 'skip') return;
-      await handlePrestigeResult(pres);
-      applyLogSync();
-    });
-  }
   // 「本图要带」标题栏：点一下收起/展开（清单长的时候给它腾地方，状态记在本机）
   $('#qcarry-member').addEventListener('click', event => event.stopPropagation());
   $('#qcarry-member').addEventListener('pointerdown', event => event.stopPropagation());
@@ -5105,9 +4913,11 @@ function qsTabStatus(message = '') {
 
 async function qsStartCapture() {
   questShot.mode = questShot.tab === 'task' ? questShot.taskMode : questShot.tab;
+  const captureEpochs = prestigeEpochs;
   const st = await api.questShotStart(questShot.mode);
   if (!st?.active || st.mode !== questShot.mode) throw new Error('未能开始截图收集');
   questShot.storyMode = st.gameMode;
+  questShot.prestigeEpoch = captureEpochs[st.gameMode] || 0;
   questShot.capturing = true;
   questShot.captureGeneration++;
   questShot.files = (st && st.files) || [];
@@ -5299,6 +5109,8 @@ async function qsCancel() {
   if (questShot.busy || questShot.switching) return;
   if (questShot.tab === 'stash') return qsClose();
   if (questShot.stage === 'done' && questShot.changes) {
+    if (questShot.review?.entry === 'task' && questShot.review.prestigeEpoch !==
+        (prestigeEpochs[questShot.review.mode] || 0)) return qsClose();
     if (questShot.mode === 'story' || questShot.mode === 'hideout') {
       questShot.busy = true;
       $('#qs-ok').disabled = $('#qs-cancel').disabled = true;
@@ -5530,6 +5342,11 @@ async function qsOpenReview(entry) {
     qsTabStatus('识别结果属于其他游戏模式，切回原模式后再核对。');
     return;
   }
+  if (entry === 'task' && job.prestigeEpoch !== (prestigeEpochs[job.mode] || 0)) {
+    questShot.jobs.clear(entry);
+    qsSetStatus('转生切点已变更，请重新收集当前角色的截图。', 'bad');
+    return;
+  }
   if (entry === 'stash') {
     if (questShot.stash.openReview(job)) questShot.jobs.clear(entry);
     return;
@@ -5570,6 +5387,10 @@ async function qsConfirm() {
       else qsSetStatus('游戏模式已切换，请切回识别时的模式。', 'bad');
       return;
     }
+    if (job.entry === 'task' && job.prestigeEpoch !== (prestigeEpochs[job.mode] || 0)) {
+      qsSetStatus('转生切点已变更，请关闭后重新收集截图。', 'bad');
+      return;
+    }
     questShot.busy = true;
     $('#qs-ok').disabled = $('#qs-cancel').disabled = true;
     try {
@@ -5608,7 +5429,14 @@ async function qsConfirm() {
     qsSetStatus('采集期间已切换游戏模式，请切回原模式或取消后重新采集。', 'bad');
     return;
   }
-  if (!questShot.jobs.start(entry, qsEntryMode(entry), request => api.questShotOcr(request))) return;
+  const mode = qsEntryMode(entry);
+  const epoch = prestigeEpochs[mode] || 0;
+  if (entry === 'task' && (mode !== questShot.storyMode || questShot.prestigeEpoch !== epoch)) {
+    qsSetStatus('角色或转生切点已变更，请关闭后重新收集截图。', 'bad');
+    return;
+  }
+  if (!questShot.jobs.start(entry, mode, request => api.questShotOcr(request))) return;
+  if (entry === 'task') questShot.jobs.get(entry).prestigeEpoch = epoch;
   // Main owns the queued files after submission. Closing the local panel
   // must not call stop against the next entry's capture session.
   questShot.capturing = false;
@@ -7498,6 +7326,7 @@ function loadStorylines() {
       } catch { /* 分支文件缺失不影响默认剧情 */ }
       // 数据齐了才能建 objId -> 步骤 的索引（日志同步靠它）
       buildStoryIndex();
+      applyStoryLogProgress(state.questLogProgress);
     } catch (e) {
       console.warn('剧情数据缺失', e);
       story.data = null;
@@ -7546,6 +7375,39 @@ function applyStoryProgress(mode) {
   return m;
 }
 
+function refreshStoryProgressView() {
+  if (!story.data || !$('#story-dialog')?.open) return;
+  const active = story.data.storylines.find(line => line.id === story.current);
+  if (active) renderStorySteps(active);
+  else renderStoryList();
+}
+
+function resetStoryProgress(mode) {
+  const progress = story.byMode?.[mode];
+  if (!progress) return;
+  progress.checked.clear();
+  for (const key of Object.keys(progress.choices)) delete progress.choices[key];
+  if (story.progressMode === mode) refreshStoryProgressView();
+}
+
+function applyStoryLogProgress(snapshot) {
+  if (quest.ui?.logSync === false || !story.index || !story.progressMode) return false;
+  let changed = false;
+  const completed = snapshot?.modes?.[story.progressMode]?.done || [];
+  for (const id of completed) {
+    for (const { key } of story.index.get(String(id)) || []) {
+      if (story.checked.has(key)) continue;
+      story.checked.add(key);
+      changed = true;
+    }
+  }
+  if (changed) {
+    saveStoryCfg();
+    refreshStoryProgressView();
+  }
+  return changed;
+}
+
 function serializeStoryByMode(byMode) {
   const out = {};
   for (const k of STORY_MODES) {
@@ -7579,6 +7441,7 @@ function buildStoryIndex() {
 function saveStoryCfg(immediate = false) {
   clearTimeout(story.saveTimer);
   const persist = () => api.setConfig({
+    prestigeEpochs,
     story: {
       byMode: serializeStoryByMode(story.byMode),
       // 老版本只读这两个字段（当前模式的镜像），留着不费事，也方便回退
@@ -7955,8 +7818,9 @@ function applyPendingStoryPin() {
 
 function initStories() {
   const cfg = (state.cfg && state.cfg.story) || {};
-  story.byMode = loadStoryByMode(cfg, state.gameMode);
-  applyStoryProgress(state.gameMode);
+  const mode = state.gameMode ?? state.applyState?.gameMode;
+  story.byMode = loadStoryByMode(cfg, mode);
+  applyStoryProgress(mode);
   if (story.data) buildStoryIndex();   // 数据已经加载过就先建索引
 
   const open = $('#story-open');
@@ -8143,6 +8007,7 @@ function saveQuestCfg(immediate = false) {
     // 只传当前模式会把另外两个模式的存档抹掉。
     const byMode = serializeByMode(quest.byMode);
     return api.setConfig({
+      prestigeEpochs,
       quests: {
         byMode,
         open: quest.ui.open !== false,

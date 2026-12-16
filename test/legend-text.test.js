@@ -149,7 +149,7 @@ test('接线：主窗口图例有这个开关、雷达读同一份配置、主�
     '读存档时没有合并 labelToggles');
   assert.ok(/const labelPatch = \(patch && patch\.labelToggles\) \|\| null;/.test(mainJs), 'config:set 没有增量合并 labelToggles');
   const setIdx = mainJs.indexOf('const labelPatch =');
-  assert.ok(/labelToggles,\n/.test(mainJs.slice(setIdx, setIdx + 900)), '合并后的 labelToggles 没有写回 settings');
+  assert.ok(/labelToggles,\n/.test(mainJs.slice(setIdx, mainJs.indexOf('if (Object.hasOwn(patch', setIdx))), '合并后的 labelToggles 没有写回 settings');
   // 样式：Aa 与"左边那一坨"分开点，互不影响
   assert.ok(/\.legend-group-main \{/.test(css) && /\.legend-text-toggle \{/.test(css), '组头样式没有拆成两块');
   assert.ok(/\.legend-text-toggle\.off \{/.test(css), '没有"这一类没有文字"的置灰样式');

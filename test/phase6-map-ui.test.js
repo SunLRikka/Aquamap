@@ -27,7 +27,7 @@ function captureHarness() {
     },
   };
   const context = vm.createContext({
-    questShot, $, localStorage: { setItem: (key, value) => storage.set(key, value) },
+    questShot, $, prestigeEpochs: {}, localStorage: { setItem: (key, value) => storage.set(key, value) },
     api: {
       async questShotStart(mode) { calls.push('quest:start:' + mode); return { active: true, mode, files: [] }; },
       async questShotStop() { calls.push('quest:stop'); },

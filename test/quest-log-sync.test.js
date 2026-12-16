@@ -42,7 +42,7 @@ test('默认 logSync=true，按钮可暂停，主进程广播按模式快照', (
  * 为什么要有：换日志目录的时候顺手就能开/关、重读、标记转生，
  * 不用再跑回任务栏那个小按钮上找。两处开关必须共用同一份状态，否则会显示打架。
  */
-test('设置页「目录」卡片：有分隔线，有开关/重新读取/我转生了三个按钮', () => {
+test('设置页「目录」卡片提供日志开关、重新读取和转生管理', () => {
   const html = read('renderer/map.html');
   const start = html.indexOf('<h3>目录</h3>');
   assert.ok(start > 0, '找不到目录卡片');
@@ -51,7 +51,7 @@ test('设置页「目录」卡片：有分隔线，有开关/重新读取/我转
   assert.match(card, /<hr class="sec-split" \/>/, '目录卡片里没有分隔线');
   assert.match(card, /id="set-log-sync"[^>]*class="ql-sync active"[^>]*>日志识别任务：开</, '没有日志识别开关（或默认没开）');
   assert.match(card, /id="set-log-refresh"[^>]*>重新读取</, '没有「重新读取」按钮');
-  assert.match(card, /id="set-log-prestige"[^>]*>我转生了</, '没有「我转生了」按钮');
+  assert.match(card, /id="set-log-prestige"[^>]*>转生管理</, '没有转生管理入口');
   assert.match(card, /id="set-log-state"/, '没有状态行（读没读到日志得能看见）');
   // 控件必须排在目录输入之后：先填目录，再开关识别
   assert.ok(card.indexOf('id="set-logs"') < card.indexOf('id="set-log-sync"'), '开关应该在目录输入框下面');
@@ -66,13 +66,6 @@ test('仅设置页提供日志识别任务开关', () => {
   // 两处按钮的亮/灭必须由同一个函数画
   assert.match(js, /const sbtn = \$\('#set-log-sync'\);/, '设置页按钮没有同步状态');
   assert.match(js, /sbtn\.textContent = on \? '日志识别任务：开' : '日志识别任务：关';/, '设置页按钮文案不跟状态走');
-});
-
-test('「我转生了」不等自动检测，直接弹转生流程', () => {
-  const js = read('renderer/map.js');
-  assert.match(js, /askPrestigeNotice\(\{ force: true \}\)/, '手动按钮没传 force');
-  // force 要真的能绕过"没检测到就不弹"，否则按钮点了没反应
-  assert.match(js, /if \(!detected && !force\) return 'skip';/, 'force 绕不过守卫');
 });
 
 test('主进程的快照带上事件条数，设置页才能显示"读到了多少"', () => {

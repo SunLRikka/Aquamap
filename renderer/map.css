@@ -1936,8 +1936,8 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
-/* ---------- 弹窗通用样式（现在只有「转生确认」用） ---------- */
-.prestige-dialog { width: min(520px, 94vw); }
+/* ---------- 弹窗通用样式 ---------- */
+.prestige-dialog { width: min(580px, 94vw); }
 .prestige-dialog[open] { height: fit-content; --dialog-limit: 86vh; }
 .qls-dialog h2 { font-size: 15px; margin: 0 0 10px; }
 .qls-list { margin: 0 0 10px; padding-left: 18px; }
@@ -1971,20 +1971,31 @@ body:has(dialog[open], #info-card:not(.hidden), #nearby-spawn-card:not([hidden])
 .goon-alert-empty { padding: 8px 9px; font-size: 12px; color: var(--muted); }
 .goon-alert-note { font-size: 11.5px; color: var(--muted); line-height: 1.6; margin: 10px 0 0; }
 
-/* 转生确认弹窗（用户 2026-11-22）：独立于「日志识别任务」的风险提示 */
-.prestige-dialog .prestige-text { font-size: 12.5px; line-height: 1.75; color: #fbbf24; margin: 0 0 10px; }
-.prestige-dialog .prestige-list { margin: 0 0 10px; padding-left: 18px; }
-.prestige-dialog .prestige-list li { font-size: 12px; line-height: 1.7; color: var(--text); margin-bottom: 6px; }
-.prestige-dialog .prestige-list li b { color: #7dd3fc; }
-.prestige-actions { flex-wrap: wrap; gap: 6px; }
-.prestige-actions button { font-size: 12px; padding: 5px 10px; }
-.prestige-actions button.danger { color: #f87171; border-color: rgba(248,113,113,0.5); }
-.prestige-actions button.danger:hover { background: rgba(248,113,113,0.12); }
-
-/* 手动选择转生时间（用户 2026-11-22） */
-.prestige-manual { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid #2a3444; border-radius: 8px; }
-.prestige-manual label { font-size: 12px; color: var(--text); display: flex; align-items: center; gap: 6px; }
-.prestige-manual input[type="datetime-local"] { background: #11161f; color: var(--text); border: 1px solid #2a3444; border-radius: 6px; padding: 4px 6px; font-size: 12px; }
+.prestige-dialog { padding: 20px; }
+.prestige-dialog h2 { margin: 0; }
+.prestige-dialog h3 { margin: 16px 0 6px; font-size: 13px; }
+.prestige-header, .prestige-summary, .prestige-history li, .prestige-policy {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+}
+.prestige-summary { margin-top: 12px; padding: 12px; border: 1px solid #2a3444; border-radius: 8px; }
+#prestige-status { font-size: 16px; color: var(--accent); }
+#prestige-cutoff, #prestige-detected, #prestige-feedback { color: var(--muted); font-size: 12px; }
+#prestige-feedback { margin: 6px 0 0; min-height: 1.4em; }
+#prestige-editor { margin-top: 10px; padding: 12px; border: 1px solid #2a3444; border-radius: 8px; }
+#prestige-editor label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); margin: 6px 0; }
+#prestige-editor input {
+  width: 100%; min-width: 0; box-sizing: border-box; color: var(--text);
+  background: #11161f; border: 1px solid #334155; border-radius: 6px; padding: 6px;
+}
+.prestige-fields { display: grid; grid-template-columns: minmax(64px, 1fr) minmax(0, 3fr); gap: 8px; }
+.prestige-history { list-style: none; padding: 0; margin: 0 0 8px; font-size: 12px; }
+.prestige-history li { padding: 8px 0; border-bottom: 1px solid #2a3444; }
+.prestige-history li > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.prestige-actions { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+.prestige-policy { margin: 12px 0 6px; color: var(--muted); font-size: 12px; }
+#prestige-advanced { padding: 8px 0; }
+#prestige-advanced summary { cursor: pointer; width: fit-content; }
+#prestige-purge { margin-top: 8px; color: #f87171; }
 
 /* 设置卡片里的小分栏（用户 2026-11-23：雷达与指南针分成上下两栏） */
 .settings-sub { border-top: 1px dashed rgba(148, 163, 184, 0.18); margin-top: 12px; padding-top: 10px; }
@@ -2031,15 +2042,6 @@ body.bigmap #bigmap-floors button {
 body.bigmap #bigmap-floors button.active {
   background: rgba(34, 211, 238, 0.18); color: #67e8f9;
   border-color: rgba(34, 211, 238, 0.7);
-}
-
-.prestige-beta-note {
-  margin: 0 0 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(251, 191, 36, 0.12);
-  border: 1px solid rgba(251, 191, 36, 0.45);
-  color: #fcd34d; font-size: 12.5px; line-height: 1.6;
 }
 
 /* ---------- 卫星图 / 抽象图切换（用户 2026-11-24） ---------- */

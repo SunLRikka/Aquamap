@@ -14,11 +14,119 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 const { detectPrestige, STARTER_QUESTS } = require('../src/prestige');
+const { loadPrestigeByMode, updatePrestige, resetPrestigeProgress, keepCurrentProgress } = require('../src/prestige-state');
 
 const DAY = 24 * 3600 * 1000;
 const T0 = 1795000000;   // 秒（和游戏通知里的 dt 同一个口径）
 
 const ev = (id, sec, status = 'started') => ({ questId: id, dt: sec, status });
+
+test('旧切点迁移为一转，保留时间并允许直接改为二转', () => {
+  const cutoffTime = T0 * 1000;
+  const modes = loadPrestigeByMode(undefined, { pve: cutoffTime });
+  assert.strictEqual(modes.regular.prestigeLevel, 0);
+  assert.strictEqual(modes.pve.prestigeLevel, 1);
+  assert.strictEqual(modes.pve.logPolicy, 'after-cutoff');
+  assert.strictEqual(modes.pve.storyNeedsRebuild, true);
+  const { next, resetQuests, resetStory } = updatePrestige(modes.pve,
+    { action: 'edit', id: 'legacy', level: 2, cutoffTime }, cutoffTime + 5000);
+  assert.strictEqual(next.prestigeLevel, 2);
+  assert.strictEqual(next.cutoffTime, cutoffTime);
+  assert.strictEqual(resetQuests, false);
+  assert.strictEqual(resetStory, false);
+  assert.deepStrictEqual(loadPrestigeByMode({ ...modes, pve: next }, { pve: cutoffTime }).pve, next);
+});
+
+test('支持多转生记录、编辑非生效记录、回滚、删除和恢复未转生', () => {
+  const now = T0 * 1000;
+  const empty = loadPrestigeByMode().pve;
+  const first = updatePrestige(empty, { action: 'create', id: 'first', level: 1, cutoffTime: now }, now);
+  const second = updatePrestige(first.next, { action: 'create', id: 'second', level: 2, cutoffTime: now + DAY }, now + DAY);
+  assert.ok(first.resetStory && second.resetStory);
+  const edit = updatePrestige(second.next, { action: 'edit', id: 'first', level: 1, cutoffTime: now - 1000 }, now + DAY);
+  assert.strictEqual(edit.resetQuests, false);
+  const rollback = updatePrestige(edit.next, { action: 'activate', id: 'first' }, now + DAY);
+  assert.ok(rollback.resetQuests && rollback.resetStory);
+  assert.strictEqual(rollback.next.cutoffTime, now - 1000);
+  const remove = updatePrestige(rollback.next, { action: 'remove', id: 'first' }, now + DAY);
+  assert.strictEqual(remove.next.activeId, 'second');
+  const disable = updatePrestige(remove.next, { action: 'activate', id: null }, now + DAY);
+  assert.strictEqual(disable.next.prestigeLevel, 0);
+  assert.strictEqual(disable.next.cutoffTime, null);
+  assert.strictEqual(disable.next.history.length, 1);
+  assert.throws(() => updatePrestige(disable.next, { action: 'edit', id: 'second', level: 1.5, cutoffTime: now }, now), /整数/);
+});
+
+test('切点变更清空选中模式的任务和剧情，拒绝上一世的延时写入', () => {
+  const pvp = { checked: ['PVP'] };
+  const annotations = { map: ['标注'] };
+  const settings = { quests: { byMode: { regular: pvp, pve: { checked: ['旧任务'] } } },
+    story: { byMode: { pve: { checked: ['旧剧情'], choices: { route: '旧分支' } }, regular: pvp } },
+    annotations };
+  resetPrestigeProgress(settings, 'pve', { resetQuests: true, resetStory: true }, 'pve');
+  assert.deepStrictEqual(settings.story.byMode.pve, { checked: [], choices: {} });
+  assert.deepStrictEqual(settings.quests.byMode.pve, { hiddenObjectives: [] });
+  assert.strictEqual(settings.quests.byMode.regular, pvp);
+  assert.strictEqual(settings.story.byMode.regular, pvp);
+  assert.strictEqual(settings.annotations, annotations);
+  const incoming = { byMode: { pve: { checked: ['旧剧情'] }, regular: pvp } };
+  assert.deepStrictEqual(keepCurrentProgress(incoming, settings.story, {}, { pve: 1 }).byMode, settings.story.byMode);
+  assert.deepStrictEqual(keepCurrentProgress(incoming, settings.story, { pve: 1 }, { pve: 1 }), incoming);
+});
+
+test('剧情从新切点回放，由日志完成任务恢复步骤，不重复刷新', () => {
+  const pve = { checked: new Set(['old']), choices: { route: 'old' } };
+  const regular = { checked: new Set(['pvp-step']), choices: { route: 'pvp' } };
+  const story = { byMode: { pve, regular }, progressMode: 'pve', checked: pve.checked, index: new Map([
+    ['past', [{ key: 'old' }]], ['new', [{ key: 'after-cutoff' }]],
+  ]) };
+  let paints = 0;
+  const context = { story, quest: { ui: {} }, refreshStoryProgressView: () => paints++, saveStoryCfg: () => {} };
+  const reset = vm.runInNewContext(`(${sourceFunction('renderer/map.js', 'resetStoryProgress')})`, context);
+  const apply = vm.runInNewContext(`(${sourceFunction('renderer/map.js', 'applyStoryLogProgress')})`, context);
+  reset('pve');
+  const snapshot = { modes: { pve: { done: ['new'] }, regular: { done: ['past'] } } };
+  assert.strictEqual(apply(snapshot), true);
+  assert.strictEqual(apply(snapshot), false);
+  assert.deepStrictEqual([...pve.checked], ['after-cutoff']);
+  assert.deepStrictEqual(pve.choices, {});
+  assert.deepStrictEqual([...regular.checked], ['pvp-step']);
+  assert.deepStrictEqual(regular.choices, { route: 'pvp' });
+  assert.strictEqual(paints, 2);
+});
+
+test('按当前切点重算旧档剧情时，保留既有普通任务与另一模式的旧剧情', () => {
+  const cutoff = T0 * 1000;
+  const change = updatePrestige(loadPrestigeByMode(undefined, { pve: cutoff }).pve, { action: 'rebuild-story' }, cutoff);
+  const quests = { byMode: { pve: { checked: ['active'] } } };
+  const settings = { quests, story: { checked: ['pvp-step'], choices: { route: 'pvp' } } };
+  resetPrestigeProgress(settings, 'pve', change, 'regular');
+  assert.strictEqual(change.next.storyNeedsRebuild, false);
+  assert.strictEqual(settings.quests, quests);
+  assert.deepStrictEqual(settings.story.byMode.pve, { checked: [], choices: {} });
+  assert.deepStrictEqual(settings.story.byMode.regular, { checked: ['pvp-step'], choices: { route: 'pvp' } });
+});
+
+test('高级清理只删除单一模式的旧日志，保留混合会话和未知模式', t => {
+  const { deleteSessionsBefore } = require('../src/log-cleanup');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sunmap-prestige-logs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cutoff = Date.now() - 3600_000;
+  for (const [name, content] of Object.entries({
+    log_pve: 'Session mode: Pve',
+    log_mixed: 'Session mode: Pve\nSession mode: Regular',
+    log_regular: 'Session mode: Regular',
+    log_unknown: 'No mode',
+  })) {
+    const directory = path.join(root, name);
+    fs.mkdirSync(directory);
+    const file = path.join(directory, 'application_001.log');
+    fs.writeFileSync(file, content);
+    fs.utimesSync(file, new Date(cutoff - 1000), new Date(cutoff - 1000));
+  }
+  assert.deepStrictEqual(deleteSessionsBefore(root, cutoff, { mode: 'pve' }).names, ['log_pve']);
+  assert.deepStrictEqual(fs.readdirSync(root).sort(), ['log_mixed', 'log_regular', 'log_unknown']);
+});
 
 function sourceFunction(filename, name) {
   const source = read(filename);
@@ -58,32 +166,6 @@ test('转生只清目标模式的任务、冲突和部分提交数量', () => {
   assert.ok(Object.values(pve).every(collection => collection.size === 0));
   assert.deepStrictEqual([...regular.checked], ['pvp-task']);
   assert.deepStrictEqual([...carried], ['pvp-item']);
-});
-
-test('没有自动切点时仍能手动设置，已有切点后仍提示更新的转生', async () => {
-  const mode = { cutoff: 1000, prestige: null };
-  const quest = { progressMode: 'pve' };
-  const manual = { hidden: true };
-  const input = { value: '' };
-  const dialog = {
-    querySelector: () => ({}),
-    addEventListener(_event, close) { this.close = close; },
-    removeEventListener() {},
-    showModal() { this.returnValue = 'cancel'; this.close(); },
-  };
-  const ask = vm.runInNewContext(`(${sourceFunction('renderer/map.js', 'askPrestigeNotice')})`, {
-    quest, normMode: value => value, state: { questLogProgress: { modes: { pve: mode } } },
-    prestigeDismissed: new Set(),
-    $: selector => ({ '#prestige-dialog': dialog, '#prestige-manual': manual, '#prestige-time': input })[selector],
-  });
-  assert.strictEqual(await ask({ force: true }), 'cancel');
-  assert.strictEqual(manual.hidden, false);
-  assert.strictEqual(quest.pendingCutoff.at, null);
-  mode.prestige = { prestige: true, at: 1000 };
-  assert.strictEqual(await ask(), 'skip');
-  mode.prestige = { prestige: true, at: 2000, source: 'starter' };
-  assert.strictEqual(await ask(), 'cancel');
-  assert.strictEqual(quest.pendingCutoff.at, 2000);
 });
 
 test('六个新手任务的 id 和任务库对得上', () => {
@@ -159,12 +241,11 @@ test('切点仍优先取六个新手任务最近一批的第一条', () => {
 test('主进程：dt 统一成毫秒、切点按模式生效、默认不删文件', () => {
   const main = read('main.js');
   assert.match(main, /dt: Number\.isFinite\(dt\) && dt > 0 && dt < 1e12 \? dt \* 1000 : ev\.dt/, '没把秒换算成毫秒');
-  assert.match(main, /const cutoffs = \(settings && settings\.quests && settings\.quests\.logCutoff\) \|\| \{\};/, '没读切点');
   const modeEvents = [];
   const cutoff = T0 * 1000;
   const events = [{ dt: cutoff - 1, mode: 'pve' }, { dt: cutoff, mode: 'pve' }, { dt: cutoff - 1, mode: 'regular' }];
   const rebuild = vm.runInNewContext(`(${sourceFunction('main.js', 'rebuildQuestLogProgress')})`, {
-    settings: { quests: { logCutoff: { pve: cutoff } } }, questLogEvents: events,
+    settings: { prestigeByMode: { pve: { cutoffTime: cutoff } } }, questLogEvents: events,
     ensureQuestCatalog: () => ({ eventMode: event => event.mode }),
     detectPrestige: list => { modeEvents.push([...list]); return null; }, questNameOf: () => '',
     STARTER_QUESTS: [], appLog: () => {}, questLogProgress: null, broadcast: () => {},
@@ -172,52 +253,8 @@ test('主进程：dt 统一成毫秒、切点按模式生效、默认不删文�
   });
   rebuild();
   assert.deepStrictEqual(modeEvents, [[events[1]], [events[2]]]);
-  assert.match(main, /logCutoff: \{\}/, '默认配置没有 logCutoff');
-  assert.match(main, /ipcMain\.handle\('quest:log-cutoff'/, '没有保存切点的接口');
-  // 两条路：默认只写切点（不动文件）；deleteFiles 才真删（实现见 src/log-cleanup.js）
-  assert.match(main, /require\('\.\/src\/log-cleanup'\)/, '没引入删除模块');
-  assert.match(main, /if \(valid && msg && msg\.deleteFiles\) \{[\s\S]{0,220}deleteSessionsBefore\(settings\.logsPath, at, \{ skip: current/, '没有区分"只读取"和"删除"');
-  assert.match(main, /if \(logWatcher\) logWatcher\.dirCache = null;/, '删完没让会话缓存失效');
-});
-
-test('转生弹窗：五个按钮，含「手动选择转生时间」', () => {
-  const html = read('renderer/map.html');
-  assert.match(html, /<dialog id="prestige-dialog"/, '没有独立的转生弹窗');
-  assert.match(html, /检测到你转生过/, '标题文案不对');
-  const acts = html.slice(html.indexOf('class="dialog-actions prestige-actions"'), html.indexOf('</dialog>', html.indexOf('class="dialog-actions prestige-actions"')));
-  for (const [v, label] of [['cancel', '取消'], ['keep', '不删除继续识别'], ['cutoff', '只读取转生后日志'], ['delete', '删除转生前日志']]) {
-    assert.ok(new RegExp(`value="${v}"[^>]*>[^<]*${label}`).test(acts), `缺按钮：${label}`);
-  }
-  assert.match(html, /id="prestige-manual-btn"[^>]*>手动选择转生时间/, '没有「手动选择转生时间」按钮');
-  assert.match(html, /id="prestige-time"[^>]*type="datetime-local"|type="datetime-local"[^>]*id="prestige-time"/, '没有时间输入框');
-  assert.ok(!html.includes('id="qls-prestige"'), '旧转生块还在');
-  const js = read('renderer/map.js');
-  assert.match(js, /async function askPrestigeNotice\(opts = \{\}\)/, '没有独立的转生弹窗函数');
-  assert.match(js, /检测到你转生过（\$\{label\}）/, '正文没带上模式');
-  assert.match(js, /被接取过 \$\{rep\.count\} 次/, '正文没说哪个任务重复了');
-  // 2026-12-01：用户可以在设置页点「我转生了」，那时自动检测多半是 false，
-  // 所以"没转生就不弹"这条守卫要允许 force 绕过 —— 但不能无条件放行。
-  assert.match(js, /if \(!detected && !force\) return 'skip';/, '没转生也会弹');
-  assert.match(js, /const force = Boolean\(opts && opts\.force\);/, 'force 没接住');
-  // 手动时间接线
-  assert.match(js, /function wirePrestigeManual\(\)/, '没有手动时间的接线函数');
-  assert.match(js, /^wirePrestigeManual\(\);/m, '接线函数没被调用');
-  assert.match(js, /dlg\.returnValue = 'manual';/, '手动时间没把结果带出去');
-});
-
-test('开启识别时：先问转生；通用风险提示已删除，不再有第二道弹窗', () => {
-  const js = read('renderer/map.js');
-  const html = read('renderer/map.html');
-  const block = js.slice(js.indexOf('if (turningOn) {'), js.indexOf('quest.ui.logSync = turningOn;'));
-  assert.match(block, /await askPrestigeNotice\(\)/, '没先问转生');
-  assert.match(block, /if \(pres === 'cancel'\) return;/, '取消没拦住');
-  // 2026-11-30：处理逻辑抽到 handlePrestigeResult（启动检测也要复用）
-  assert.match(js, /async function handlePrestigeResult[\s\S]{0,900}deleteFiles: pres === 'delete'/, '删除文件没传给主进程');
-  // 用户 2026-11-22："是否开启日志识别任务"这个提示整个不要了
-  assert.ok(!js.includes('askLogSyncNotice'), 'askLogSyncNotice 还留着');
-  assert.ok(!js.includes('LOG_SYNC_NOTICE_LIMIT'), '次数上限常量还留着');
-  assert.ok(!html.includes('quest-log-sync-notice'), '弹窗节点还留着');
-  assert.ok(!js.includes('logSyncNotice'), '配置里还留着 logSyncNotice');
+  assert.match(main, /ipcMain\.handle\('prestige:manage'/);
+  assert.match(main, /action === 'purge-logs'/);
 });
 
 test('剧情进度可以一键清空本模式（老存档迁移把三个模式灌成一样的）', () => {
@@ -276,20 +313,6 @@ test('新手任务只有一批 -> 不给自动切点（失败重接 ≠ 转生�
   assert.strictEqual(d.repeated.length, 1, '候选还是要留着（给用户看）');
   assert.strictEqual(d.source, 'single');
   assert.strictEqual(d.at, null, '只有一批新手任务时不许自动定切点（会把整段日志切掉）');
-});
-
-test('弹窗：没有自动切点时禁用「只读取 / 删除」，并展开手动时间', () => {
-  const js = read('renderer/map.js');
-  const at = js.indexOf('async function askPrestigeNotice');
-  const fn = js.slice(at, js.indexOf('\n}\n', at));
-  assert.match(fn, /cutoffBtn\.disabled = !hasAt;/, '没切点也能点「只读取」');
-  assert.match(fn, /deleteBtn\.disabled = !hasAt;/, '没切点也能点「删除」');
-  assert.match(fn, /manualBox\.hidden = hasAt;/, '没切点时应直接展开手动时间');
-  // 以输入框的时间为准
-  assert.match(fn, /const picked = timeInput && timeInput\.value \? new Date\(timeInput\.value\)\.getTime\(\) : NaN;/, '没读输入框的时间');
-  // 三种 source 的文案
-  assert.match(fn, /pres\.source === 'single'/, '缺 single 的文案');
-  assert.match(fn, /pres\.source === 'starter'/, '缺 starter 的文案');
 });
 
 test('失败后重新接取不算转生（用户 2026-11-23：这种任务不少）', () => {

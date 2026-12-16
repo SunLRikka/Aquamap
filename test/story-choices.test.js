@@ -24,7 +24,7 @@ test('选择项渲染成按钮，点击能选中并保存 choices', () => {
   assert.match(js, /story\.choices\[key\] = value/, '点击没有记录选择');
   assert.match(js, /choices: \{ \.\.\.story\.choices \}/, '保存剧情配置没带 choices');
   // 2026-11-21 起进度按模式存：启动时走 loadStoryByMode -> applyStoryProgress
-  assert.match(js, /story\.byMode = loadStoryByMode\(cfg, state\.gameMode\);/, '启动时没读回进度');
+  assert.match(js, /story\.byMode = loadStoryByMode\(cfg, mode\);/, '启动时没读回进度');
   assert.match(js, /story\.choices = b\.choices;/, '没把 choices 挂到当前模式');
   assert.match(js, /s\.kind === 'choice' \? Boolean\(story\.choices\[storyChoiceKey\(sl, s\)\]\)/, '选择步骤没计入完成度');
   const main = read('main.js');

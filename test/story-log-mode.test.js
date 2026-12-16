@@ -34,8 +34,9 @@ test('日志 -> 剧情：完成通知按 objId 勾上对应步骤', () => {
   assert.match(JS, /function buildStoryIndex\(\)/, '没有 objId 索引');
   assert.match(JS, /if \(!\/\^\[0-9a-f\]\{24\}\$\/i\.test\(id\)\) continue;/, '分支选择那种手写 objId 也被当任务 id 了');
   assert.match(JS, /story\.index\.get\(String\(id\)\)/, '日志没有查索引');
-  assert.match(JS, /story\.checked\.add\(h\.key\)/, '命中了却没勾上');
-  assert.match(JS, /if \(storyChanged\) \{\s*saveStoryCfg\(\);/, '勾上之后没存盘');
+  const replay = JS.slice(JS.indexOf('function applyStoryLogProgress('), JS.indexOf('function serializeStoryByMode'));
+  assert.match(replay, /story\.checked\.add\(key\)/, '命中了却没勾上');
+  assert.match(replay, /if \(changed\) \{\s*saveStoryCfg\(\);/, '勾上之后没存盘');
 });
 
 test('真实数据：能建出索引的步骤数（分支步骤要排除）', () => {

@@ -76,6 +76,8 @@ const { TRAY_ICON_PNG_B64 } = require('./src/tray-icon');
 const { readJsonFile } = require('./src/json-file');
 const { LogWatcher, sessionDirTime } = require('./src/log-watcher');
 const { detectPrestige, STARTER_QUESTS } = require('./src/prestige');
+const { loadPrestigeByMode, updatePrestige, resetPrestigeProgress, keepCurrentProgress } = require('./src/prestige-state');
+const { randomUUID } = require('node:crypto');
 const { deleteSessionsBefore } = require('./src/log-cleanup');
 const { fetchGoonReports, pickGoonAlert, GOON_MAP_KEYS } = require('./src/goon-tracker');
 const { ScreenshotWatcher } = require('./src/screenshot-watcher');
@@ -3350,6 +3352,7 @@ function loadSettings() {
   merged.playerStatusByMode = Object.fromEntries(INVENTORY_MODES.map(mode =>
     [mode, normalizePlayerStatus(merged.playerStatusByMode?.[mode])]));
   normalizeMascotSettings(merged);
+  merged.prestigeByMode = loadPrestigeByMode(merged.prestigeByMode, merged.quests?.logCutoff);
   return merged;
 }
 
@@ -3432,6 +3435,7 @@ let settings = null;
 // ---------------------------------------------------------------------------
 const state = {
   questEpoch: 0,
+  prestigeEpochs: {},
   mapId: null,        // detail.id
   raidExtracts: null,
   raidMapId: null,
@@ -3987,11 +3991,11 @@ function rebuildQuestLogProgress(questReset) {
   }
   // 转生切点：转生过的模式，把上一世的通知全部丢掉（用户 2026-11-22）。
   // 存的是"最近一批新手任务的第一条"的时间戳，见 src/prestige.js。
-  const cutoffs = (settings && settings.quests && settings.quests.logCutoff) || {};
+  const prestigeRecords = settings?.prestigeByMode || {};
   for (const [mode, events] of Object.entries(byMode)) {
-    const cutoff = Number(cutoffs[mode]);
+    const cutoff = prestigeRecords[mode]?.cutoffTime;
     if (Number.isFinite(cutoff) && cutoff > 0) {
-      byMode[mode] = events.filter((ev) => !(Number(ev.dt) > 0 && Number(ev.dt) < cutoff));
+      byMode[mode] = events.filter(ev => Number(ev.dt) >= cutoff);
     }
   }
   const modes = {};
@@ -4010,7 +4014,7 @@ function rebuildQuestLogProgress(questReset) {
   }
   for (const [m, evs] of Object.entries(byMode)) {
     const prestige = prestigeByMode[m];
-    const cut = Number(cutoffs[m]);
+    const cut = prestigeRecords[m]?.cutoffTime;
     const p = mergeQuestProgress(evs);
     // **把检测结果写进日志**（用户 2026-11-30「没识别出来我转生」，但 app.log 里
     // 连一行 prestige 都没有 —— 到底 detectPrestige 返回了什么，完全看不见）
@@ -4056,7 +4060,7 @@ const QUEST_LOG_MAX_EVENTS = 20000;
 /** 去重集合的上限：超过就整体清空（代价只是可能重复统计几条，换来内存不炸） */
 const QUEST_LOG_SEEN_MAX = 100000;
 
-function addQuestLogEvents(events) {
+function addQuestLogEvents(events, { deferBroadcast = false } = {}) {
   let added = 0;
   for (const ev of events || []) {
     // **认不出来的就跳过**（用户 2026-11-23）：整合包/模组的任务 id 不在我们的库里，
@@ -4087,19 +4091,19 @@ function addQuestLogEvents(events) {
     questLogSeen.clear();
     appLog('[questlog] 去重集合超过上限，已清空（可能重复统计几条，不影响功能）');
   }
-  if (added) rebuildQuestLogProgress();
+  if (added && !deferBroadcast) rebuildQuestLogProgress();
   return added;
 }
 
 /** 启动时扫历史；只读日志，不动任务进度。 */
-function scanQuestLogHistory() {
+function scanQuestLogHistory({ maxSessions = 12, deferBroadcast = false } = {}) {
   if (!questLogEnabled() || !settings.logsPath) return 0;
   try {
     // 只扫最近 12 个会话：再往前翻会把几个月前的“接取”重新灌进任务栏
     // （用户报的“战争迷雾根本没这个任务却被勾上”就是 10 月的老通知）。
     // 完成/失败也一样，太老的记录不代表当前档案；需要更早的历史用截图添任务。
-    const scan = scanLogRoot(settings.logsPath, { maxSessions: 12, log: appLog });
-    return addQuestLogEvents(scan.events);
+    const scan = scanLogRoot(settings.logsPath, { maxSessions, log: appLog });
+    return addQuestLogEvents(scan.events, { deferBroadcast });
   } catch (e) {
     appLog(`[questlog] 历史扫描失败：${(e && e.message) || e}`);
     return 0;
@@ -7873,12 +7877,16 @@ function setupIpc() {
       }
     }
     const previousQuests = settings.quests;
+    const { prestigeEpochs, ...settingsPatch } = patch || {};
+    const questPatch = keepCurrentProgress(patch?.quests, previousQuests, prestigeEpochs, state.prestigeEpochs);
+    const storyPatch = keepCurrentProgress(patch?.story, settings.story, prestigeEpochs, state.prestigeEpochs);
     const inventoryMode = currentGameMode();
     if (patch?.room && ['roomId', 'url', 'port', 'pass', 'enabled'].some(key =>
       Object.hasOwn(patch.room, key) && settings.room?.[key] !== patch.room[key])) resetQuestPlan();
     settings = {
       ...settings,
-      ...stripRetiredSettings(patch),
+      ...stripRetiredSettings(settingsPatch),
+      prestigeByMode: settings.prestigeByMode,
       playerStatusByMode: settings.playerStatusByMode,
       ritualPresets: Object.hasOwn(patch || {}, 'ritualPresets') ? normalizeRitualPresets(patch.ritualPresets) : settings.ritualPresets,
       markerToggles,
@@ -7891,8 +7899,8 @@ function setupIpc() {
       hotkeyEnabled: mergeHotkeyEnabled(settings.hotkeyEnabled, hotkeyEnabledPatch(patch, settings)),
       ...normalizeBackpackSettings(patch, settings),
       backpackHudBounds: settings.backpackHudBounds,
-      // 转生切点由 quest:log-cutoff 管理，普通任务进度保存不能覆盖它。
-      quests: { ...settings.quests, ...((patch && patch.quests) || {}), logCutoff: settings.quests && settings.quests.logCutoff || {} },
+      quests: { ...settings.quests, ...questPatch, logCutoff: previousQuests?.logCutoff || {} },
+      story: storyPatch || settings.story,
       room: { ...settings.room, ...((patch && patch.room) || {}) },
     };
     if (Object.hasOwn(patch || {}, 'hotkeyEnabled')) {
@@ -8265,61 +8273,62 @@ function setupIpc() {
     scanQuestLogHistory();
     return questLogProgress;
   });
-  /**
-   * 转生切点（用户 2026-11-22）：把某个模式"上一世"的日志通知作废。
-   *
-   * 两条路，用户自己选：
-   *   - 默认（`deleteFiles` 不给）= **只读取转生后的**：只写切点，一个文件都不动；
-   *   - `deleteFiles: true` = **删除转生前的日志**：把整段都在切点之前的会话文件夹删掉
-   *     （跨切点的会话保留 —— 那种删了会连带删掉这一世的通知，而且软件按切点过滤已经够用）。
-   *
-   * @param {{mode?:string, at?:number|null, deleteFiles?:boolean}} msg
-   */
-  ipcMain.handle('quest:log-cutoff', (_e, msg) => {
-    const mode = msg && ['regular', 'pve', 'pvps'].includes(msg.mode) ? msg.mode : null;
-    if (!mode) return { ok: false, error: '模式不合法' };
-    if (!settings.quests) settings.quests = {};
-    if (!settings.quests.logCutoff || typeof settings.quests.logCutoff !== 'object') settings.quests.logCutoff = {};
-    const at = Number(msg.at);
-    const valid = Number.isFinite(at) && at > 0;
-    let deleted = 0;
-    if (valid && msg && msg.deleteFiles) {
-      const current = logWatcher && logWatcher.currentDir ? logWatcher.currentDir.full : null;
-      deleted = deleteSessionsBefore(settings.logsPath, at, { skip: current, log: (m) => appLog(m) }).deleted;
-      if (logWatcher) logWatcher.dirCache = null;   // 目录变了，缓存作废
+  ipcMain.handle('prestige:manage', (event, request) => {
+    if (![mainWin, bigmapWin].some(win => win && event.sender === win.webContents) ||
+        event.senderFrame !== event.sender.mainFrame || typeof request?.mode !== 'string' || !isMode(request.mode)) {
+      return { ok: false, error: '转生请求无效。' };
     }
-    if (valid) {
-      settings.quests.logCutoff[mode] = at;
-      // 下次打开窗口也要从新一世开始，包括任务物品已交数量和旧存档的隐藏目标。
-      settings.quests.byMode = { ...settings.quests.byMode, [mode]: { hiddenObjectives: [] } };
-    }
-    else delete settings.quests.logCutoff[mode];
-    saveSettings();
-    // **清掉切点前的内存事件**（用户 2026-11-30：不管选「只读取转生后」还是「删除转生前」，
-    // 勾选 / 已完成 / 失败 都该清空）。光设 cutoff 不够 —— rebuildQuestLogProgress 只重算
-    // done/failed，渲染层的 quest.checked 是用户点出来的，不跟着日志走，必须显式通知它清。
-    let removed = 0;
-    if (valid) {
-      const beforeCount = questLogEvents.length;
-      questLogEvents = questLogEvents.filter((ev) => {
-        if (ev.mode !== mode) return true;
-        let t = Number(ev.dt) > 0 ? Number(ev.dt) : 0;
-        if (!t && ev.session) {
-          try {
-            const ses = sessionDirTime(ev.session);
-            if (ses && ses.timestamp) t = ses.timestamp;
-          } catch {}
-        }
-        return !(t > 0 && t < at);
+    const { mode, action } = request;
+    const previous = settings.prestigeByMode[mode];
+    if (action === 'purge-logs') {
+      if (!previous.cutoffTime || request.confirmCutoff !== previous.cutoffTime) {
+        return { ok: false, error: '切点已变更，请重新确认。' };
+      }
+      if (previous.cutoffTime > Date.now()) return { ok: false, error: '切点仍在未来，无法删除日志。' };
+      const result = deleteSessionsBefore(settings.logsPath, previous.cutoffTime, {
+        mode, skip: logWatcher?.currentDir?.full, log: appLog,
       });
-      removed = beforeCount - questLogEvents.length;
+      if (result.deleted) {
+        const sessions = new Set(result.names);
+        questLogEvents = questLogEvents.filter(ev => !sessions.has(ev.session));
+        if (logWatcher) logWatcher.dirCache = null;
+        rebuildQuestLogProgress();
+      }
+      return { ok: true, deleted: result.deleted, state: previous };
     }
-    rebuildQuestLogProgress(valid ? { mode, removed } : undefined);
-    if (valid) notifyLibraryCollectionChanged();
-    appLog(`[questlog] 转生切点：${mode} ${valid ? '设为 ' + new Date(at).toISOString() : '已撤销'}`
-      + (removed ? `，清掉 ${removed} 条转生前事件` : '')
-      + (deleted ? `，删除 ${deleted} 个转生前的会话目录` : ''));
-    return { ok: true, cutoff: settings.quests.logCutoff[mode] || null, deleted, removed };
+    let change;
+    try {
+      change = updatePrestige(previous, { ...request, id: action === 'create' ? randomUUID() : request.id }, Date.now());
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+    const { next, resetQuests, resetStory } = change;
+    settings.prestigeByMode = { ...settings.prestigeByMode, [mode]: next };
+    if (resetQuests || resetStory) {
+      const currentMode = currentGameMode();
+      resetPrestigeProgress(settings, mode, change, currentMode);
+      settings.quests.logCutoff = { ...settings.quests.logCutoff };
+      if (next.cutoffTime) settings.quests.logCutoff[mode] = next.cutoffTime;
+      else delete settings.quests.logCutoff[mode];
+      if (resetQuests && mode === currentMode) {
+        state.localRoute = null;
+        state.preflight = null;
+        resetQuestPlan();
+      }
+      state.prestigeEpochs = { ...state.prestigeEpochs, [mode]: (state.prestigeEpochs[mode] || 0) + 1 };
+      saveSettings();
+      // 回退切点要从保留的日志恢复，重扫和重置在同一条快照发给窗口。
+      scanQuestLogHistory({ maxSessions: 40, deferBroadcast: true });
+      rebuildQuestLogProgress({ mode, resetQuests, resetStory });
+      if (resetQuests) {
+        notifyLibraryCollectionChanged();
+        if (ocrPricePayload?.mode === mode) refreshOcrInventory({ mode, itemId: ocrPricePayload.itemId });
+      }
+    } else {
+      saveSettings();
+      broadcast({});
+    }
+    return { ok: true, state: next };
   });
   // 只清除确认时的模式。保留已读事件的去重记录，防止下一次回扫立即恢复勾选。
   ipcMain.handle('quest:clear-all', (_event, mode) => {

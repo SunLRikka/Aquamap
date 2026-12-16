@@ -360,7 +360,7 @@
               <label class="row"><input type="checkbox" id="show-trader" /> 任务详情显示商人头像</label>
               <button type="button" id="set-log-sync" class="ql-sync active" title="日志识别任务：自动读游戏日志里的任务通知来同步任务栏和任务线。点一下可暂停/恢复">日志识别任务：开</button>
               <button type="button" id="set-log-refresh" title="立刻重新扫一遍日志（换过目录、改过文件后点这个）">重新读取</button>
-              <button type="button" id="set-log-prestige" title="你转生过：让软件不再读转生之前的任务通知">我转生了</button>
+              <button type="button" id="set-log-prestige">转生管理</button>
             </div>
             <div class="hint" id="set-log-state" role="status" aria-live="polite">等待任务日志…</div>
           </section>
@@ -771,33 +771,40 @@
 
 
 
-  <!-- 转生确认（用户 2026-11-22）：**只在检测到转生时**单独弹，不再混进「日志识别任务」的风险提示。
-       四个选项：取消（这次不开识别） / 不删除继续识别 / 只读取转生后日志 / 删除转生前日志（谨慎）。 -->
-  <dialog id="prestige-dialog" class="qls-dialog prestige-dialog">
-    <form method="dialog">
-      <h2>检测到你转生过</h2>
-      <p class="prestige-text" id="prestige-text"></p>
-      <p class="prestige-beta-note" id="prestige-beta-note">
-        <b>注意：转生识别目前是测试版，不一定生效。</b>请<b>不要</b>选择「删除转生前日志」——
-        万一识别错了，那份日志就找不回来了。需要只认转生后的进度，选「只读取转生后日志」即可，它不动任何文件。
-      </p>
-      <ul class="qls-list prestige-list">
-        <li><b>不删除继续识别</b>：什么都不动，照常识别。转生前的通知还在，旧任务会被当成「进行中」。</li>
-        <li><b>只读取转生后日志</b>：不动任何文件，软件不再读转生前的通知（推荐）。</li>
-        <li><b>删除转生前日志（谨慎）</b>：把转生之前的会话文件夹从硬盘删掉，<strong style="color:#f87171">不可恢复</strong>；正在使用中的会话不会被删。</li>
-      </ul>
-      <div class="prestige-manual" id="prestige-manual" hidden>
-        <label>转生时间 <input type="datetime-local" id="prestige-time" /></label>
-        <button type="button" id="prestige-time-ok" class="primary">用这个时间</button>
+  <dialog id="prestige-dialog" class="qls-dialog prestige-dialog" aria-labelledby="prestige-title">
+    <header class="prestige-header">
+      <h2 id="prestige-title">转生管理</h2>
+      <button type="button" id="prestige-close" aria-label="关闭转生管理">关闭</button>
+    </header>
+    <div class="prestige-summary">
+      <div><strong id="prestige-status"></strong><div id="prestige-cutoff"></div></div>
+      <button type="button" id="prestige-new" class="primary">记录新转生</button>
+    </div>
+    <p id="prestige-detected" hidden></p>
+    <form id="prestige-editor" hidden>
+      <strong id="prestige-editor-title"></strong>
+      <div class="prestige-fields">
+        <label>转生档位<input id="prestige-level" type="number" min="1" step="1" required /></label>
+        <label>切点时间<input id="prestige-time" type="datetime-local" step="0.001" required /></label>
       </div>
-      <div class="dialog-actions prestige-actions">
-        <button value="cancel">取消</button>
-        <button value="keep">不删除继续识别</button>
-        <button value="cutoff" class="primary">只读取转生后日志</button>
-        <button value="delete" class="danger">删除转生前日志（谨慎）</button>
-        <button type="button" id="prestige-manual-btn">手动选择转生时间</button>
+      <label>备注（可选）<input id="prestige-note" type="text" maxlength="240" /></label>
+      <div class="prestige-actions">
+        <button type="button" id="prestige-edit-cancel">取消</button>
+        <button type="submit" class="primary">保存记录</button>
       </div>
     </form>
+    <h3>转生记录</h3>
+    <ul id="prestige-history" class="prestige-history"></ul>
+    <button type="button" id="prestige-deactivate" hidden>恢复未转生状态</button>
+    <div class="prestige-policy">
+      <label><input type="radio" checked disabled /> 仅读取生效切点后的日志</label>
+      <button type="button" id="prestige-rebuild-story" hidden>按当前切点重算剧情</button>
+    </div>
+    <details id="prestige-advanced">
+      <summary>高级操作</summary>
+      <button type="button" id="prestige-purge">删除当前模式切点前的日志</button>
+    </details>
+    <p id="prestige-feedback" role="status"></p>
   </dialog>
 
   <!-- 截图添加任务：角色页只认名字（状态恒为进行中），商人页按行底色判状态 -->
