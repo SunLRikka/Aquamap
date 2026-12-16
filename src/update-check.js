@@ -277,6 +277,7 @@ function normalizeRelease(release, currentVersion, opts) {
   }
 
   const asset = pickWindowsAsset(release.assets, latest);
+  const signatureAsset = Array.isArray(release.assets) && release.assets.find(entry => entry?.name === MANIFEST_NAME);
   const deltaName = `SunMap-${current}-to-${latest}-win-x64.delta`;
   const delta = Array.isArray(release.assets) && release.assets.find(a => a?.name === deltaName && a.size > 0 && a.size < asset?.size);
   const deltaHash = delta && findSha256(String(release.body || '').split('\n').filter(l => l.includes(deltaName)).join('\n'), deltaName);
@@ -286,6 +287,7 @@ function normalizeRelease(release, currentVersion, opts) {
     current,
     hasUpdate: compareVersions(latest, current) > 0,
     asset: asset || null,
+    ...(signatureAsset?.id ? { signatureAssetId: signatureAsset.id } : {}),
     ...(deltaHash ? { delta: { ...delta, sha256: deltaHash } } : {}),
     // CI 以后会单独上传 latest.json；拿不到就从正文里找
     sha256: findSha256(release.body, asset && asset.name),
@@ -497,8 +499,7 @@ async function checkHistory(opts = {}) {
           r.asset?.name !== `SunMap-${r.latest}-win-x64.zip` || !r.asset.browser_download_url || !r.sha256) continue;
       if (r.asset.digest && r.asset.digest !== `sha256:${r.sha256}`) continue;
       try { validateUpdateUrl(r.asset.browser_download_url); } catch { continue; }
-      const signatureAsset = item.assets?.find(asset => asset.name === MANIFEST_NAME);
-      versions.push({ ...r, rollback: true, delta: undefined, signatureAssetId: signatureAsset?.id });
+      versions.push({ ...r, rollback: true, delta: undefined });
     }
     versions.sort((a, b) => compareVersions(b.latest, a.latest));
     return versions.length ? { ok: true, versions } : { ok: false, error: 'no-history' };
@@ -730,10 +731,9 @@ async function downloadSignedAsset(url, entry, target, layer, opts, assetId) {
   const sources = updateSources(url, opts, assetId);
   const ranked = sources.length === 1 ? sources : (await Promise.all(sources.map(source => probeSource(source, kind, opts))))
     .filter(Boolean).sort((a, b) => b.rate - a.rate);
-  // Historical GitHub assets can fail the short Range probe while a normal GET succeeds.
-  if (assetId && !ranked.some(source => source.url === API_ASSETS + assetId)) {
-    const fallback = sources.find(source => source.url === API_ASSETS + assetId);
-    if (fallback) ranked.push(fallback);
+  // A slow redirect can fail the short Range probe while the normal GET succeeds.
+  for (const source of sources) {
+    if (!source.mirrorOrigin && !ranked.some(candidate => candidate.url === source.url)) ranked.push(source);
   }
   let error = 'no-update-source';
   for (const source of ranked) {
@@ -761,15 +761,14 @@ async function downloadRelease(release, dest, root, opts = {}) {
         asset.name !== `SunMap-${to}-win-x64.zip` ||
         !official.endsWith(`/v${to}/${asset.name}`)) throw new Error('bad-release-asset');
     const base = official.slice(0, -asset.name.length);
-    const { envelope, entries } = await fetchSignature(base + MANIFEST_NAME, to, opts,
-      release.rollback ? release.signatureAssetId : undefined);
+    const { envelope, entries } = await fetchSignature(base + MANIFEST_NAME, to, opts, release.signatureAssetId);
     const full = entries.get(asset.name);
     const verifyReady = file => verifySignedFile(file, envelope, to, asset.name, opts.verificationKey);
     const delta = entries.get(`SunMap-${from}-to-${to}-win-x64.delta`);
     if (!release.rollback && delta && root && delta.size < full.size) {
       const patch = dest + '.delta';
       try {
-        const result = await downloadSignedAsset(base + delta.name, delta, patch, 'delta', opts);
+        const result = await downloadSignedAsset(base + delta.name, delta, patch, 'delta', opts, release.delta?.id);
         if (!result.ok && ['signature-file-mismatch', 'cancelled'].includes(result.error)) return result;
         if (!result.ok) throw new Error(result.error);
         opts.onProgress?.({ layer: 'verify' });
@@ -780,8 +779,7 @@ async function downloadRelease(release, dest, root, opts = {}) {
         opts.onFallback?.(error.message);
       } finally { await fs.promises.unlink(patch).catch(() => {}); }
     }
-    const result = await downloadSignedAsset(official, full, dest, 'full', opts,
-      release.rollback ? asset.id : undefined);
+    const result = await downloadSignedAsset(official, full, dest, 'full', opts, asset.id);
     return result.ok ? { ...result, verifyReady } : result;
   } catch (error) {
     return { ok: false, error: opts.signal?.aborted ? 'cancelled' : error.message };

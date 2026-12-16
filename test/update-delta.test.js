@@ -170,6 +170,28 @@ test('回退的签名和完整包可从 GitHub 资产 API 下载，短探测失�
   assert.deepEqual(fs.readFileSync(f.dest), f.zip);
 });
 
+test('常规更新在签名链接失败及全部短探测超时后仍可从官方源完成校验', async t => {
+  const f = fixture(t);
+  const zip = { ...f.release.asset, id: 102 };
+  const signature = { name: MANIFEST_NAME, size: 455, id: 101,
+    browser_download_url: zip.browser_download_url.replace(zip.name, MANIFEST_NAME) };
+  const release = normalizeRelease({ ...f.meta, assets: [zip, signature] }, f.from);
+  const result = await downloadRelease(release, f.dest, null, {
+    acceleration: true,
+    verificationKey: f.transport().verificationKey,
+    netFetch: async (url, { headers }) => {
+      if (url === signature.browser_download_url) return new Response(null, { status: 502 });
+      if (url.endsWith('/101')) return Response.json(f.envelope);
+      if (headers.Range) throw new Error('timeout');
+      assert.equal(url, zip.browser_download_url);
+      return new Response(f.zip);
+    },
+  });
+  assert.equal(result.ok, true, result.error);
+  await result.verifyReady(f.dest);
+  assert.deepEqual(fs.readFileSync(f.dest), f.zip);
+});
+
 test('slow transfers and HTML returned after a successful probe both switch sources', async t => {
   const f = fixture(t);
   const direct = f.release.asset.browser_download_url;
