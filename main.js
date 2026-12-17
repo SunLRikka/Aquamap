@@ -53,7 +53,10 @@ if (VERIFY_QUIET) {
 }
 
 const fs = require('fs');
-const { execSync } = require('child_process');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { createInputActivity, directoryHealth, screenshotKey, normalizeGameInputSettings } = require('./src/game-input-health');
+const { createScreenshotTrigger } = require('./src/game-screenshot-trigger');
 const { pathToFileURL } = require('url');
 const os = require('os');
 
@@ -2325,6 +2328,8 @@ function questShotStop() {
  * 注意：这里必须先复制文件再返回 —— 设置里开了"自动删除截图"时，
  * applyPosition 会在同一轮事件里把原图删掉。
  */
+const importedScreenshotOriginals = new Set();
+
 async function importQuestShots(event) {
   const session = questShot;
   if (!mainWin || event.sender !== mainWin.webContents || event.senderFrame !== event.sender.mainFrame ||
@@ -2334,7 +2339,11 @@ async function importQuestShots(event) {
     filters: [{ name: '截图', extensions: ['png', 'jpg', 'jpeg', 'bmp'] }],
   });
   if (canceled || session !== questShot) return;
-  for (const file of filePaths) session.importedOriginals.add(path.resolve(file).toLowerCase());
+  for (const file of filePaths) {
+    const original = path.resolve(file).toLowerCase();
+    session.importedOriginals.add(original);
+    importedScreenshotOriginals.add(original);
+  }
   let failed = 0;
   for (const file of filePaths) {
     if (session !== questShot) return;
@@ -2829,30 +2838,6 @@ const DOCUMENTS_DIR = app.getPath('documents');
 const DEFAULT_SCREENSHOTS_DIR = defaultScreenshotDir(DOCUMENTS_DIR);
 
 /**
- * 清空截图目录（用户 2026-11-27 选定方案 A：每次开始匹配就清空）。
- *
- * 只清理可解析坐标的游戏截图，保留目录中的其他文件与子目录。
- */
-function clearScreenshotsDir(why = '') {
-  const dir = resolveScreenshotDir(settings, DOCUMENTS_DIR);
-  let n = 0, failed = 0;
-  try {
-    for (const f of fs.readdirSync(dir)) {
-      if (!parseScreenshotFilename(f)) continue;
-      const p = path.join(dir, f);
-      try {
-        if (!fs.lstatSync(p).isFile()) continue;
-        fs.rmSync(p, { force: true });
-        n++;
-      } catch { failed++; }
-    }
-    appLog(`[shots] ${why}：清空截图目录 ${n} 个文件${failed ? `（${failed} 个删不掉）` : ''} · ${dir}`);
-  } catch (e) {
-    appLog(`[shots] ${why}：清空截图目录失败 ${e.message}`);
-  }
-}
-
-/**
  * 用户 2026-11-14 指定的日志目录候选盘符/库布局（按顺序轮询）：
  *   C~I://SteamLibrary//steamapps//common//Escape from Tarkov\build\Logs
  *   C~I://steam//steamapps//common//Escape from Tarkov\build\Logs
@@ -2869,7 +2854,7 @@ function steamLogsCandidates() {
 }
 
 /** 自动探测游戏安装目录（用户指定盘符轮询 + 注册表 + 常见路径），返回现有的日志/截图目录 */
-function detectGameDirs() {
+async function detectGameDirs() {
   // 1) 用户给的 16 个盘符路径优先：绝大多数 Steam 版塔科夫都在这里
   const logsCandidates = steamLogsCandidates();
   const shotCandidates = [DEFAULT_SCREENSHOTS_DIR];
@@ -2879,14 +2864,11 @@ function detectGameDirs() {
     'HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\EscapeFromTarkov',
     'HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\EscapeFromTarkov',
   ];
+  const queryRegistry = promisify(execFile);
   for (const key of regKeys) {
     try {
-      // stdio 必须写死：execSync 默认把子进程的 stderr **继承给父进程**，
-      // 而父进程的 stderr 可能是管道（验收脚本 spawn、无控制台启动器、CI、某些终端）。
-      // 管道一断，reg 那边写 stderr 就是 EPIPE —— 未捕获异常会让主进程在启动阶段弹框退出，
-      // 症状是"窗口一闪就没了"，极难查（v2.2.0 及以前就潜伏着这个问题）。
-      const out = execSync(`reg query "${key}" /v UninstallString`, {
-        encoding: 'utf-8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'],
+      const { stdout: out } = await queryRegistry('reg.exe', ['query', key, '/v', 'UninstallString'], {
+        encoding: 'utf8', timeout: 4000, windowsHide: true,
       });
       const m = out.match(/UninstallString\s+REG_SZ\s+(.+)/);
       if (m) {
@@ -2907,16 +2889,14 @@ function detectGameDirs() {
     'C:\\Games\\Escape from Tarkov',
   ];
   for (const r of roots) logsCandidates.push(path.join(r, 'build', 'Logs'), path.join(r, 'Logs'));
-  const firstExisting = (list) => list.find((p) => {
-    try { return fs.statSync(p).isDirectory(); } catch { return false; }
-  }) || null;
-
-  return {
-    // 全都没找到就返回 null —— 不要再塞一个不存在的默认路径假装设好了，
-    // 设置页会显示「需要手动设置」（用户 2026-11-14 明确要求）。
-    logsPath: firstExisting(logsCandidates),
-    screenshotsPath: firstExisting(shotCandidates) || DEFAULT_SCREENSHOTS_DIR,
+  const firstReadable = async list => {
+    const checked = await Promise.all(list.map(candidate => directoryHealth(candidate)));
+    return checked.find(candidate => candidate.status === 'ok')?.path || '';
   };
+  const [logsPath, screenshotsPath] = await Promise.all([
+    firstReadable(logsCandidates), firstReadable(shotCandidates),
+  ]);
+  return { logsPath, screenshotsPath };
 }
 
 // ---------------------------------------------------------------------------
@@ -3093,6 +3073,15 @@ function settingsDefaults() {
     // 三狗追踪提醒（用户 2026-11-22）：**只做 PVE**（PVP/PVPS 明确不做）。
     // 开始匹配/进图时，若 eftarkov 追踪网站最近 3 次上报里有这张图，就响一声并弹提示。
     goonAlert: true,
+    miniPlayerStyle: 'arrow',
+    miniPlayerOnTop: true,
+    playerAvatar: '',
+    gameInputSetupDone: false,
+    gameScreenshotKey: null,
+    experimentalScreenshot: false,
+    experimentalScreenshotConsent: false,
+    experimentalScreenshotMin: 6,
+    experimentalScreenshotMax: 10,
     autoDeleteScreenshots: true, // 自动删除截图文件
     // 游戏模式（用户 2026-11-12 两条要求一起落地）：
     //   "默认模式最好改为 PVE" + "PVP和PVPS日志识别" —— 出厂档位是 `auto`（读日志），
@@ -3250,6 +3239,7 @@ function loadSettings() {
     merged = {
       ...defaults,
       ...raw,
+      gameInputSetupDone: raw.gameInputSetupDone ?? Boolean(raw.logsPath),
       markerToggles: { ...defaults.markerToggles, ...(raw.markerToggles || {}) },
       labelToggles: { ...defaults.labelToggles, ...(raw.labelToggles || {}) },
       room: { ...defaults.room, ...(raw.room || {}) },
@@ -3366,16 +3356,9 @@ function loadSettings() {
     }
     merged.hideoutLevelsByMode = out;
   }
-  // 配置中的目录无效时，自动探测游戏目录兜底
-  const exists = (p) => { try { return !!p && fs.statSync(p).isDirectory(); } catch { return false; } };
-  if (!exists(merged.logsPath) || !exists(merged.screenshotsPath)) {
-    const det = detectGameDirs();
-    // 日志目录：探测不到就清空（老存档里那个不存在的假默认路径也一起清掉），
-    // 让设置页统一提示「需要手动设置」，而不是摆一条永远读不到日志的路径。
-    if (!exists(merged.logsPath)) merged.logsPath = exists(det.logsPath) ? det.logsPath : '';
-    if (!merged.screenshotsPath && exists(det.screenshotsPath)) merged.screenshotsPath = det.screenshotsPath;
-  }
+
   merged.screenshotsPath = resolveScreenshotDir(merged, DOCUMENTS_DIR);
+  Object.assign(merged, normalizeGameInputSettings(merged));
   merged.memberColor = normalizeTeamColor(merged.memberColor);
   merged.peerColors = normalizePeerColors(merged.peerColors);
   merged.hotkeyEnabled = mergeHotkeyEnabled({}, merged.hotkeyEnabled);
@@ -3727,6 +3710,7 @@ function broadcast(patch) {
   // 转生重置和新日志快照一起送达，但后续状态广播不能重复清空进度。
   const { questReset, ...nextState } = patch;
   Object.assign(state, nextState);
+  screenshotTrigger.sync();
   // 记住最后看的那张图：下次启动直接恢复到它（见 whenReady 里的"启动地图"）。
   // 放在这里是因为换图的所有入口（日志识别 / 手动选图 / 资料库跳转）最后都走 broadcast，
   // 只写一处就不会漏。settings 还没加载时（极早期）跳过。
@@ -3737,6 +3721,7 @@ function broadcast(patch) {
   // 换图（日志识别 / 手动选图 / 楼层）顺手上报给房间：队友能看到"他在哪张图"
   if (room && Object.prototype.hasOwnProperty.call(patch, 'mapId')) room.setMap(state.mapId);
   if (room && (mapChanged || Object.hasOwn(patch, 'raidExtracts'))) pushRaidContext();
+  if (room && mapChanged) pushQuests();
   const roomSnap = room ? room.snapshot() : null;
   for (const win of BrowserWindow.getAllWindows()) {
     if (win.isDestroyed()) continue;
@@ -4376,6 +4361,9 @@ function applyRaidLogEvent(ev) {
   if ((ev.type === 'game-starting' || ev.type === 'game-started') && countdownSeen && !enteredMap) {
     enteredMap = true;
   }
+  // 回放历史日志也会更新地图。补读的旧进场记录不能启动系统按键模拟。
+  if (ev.type === 'game-started' && enteredMap && Number.isFinite(ev.ts)
+      && Math.abs(Date.now() - ev.ts) < 60_000) screenshotConfirmedRaid = raidSeenAt;
   feedRaidAlerts(ev);
   feedAutoShow(ev);
   // 回到菜单时结束战局，后续截图不再参与局内估值和清理。
@@ -4419,14 +4407,12 @@ function applyRaidLogEvent(ev) {
       appLog(`[raid] ${ev.type === 'matching-start' ? '开始匹配' : '匹配成功'}：清空上一局的轨迹 ${(state.trail || []).length} 点 + 玩家位置`);
       broadcast({ trail: [], position: null, quaternion: null, headingDeg: null, positionAt: null, lastFile: null });
     }
-    // 清空截图目录（用户 2026-11-27 选方案 A：每次匹配清空）。
     // 上一局缺失结束日志时，在新匹配清理旧方案，保留局外新勾选的携带状态。
     if (raidSeen && countdownSeen) {
       resetQuestPlan();
       raidSeen = countdownSeen = enteredMap = false;
       raidSeenAt = 0;
     }
-    clearScreenshotsDir(ev.type === 'matching-start' ? '开始匹配' : '匹配成功');
     state.raidMapId = null;
     resetRaidExtracts();
     // 新的一局开始了：把提醒额度复位。**不在这里提醒** —— 匹配那一刻日志里还没有地图，
@@ -4500,6 +4486,7 @@ function applyPosition(pos) {
   // 自动删除截图文件（读取后删除）。
   // 只删局内用于定位的截图：局外/藏身处截的图不该被后台顺手清掉。
   if (settings.autoDeleteScreenshots && pos.file && inRaidNow()) {
+    if (questShot) return;
     const file = pos.path || path.join(settings.screenshotsPath, pos.file);
     void deleteRaidScreenshot(file);
   }
@@ -6750,8 +6737,9 @@ function pushRaidContext() {
 }
 
 async function deleteRaidScreenshot(file) {
-  if (!file) return;
+  if (!file || path.resolve(path.dirname(file)) !== path.resolve(settings.screenshotsPath)) return;
   await raidExtractCapture.waitForRead(file);
+  if (!settings.autoDeleteScreenshots || importedScreenshotOriginals.has(path.resolve(file).toLowerCase())) return;
   await raidScreenshotJob.deleteFile(file);
 }
 
@@ -7829,6 +7817,28 @@ function setupIpc() {
   // 要等到"下一个状态事件"才会出现 —— 队友不动、你也不按截图键，那就一直空着。
   ipcMain.handle('state:get', () => ({ ...state, config: settings, room: room ? room.snapshot() : null, ...envFields() }));
   ipcMain.handle('config:get', () => settings);
+  ipcMain.handle('input-health:check', () => checkGameInputHealth());
+  ipcMain.handle('input-health:scan', () => detectGameDirs());
+  ipcMain.handle('screenshots:experimental', async (_event, enabled) => {
+    if (enabled !== true) {
+      settings.experimentalScreenshot = false;
+    } else if (process.platform === 'win32') {
+      if (!screenshotKey(settings.gameScreenshotKey)) return false;
+      if (!settings.experimentalScreenshotConsent) {
+        const warning = await dialog.showMessageBox(mainWin, {
+          type: 'warning', title: '实验性自动截图', message: '启用实验性自动截图？',
+          detail: '通过模拟按键触发游戏自带截图，可能造成瞬间微卡顿，理论上存在极低概率触发反作弊警告。更推荐将游戏截图键改为鼠标侧键，或在游戏规则允许时使用外设硬件宏。',
+          buttons: ['取消', '启用'], defaultId: 0, cancelId: 0,
+        });
+        if (warning.response !== 1 || !screenshotKey(settings.gameScreenshotKey)) return false;
+        settings.experimentalScreenshotConsent = true;
+      }
+      settings.experimentalScreenshot = true;
+    }
+    saveSettings();
+    broadcast({});
+    return settings.experimentalScreenshot;
+  });
   ipcMain.handle('config:defaults', () => settingsDefaults());
   ipcMain.handle('mascot:health-statuses', () => healthStatuses);
   let mascotTapFrame;
@@ -7859,6 +7869,9 @@ function setupIpc() {
     try { appLog(String(msg).slice(0, 400)); } catch {}
   });
   ipcMain.handle('config:set', (_e, patch) => {
+    if (Object.hasOwn(patch || {}, 'gameScreenshotKey') && patch.gameScreenshotKey != null && !screenshotKey(patch.gameScreenshotKey)) {
+      throw new Error('请输入有效键名，例如 PrintScreen、F8、KeyP、Digit1。');
+    }
     if (Object.hasOwn(patch || {}, 'libraryFontSize')) {
       const size = patch.libraryFontSize;
       if (!Number.isInteger(size) || size < 12 || size > 40) throw new Error('Invalid library font size');
@@ -7959,6 +7972,8 @@ function setupIpc() {
       mascotBossUnlocked: settings.mascotBossUnlocked && patch?.mascotBossUnlocked !== false,
       mascotHealthStatuses: { ...settings.mascotHealthStatuses, ...patch?.mascotHealthStatuses },
       screenshotsPath: resolveScreenshotDir({ ...settings, ...patch }, DOCUMENTS_DIR),
+      ...normalizeGameInputSettings({ ...settings, ...patch, experimentalScreenshot: settings.experimentalScreenshot,
+        experimentalScreenshotConsent: settings.experimentalScreenshotConsent }),
       memberColor: normalizeTeamColor(Object.hasOwn(patch || {}, 'memberColor') ? patch.memberColor : settings.memberColor),
       peerColors: normalizePeerColors(Object.hasOwn(patch || {}, 'peerColors') ? patch.peerColors : settings.peerColors),
       hotkeyEnabled: mergeHotkeyEnabled(settings.hotkeyEnabled, hotkeyEnabledPatch(patch, settings)),
@@ -8616,9 +8631,80 @@ let logWatcher = null;
 let shotWatcher = null;
 
 // 第一次手动截图前，游戏可能还没建目录。先建目录再开始监听，避免错过第一张。
-function ensureScreenshotDir() {
-  try { fs.mkdirSync(settings.screenshotsPath, { recursive: true }); }
-  catch (e) { appLog(`[screenshots] 截图目录不可用：${e.message}`); }
+const gameInputActivity = createInputActivity();
+let gameInputHealthTimer = null;
+let pendingInputHealth = null;
+let inputActivityNotice = null;
+const screenshotTrigger = createScreenshotTrigger({
+  getContext() {
+    if (process.platform !== 'win32' || reallyQuit || !settings?.experimentalScreenshot
+        || !enteredMap || !inRaidNow() || screenshotConfirmedRaid !== raidSeenAt
+        || !state.raidMapId || !raidSession || questShot
+        || state.logWatcherStatus?.state !== 'watching') return null;
+    const { shots, logs } = state.gameInputHealth || {};
+    if (shots?.path !== settings.screenshotsPath || logs?.path !== settings.logsPath
+        || shots?.status !== 'ok' || logs?.status !== 'ok') return null;
+    return { key: settings.gameScreenshotKey, min: settings.experimentalScreenshotMin,
+      max: settings.experimentalScreenshotMax, raid: raidSeenAt, session: raidSession, directory: shots.path };
+  },
+});
+
+function observeGameInput(info) {
+  const { shots, logs } = state.gameInputHealth || {};
+  const now = Date.now();
+  const raidId = inRaidNow() && state.raidMapId ? raidSeenAt : null;
+  const healthy = shots?.path === settings.screenshotsPath && shots?.status === 'ok'
+    && logs?.path === settings.logsPath && logs?.status === 'ok';
+  if (!healthy || (inputActivityNotice?.issue === 'no-shots' && (info || !raidId))
+      || (inputActivityNotice?.issue === 'no-raid' && raidId) || inputActivityNotice?.expiresAt <= now) {
+    inputActivityNotice = null;
+  }
+  const issue = gameInputActivity.observe({
+    now, raidId, sourceId: JSON.stringify([settings.logsPath, settings.screenshotsPath]), healthy,
+    shotAt: info ? now : 0, coordinate: Boolean(info && parseScreenshotFilename(info.file)),
+  });
+  if (issue) inputActivityNotice = { issue, expiresAt: now + 90_000 };
+}
+
+async function checkGameInputHealth() {
+  const { screenshotsPath, logsPath } = settings;
+  const paths = JSON.stringify([screenshotsPath, logsPath]);
+  if (pendingInputHealth?.paths === paths) return pendingInputHealth.promise;
+  const promise = Promise.all([directoryHealth(screenshotsPath), directoryHealth(logsPath)]).then(([shots, logs]) => {
+    if (settings.screenshotsPath !== screenshotsPath || settings.logsPath !== logsPath || reallyQuit) return null;
+    const previous = state.gameInputHealth;
+    state.gameInputHealth = { shots, logs };
+    observeGameInput();
+    const result = { shots, logs, key: screenshotKey(settings.gameScreenshotKey),
+      setupDone: settings.gameInputSetupDone, activity: inputActivityNotice };
+    if (JSON.stringify(result) !== JSON.stringify(previous)) broadcast({ gameInputHealth: result });
+    else state.gameInputHealth = result;
+    return result;
+  }).finally(() => {
+    if (pendingInputHealth?.promise === promise) pendingInputHealth = null;
+  });
+  pendingInputHealth = { paths, promise };
+  return promise;
+}
+
+async function initializeGameInputHealth() {
+  // Apply discoveries only on a blank setup. A disconnected drive should remain
+  // visible as an error against the path the player configured.
+  if (!settings.gameInputSetupDone && (!settings.logsPath || settings.screenshotsPath === DEFAULT_SCREENSHOTS_DIR)) {
+    const found = await detectGameDirs();
+    if (reallyQuit) return;
+    if (!settings.gameInputSetupDone) {
+      if (!settings.logsPath && found.logsPath) settings.logsPath = found.logsPath;
+      if (settings.screenshotsPath === DEFAULT_SCREENSHOTS_DIR && found.screenshotsPath) {
+        settings.screenshotsPath = found.screenshotsPath;
+      }
+      saveSettings();
+      syncWatchers();
+    }
+  }
+  await checkGameInputHealth();
+  gameInputHealthTimer ??= setInterval(() => void checkGameInputHealth(), 15_000);
+  gameInputHealthTimer.unref?.();
 }
 
 function syncWatchers() {
@@ -8632,9 +8718,12 @@ function syncWatchers() {
   if (logWatcher) syncQuestLogWatcher();
   if (logsChanged) logWatcher.setRoot(settings.logsPath);
   if (shotWatcher && shotWatcher.dir !== settings.screenshotsPath) {
-    ensureScreenshotDir();
     shotWatcher.setDir(settings.screenshotsPath);
   }
+  const inputHealth = state.gameInputHealth;
+  if (logWatcher && shotWatcher && (logsChanged || inputHealth?.shots.path !== settings.screenshotsPath
+      || inputHealth?.logs.path !== settings.logsPath || inputHealth?.key !== settings.gameScreenshotKey
+      || inputHealth?.setupDone !== settings.gameInputSetupDone)) void checkGameInputHealth();
   // **重判模式也只在日志目录变了时做**（用户点名要优化的第 1 条）。
   // 原来这里无条件 setTimeout(refreshGameMode)：而 detectGameMode() 要 readdir 日志根目录、
   // 对会话目录逐个 statSync、再读最多 3 个目录里 application/backend 日志尾各 512KB
@@ -8686,6 +8775,7 @@ function startWatchers() {
     broadcast({ shotWatcherStatus: s });
   }, (info) => {
     // 任意新截图（不管带不带坐标）：正在收集"截图添加任务"就收下
+    observeGameInput(info);
     const screenshot = JSON.stringify(info.file);
     appLog(`[shots] 收到截图 ${screenshot}`);
     const collecting = !!questShot;
@@ -8704,18 +8794,10 @@ function startWatchers() {
     } else if (raidSeen || collecting) {
       appLog(`[backpack] 跳过：${skipReason} · 截图 ${screenshot}`);
     }
-    // 自动删除（用户 2026-11-26）：**坐标识别失败也要删**。
-    // 原来只在 onPosition（识别成功）里删，读不出坐标的图就一直堆在硬盘上。
-    // 这里必须**延迟 3 秒**：watcher 是先调 onAny 再调 onPosition（要让调用方先复制文件），
-    // 立刻删会导致定位解析读不到原图。3 秒足够解析完；成功那张会被 onPosition 提前删掉，
-    // 这里再删一次只会拿到 ENOENT（回调里忽略，无害）。
-    if (settings.autoDeleteScreenshots && !collecting && inRaidNow()) {
-      setTimeout(() => { void deleteRaidScreenshot(info.path); }, 3000);
-    }
   });
   logWatcher.start();
-  ensureScreenshotDir();
   shotWatcher.start();
+  void initializeGameInputHealth();
   // 任务日志：先订阅实时诊断及增量事件，再回扫历史。
   syncQuestLogWatcher(1200);
   refreshGameMode(); // 启动就判定一次 PVE/PVP（日志里 Session mode 那一行）
@@ -8723,6 +8805,7 @@ function startWatchers() {
 
 // 场景加载、倒计时和进场是三个阶段。背包估值、截图清理和地图热键共用此判定。
 let raidSeen = false;
+let screenshotConfirmedRaid = null;
 let raidSeenAt = 0; // GameSpawned 的时间，也是截图任务的战局标识
 let countdownSeen = false;
 let enteredMap = false;
@@ -8765,6 +8848,7 @@ function syncRoom() {
   }
   pushRaidContext();
   const on = room.applyConfig({ ...settings.room, ver: app.getVersion() });
+  if (on) pushQuests();
   // 日志里写**解析后的** host:port：地址栏允许直接写 `host:端口`，那时再拼一遍 room.port
   // 就会出现 `frp-dog.com:26676:25565` 这种看不懂的串（排查时最容易被它带偏）
   appLog(`[room] ${on ? `联机中 -> ${roomTargetText(settings.room)}` : '未联机（房间功能关闭）'}`);
@@ -8830,9 +8914,14 @@ let blockedQuestObjectives;
 function pushQuests() {
   if (!room || !settings) return;
   const progress = questSlice(settings, currentGameMode());
-  const ids = customQuestProgress.sharedChecked(progress.checked);
+  const ids = customQuestProgress.sharedChecked(progress.checked).slice();
   const selected = new Set(ids);
   const tasks = selected.size ? ensureQuestTasks().filter(task => selected.has(task.id)) : [];
+  const localTaskIds = new Set(tasks.filter(task => task.maps?.includes(state.mapId)
+    || task.objectives?.some(objective => objective.maps?.includes(state.mapId)
+      || [...(objective.zones || []), ...(objective.spots || [])].some(location => location.map === state.mapId)))
+    .map(task => task.id));
+  ids.sort((a, b) => Number(localTaskIds.has(b)) - Number(localTaskIds.has(a)));
   // questSlice 读取 JSON 存档里的数组，跨图前置判断用 Set 查询已完成目标。
   const completed = new Set(progress.completedObjectives);
   const suppressed = new Set([...(questPlan?.hidden || []), ...completed,
@@ -9799,6 +9888,8 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   reallyQuit = true;
   destroyAppTray();
+  screenshotTrigger.stop();
+  clearInterval(gameInputHealthTimer);
   // 正常退出：删掉异常退出标记，下次启动就不会误清缓存
   try { fs.rmSync(RUNNING_FLAG, { force: true }); } catch {}
   // 同时删掉"首帧已显示"标记：正常退出 = 下次不需要安全模式

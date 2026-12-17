@@ -2349,6 +2349,16 @@ body.bigmap #bigmap-floors button.active {
 .quest-obj-count { font-variant-numeric: tabular-nums; color: var(--text); }
 .qi-partial-value, .quest-obj-count input { width: 5.5em; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 3px 4px; }
 .qi-partial-value:focus, .quest-obj-count input:focus { outline: 1px solid var(--accent); }
+.quest-carry-only > :is(#quest-restore, .quest-head, .quest-tools, .quest-list, .mascot-space, .quest-foot) { display: none; }
+.quest-carry-only .qcarry-body { max-height: 65vh; }
+#qcarry-head { flex-wrap: wrap; }
+#qcarry-details { width: min(900px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+#qcarry-details header { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
+#qcarry-details header :is(h2, p) { margin: 0 0 6px; }
+#qcarry-details-body { overflow-wrap: anywhere; }
+#qcarry-details-body ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 8px; padding: 0; list-style: none; }
+#qcarry-details-body li { padding: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
+#qcarry-details-body li span { display: block; margin-top: 4px; color: var(--muted); }
 .qcarry-packed { min-width: 0; border-top: 1px solid var(--line); padding-top: 4px; }
 .qcarry-packed > summary { font-size: 11px; color: #86efac; cursor: pointer; }
 .qcarry-packed .qcarry-row { margin-top: 5px; }

@@ -21,7 +21,9 @@ class Node {
       remove: name => this.classList.toggle(name, false),
     };
   }
+  get innerHTML() { return this.html; }
   set innerHTML(html) {
+    this.html = html;
     this.replaceChildren();
     if (html.includes('mapstage-svg')) {
       for (const name of ['mapstage-svg', 'world', 'mapstage-overlay']) {
@@ -193,6 +195,25 @@ test('route draws above dense markers, remains visible across floors, and reproj
   assert.deepEqual(steps(), ['1', '2', '3', '4']);
   view.clearRoute();
   assert.equal(routeLayer(), null);
+});
+
+test('radar self marker survives teammate updates and can place a bounded avatar on top', async t => {
+  const { view, flush } = await fixture(t);
+  view.mini = true;
+  view.setMarkerToggles({ player: false });
+  view.setPlayer({ x: 5, y: 1, z: 6 });
+  view.setPeers([{ id: 'mate', nick: 'Mate', map: 'fictional-map', pos: { x: 5, y: 1, z: 6 } }]);
+  flush();
+  assert.deepEqual(view.player, { x: 5, y: 1, z: 6 });
+  assert.match(view.playerEl.innerHTML, /<path/);
+  assert.equal(view.overlaySvg.children.at(-1), view.playerEl);
+  view.setPlayerMarkerPreferences({ miniPlayerStyle: 'avatar', playerAvatar: 'data:image/webp;base64,YQ==' });
+  flush();
+  assert.match(view.playerEl.innerHTML, /<image href="data:image\/webp;base64,YQ=="/);
+  assert.match(view.playerEl.innerHTML, /width="18" height="18"/);
+  view.setPlayerMarkerPreferences({ miniPlayerOnTop: false });
+  flush();
+  assert.ok(view.overlaySvg.children.indexOf(view.playerEl) < view.overlaySvg.children.indexOf(view.peerLayer));
 });
 
 test('radar renderer tracks Training and PVP before auxiliary loads finish, and paints the route and arrow', async t => {

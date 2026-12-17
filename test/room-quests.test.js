@@ -171,6 +171,32 @@ test('questsFingerprint：内容变了才变（状态推送很频繁，不能每
   })();
 });
 
+test('mixed welcome snapshots preserve four peers, and incremental changes affect only their owner', async t => {
+  const { pruneRoomToOnline } = await import('../renderer/common/room.js');
+  const client = new RC.RoomClient({ onLog() {} });
+  t.after(() => client.stopTimers());
+  const receive = event => client.onMessage(JSON.stringify(event));
+  const peers = [
+    { id: 'p1', nick: 'A' },
+    { id: 'p2', nick: 'B', quests: [T2] },
+    { id: 'p3', nick: 'C', quests: [T3] },
+    { id: 'p4', nick: 'D', quests: [T1] },
+  ].map(peer => ({ ...peer, map: 'customs' }));
+  receive({ t: 'welcome', self: { id: 'self' }, caps: ['quests'], peers, quests: { p1: [T1] } });
+  const shared = () => pruneRoomToOnline(client.snapshot()).quests;
+  assert.deepEqual(shared(), { p1: [T1], p2: [T2], p3: [T3], p4: [T1] });
+  receive({ t: 'peer-pos', id: 'p2', map: 'customs', x: 1, y: 0, z: 2 });
+  receive({ t: 'peer-map', id: 'p3', map: 'woods' });
+  assert.deepEqual(shared(), { p1: [T1], p2: [T2], p3: [T3], p4: [T1] });
+  receive({ t: 'peer-left', id: 'p2' });
+  assert.deepEqual(shared(), { p1: [T1], p3: [T3], p4: [T1] });
+  receive({ t: 'peer-join', peer: { ...peers[1], quests: [T1] } });
+  receive({ t: 'peer-quests', id: 'p3', ids: [] });
+  assert.deepEqual(shared(), { p1: [T1], p2: [T1], p3: [], p4: [T1] });
+  receive({ t: 'welcome', self: { id: 'self' }, caps: ['quests'], peers, quests: { p3: [] } });
+  assert.deepEqual(shared(), { p2: [T2], p4: [T1] });
+});
+
 test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一处断了功能就是哑的）', () => {
   const html = read('renderer/map.html');
   const css = read('renderer/map.css');
@@ -208,7 +234,7 @@ test('接线：服务端 / 客户端 / 渲染层三处都要接上（任何一�
   const mj = read('renderer/map.js');
   assert.ok(mj.includes('ownersOf'), '主窗口要按任务合并勾选人');
   assert.ok(mj.includes('mine: owners.has(') && mj.includes('peers,'), '要把 mine/peers 交给渲染层');
-  assert.ok(mj.includes('questsFingerprint'), '队友勾选变了才重算');
+  assert.ok(mj.includes('roomQuestRenderSignature'), '队友勾选变了才重算');
   assert.ok(mj.includes('已接：<b>'), '卡片上要写谁勾选了');
 
   // 任务列表：筛选 + 角标 + 展开看具体是谁

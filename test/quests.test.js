@@ -465,7 +465,7 @@ test('侧栏头部给标题和关闭按钮留出空间，附加操作单独换�
   // 「截图添任务」就是 5 个字 —— 用户要求的是去掉"加"，不是去掉"添加"
   const labels = [...head.matchAll(/<button id="([a-z-]+)"[^>]*>([^<]+)<\/button>/g)]
     .map((m) => [m[1], m[2].trim()]);
-  assert.ok(labels.length === 3 && !head.includes('quest-reset') && !head.includes('quest-shot-add'), `头部按钮数不对（${labels.length}）`);
+  assert.deepEqual(labels.map(([id]) => id), ['questline-open', 'story-open', 'quest-carry-only-open', 'quest-close']);
   for (const [id, text] of labels) {
     assert.ok(text.length <= 5, `${id} 的文案「${text}」太长（≤5 个字）`);
   }

@@ -588,6 +588,7 @@ class RoomClient {
   onOpen() {
     this.onLog('连接已建立，发送 hello');
     this.lastRaidContextSent = null;
+    const quests = this.cfg.shareQuests ? this.myQuests : [];
     this.send({
       t: 'hello',
       v: PROTO,
@@ -595,6 +596,8 @@ class RoomClient {
       nick: this.cfg.nick,
       pid: this.cfg.peerId,
       ver: this.cfg.ver,
+      ...(quests.length ? { quests } : {}),
+      ...(quests.length && this.myPlan ? { plan: this.myPlan } : {}),
     });
   }
 
@@ -651,7 +654,7 @@ class RoomClient {
         this.state.caps = Array.isArray(m.caps) ? m.caps.filter((c) => typeof c === 'string').slice(0, 16) : [];
         this.state.peers = (m.peers || []).map((p) => normalizePeer(p, this.now()));
         this.state.annos = normalizeAnnos(m.annos);
-        this.state.quests = normalizeQuests(m.quests);
+        this.state.quests = welcomePeerQuests(this.state.peers, m.quests, this.state.self?.id);
         this.state.calloutScope = null;
         this.readCallouts(this.state.caps.includes('callouts') ? m : {});
         this.onHello();
@@ -668,8 +671,14 @@ class RoomClient {
       case 'peer-join': {
         const p = m.peer || {};
         if (!p.id || p.id === (this.state.self && this.state.self.id)) return;
-        this.state.peers = [...this.state.peers.filter((x) => x.id !== p.id), normalizePeer(p, this.now())];
-        if (p.quests) this.state.quests = { ...this.state.quests, [p.id]: sanitizeQuestIds(p.quests) || [] };
+        const known = this.state.peers.find(peer => peer.id === p.id);
+        const joined = normalizePeer(p, this.now());
+        if (!Object.hasOwn(p, 'plan') && known?.plan) joined.plan = known.plan;
+        const knownIds = this.state.quests[p.id];
+        joined.quests = Array.isArray(p.quests) ? joined.quests : (knownIds || []);
+        this.state.peers = [...this.state.peers.filter(peer => peer.id !== p.id), joined];
+        if (joined.quests.length) this.state.quests = { ...this.state.quests, [p.id]: joined.quests };
+        else this.state.quests = dropQuestOwner(this.state.quests, p.id);
         this.onLog(`队友加入：${p.nick}`);
         this.emit();
         return;
@@ -689,14 +698,12 @@ class RoomClient {
       }
       case 'peer-quests': {
         // 队友改了勾选：整份覆盖（含空数组 = 他全取消了）
-        this.state.peers = this.state.peers.map(p => {
-          if (p.id !== m.id) return p;
-          const { plan: old, ...peer } = p;
-          const plan = P.sanitizeQuestPlan(m.plan);
-          if (plan) peer.plan = plan;
-          return peer;
-        });
-        if (m.id) this.state.quests = { ...this.state.quests, [m.id]: sanitizeQuestIds(m.ids) || [] };
+        if (!ID_RE.test(m.id || '') || DANGEROUS_KEYS.has(m.id) || m.id === this.state.self?.id) return;
+        const ids = sanitizeQuestIds(m.ids);
+        if (!ids) return;
+        const plan = P.sanitizeQuestPlan(m.plan);
+        this.state.peers = this.state.peers.map(peer => peer.id === m.id ? { ...peer, quests: ids, plan } : peer);
+        this.state.quests = { ...this.state.quests, [m.id]: ids };
         this.emit();
         return;
       }
@@ -995,6 +1002,23 @@ function normalizeQuests(raw) {
     if (!ID_RE.test(owner) || DANGEROUS_KEYS.has(owner)) continue;
     const list = sanitizeQuestIds(ids);
     if (list && list.length) out[owner] = list;
+  }
+  return out;
+}
+
+function welcomePeerQuests(peers, raw, selfId) {
+  const aggregate = normalizeQuests(raw);
+  const out = { ...aggregate };
+  delete out[selfId];
+  for (const peer of peers) {
+    if (peer.id === selfId || !ID_RE.test(peer.id || '') || DANGEROUS_KEYS.has(peer.id)) continue;
+    // Full snapshots have used both encodings. An explicit empty array clears
+    // the peer's selection, but an absent entry can fall back to the member record.
+    const explicit = Object.hasOwn(raw || {}, peer.id) && Array.isArray(raw[peer.id]);
+    const ids = explicit ? aggregate[peer.id] || [] : peer.quests;
+    peer.quests = ids;
+    if (ids.length) out[peer.id] = ids;
+    else delete out[peer.id];
   }
   return out;
 }

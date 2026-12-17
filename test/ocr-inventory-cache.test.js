@@ -200,6 +200,7 @@ test('日志历史恢复、实时完成和手动完成经 config:set 写回，�
   for (const mode of ['pvps', 'regular', 'pve']) store.applyDelta({ mode, itemId: 'a', delta: 4, basis: 'fir' });
   f.ctx.questInventoryStore = store;
   Object.assign(f.ctx, require('../src/hotkey-enabled'));
+  Object.assign(f.ctx, require('../src/game-input-health'));
   f.ctx.normalizeBackpackSettings = require('../src/backpack-value-contract').normalizeBackpackSettings;
   const body = segment('    const previousQuests = settings.quests;', '    // 图例单独倍率');
   vm.runInContext('function configSet(patch) { const markerToggles = {}, labelToggles = {}; ' + body + ' }', f.ctx);
@@ -237,7 +238,7 @@ test('背包配置落盘并在重建设置页后恢复，热键独立启用不�
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aq-field-settings-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'settings.json');
-  Object.assign(f.ctx, require('../src/hotkey-enabled'), {
+  Object.assign(f.ctx, require('../src/hotkey-enabled'), require('../src/game-input-health'), {
     normalizeBackpackSettings: require('../src/backpack-value-contract').normalizeBackpackSettings,
     fs, SETTINGS_FILE: file, configDirty: false,
     customQuestProgress: { forDisk: value => value },

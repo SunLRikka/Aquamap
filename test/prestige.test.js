@@ -142,7 +142,7 @@ test('转生重置和新日志快照一起送达，后续刷新只带日志快�
   const broadcast = vm.runInNewContext(`(${sourceFunction('main.js', 'broadcast')})`, {
     state, settings: {}, room: null, configDirty: false, configSentTo: new Set([webContents]),
     BrowserWindow: { getAllWindows: () => [{ isDestroyed: () => false, webContents }] },
-    envFields: () => ({}), lastStateWrite: Date.now(),
+    envFields: () => ({}), lastStateWrite: Date.now(), screenshotTrigger: { sync() {} },
   });
   const questLogProgress = { modes: { pve: { checked: ['new-task'] } } };
   const questReset = { mode: 'pve', removed: 13 };

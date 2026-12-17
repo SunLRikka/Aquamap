@@ -54,7 +54,7 @@ function makePeer(url, { nick = '小明', pid, room = ROOM } = {}) {
         ws.addEventListener('error', (e) => rej(new Error(`连接失败: ${e.message || 'error'}`)), { once: true });
       }),
     send: (o) => ws.send(JSON.stringify(o)),
-    hello: () => api.send({ t: 'hello', v: P.PROTO, room, nick, pid }),
+    hello: (initial = {}) => api.send({ t: 'hello', v: P.PROTO, room, nick, pid, ...initial }),
     next(t, timeout = 3000) {
       const i = inbox.findIndex((m) => m.t === t);
       if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0]);
@@ -85,10 +85,45 @@ function makePeer(url, { nick = '小明', pid, room = ROOM } = {}) {
 async function join(url, opts = {}) {
   const p = makePeer(url, opts);
   await p.open();
-  p.hello();
+  p.hello(opts.initial);
   const w = await p.next('welcome');
   return { p, w };
 }
+
+test('four online teammates retain independent quest snapshots through map changes and reconnect', async () => {
+  const { srv, url } = await start();
+  try {
+    const expected = {};
+    const teammates = [];
+    for (const [index, task] of [T1, T2, T1, T2].entries()) {
+      const pid = `teammate${index}`;
+      expected[pid] = [task];
+      const { p } = await join(url, { pid, initial: { quests: [task] } });
+      teammates.push(p);
+      p.send({ t: 'map', map: 'customs' });
+    }
+    const { p: observer, w } = await join(url, { pid: 'observing' });
+    assert.deepEqual(w.quests, expected);
+    assert.deepEqual(Object.fromEntries(w.peers.map(peer => [peer.id, peer.quests])), expected);
+    teammates[1].send({ t: 'map', map: 'woods' });
+    let map;
+    do { map = await observer.next('peer-map'); } while (map.map !== 'woods');
+    assert.equal(map.id, 'teammate1');
+
+    const { p: returned } = await join(url, { pid: 'teammate1', initial: { quests: [T1, T2] } });
+    const { peer } = await observer.next('peer-join');
+    assert.equal(peer.id, 'teammate1');
+    expected.teammate1 = [T1, T2].sort();
+    assert.deepEqual(peer.quests, expected.teammate1);
+    returned.send({ t: 'quests', ids: [] });
+    assert.deepEqual((await observer.next('peer-quests')).ids, []);
+    delete expected.teammate1;
+    const { w: late } = await join(url, { pid: 'lateJoiner' });
+    assert.deepEqual(late.quests, expected);
+  } finally {
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
 
 test('服务端：welcome 带能力与已有勾选，变更广播给其他人，空列表也广播', async () => {
   const { srv, url } = await start();

@@ -37,13 +37,14 @@ test('A1 日志目录候选：14 个盘符路径，先整轮 SteamLibrary 再整
   assert.ok(list.every((p) => p.endsWith('\\build\\Logs')), '有的候选不是 build\\Logs');
 });
 
-test('A2 截图目录固定文档 Screenshots；日志目录全新安装留空，探测不到也清空', () => {
+test('A2 文档截图目录为默认值，首次异步探测，不覆盖已配置的日志目录', () => {
   assert.match(main, /const DOCUMENTS_DIR = app\.getPath\('documents'\)/);
   assert.match(main, /const DEFAULT_SCREENSHOTS_DIR = defaultScreenshotDir\(DOCUMENTS_DIR\)/);
   assert.match(main, /new ScreenshotWatcher\(settings\.screenshotsPath/);
   assert.match(main, /logsPath: '',/, '全新安装没把 logsPath 留空');
-  assert.match(main, /logsPath: firstExisting\(logsCandidates\),/, '找不到时还在塞假默认路径');
-  assert.match(main, /if \(!exists\(merged\.logsPath\)\) merged\.logsPath = exists\(det\.logsPath\) \? det\.logsPath : '';/);
+  assert.match(main, /async function detectGameDirs\(\)/);
+  assert.match(main, /firstReadable\(logsCandidates\)/);
+  assert.match(main, /if \(!settings\.logsPath && found\.logsPath\) settings\.logsPath = found\.logsPath;/);
   assert.ok(!/DEFAULT_LOGS_DIR/.test(main), '文档目录 Logs 的偷偷兜底还在');
 });
 

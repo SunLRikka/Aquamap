@@ -339,6 +339,7 @@ function createRoomServer(opts = {}) {
       return;
     }
 
+    const initialQuests = P.sanitizeQuests({ ids: m.quests }) || [];
     const peer = {
       id: pid,
       nick,
@@ -346,7 +347,8 @@ function createRoomServer(opts = {}) {
       room,
       map: null,
       pos: null,
-      quests: null,   // 他勾选的任务 id 列表（整份覆盖，服务端只转发）
+      quests: initialQuests.length ? initialQuests : null,
+      plan: initialQuests.length ? P.sanitizeQuestPlan(m.plan) : null,
       joinedAt: Date.now(),
       lastSeen: Date.now(),
       lastPosAt: 0,
@@ -368,7 +370,9 @@ function createRoomServer(opts = {}) {
       quests: questsFor(room),
       ...calloutState(room),
     });
-    broadcast(room, { t: 'peer-join', peer: peerPublic(peer) }, pid);
+    // A replacement connection sends peer-join without peer-left. Make its
+    // snapshot authoritative even when the new connection disabled sharing.
+    broadcast(room, { t: 'peer-join', peer: { ...peerPublic(peer), quests: initialQuests, plan: peer.plan } }, pid);
     log('info', `join ${short(key)} nick=${nick} id=${pid} 人数=${room.peers.size}`);
   }
 
@@ -481,7 +485,7 @@ function createRoomServer(opts = {}) {
     const ids = P.sanitizeQuests(m);
     if (!ids) return;
     peer.quests = ids.length ? ids : null;
-    peer.plan = P.sanitizeQuestPlan(m.plan);
+    peer.plan = ids.length ? P.sanitizeQuestPlan(m.plan) : null;
     // 不回给发送者本人：他自己就有这份勾选
     broadcast(peer.room, { t: 'peer-quests', id: peer.id, ids, ...(peer.plan ? { plan: peer.plan } : {}) }, peer.id);
   }

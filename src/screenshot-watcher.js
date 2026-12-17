@@ -48,6 +48,18 @@ class ScreenshotWatcher {
     const generation = ++this.generation;
     const dir = path.resolve(this.dir);
     this.rescan(true);
+    const poll = error => {
+      if (this.generation !== generation) return;
+      this.watcher?.close();
+      this.watcher = null;
+      if (this.rescanTimer) clearTimeout(this.rescanTimer);
+      // The game may create the folder with its first screenshot, or a drive
+      // with an active watch may be removed and mounted again.
+      this.rescanTimer = setInterval(() => {
+        if (this.generation === generation) this.rescan(false);
+      }, 1000);
+      this.onStatus({ state: 'polling', dir, error: error.message });
+    };
     try {
       this.watcher = fs.watch(dir, () => {
         if (this.generation !== generation) return;
@@ -58,14 +70,10 @@ class ScreenshotWatcher {
           if (this.generation === generation) this.rescan(false);
         }, 80);
       });
+      this.watcher.on('error', poll);
       this.onStatus({ state: 'watching', dir: this.dir });
-    } catch (e) {
-      // FS 事件不可用时退化为轮询
-      // 目录可能在第一张游戏截图落盘时才创建。轮询必须用 false。
-      this.rescanTimer = setInterval(() => {
-        if (this.generation === generation) this.rescan(false);
-      }, 1000);
-      this.onStatus({ state: 'polling', dir, error: e.message });
+    } catch (error) {
+      poll(error);
     }
   }
 

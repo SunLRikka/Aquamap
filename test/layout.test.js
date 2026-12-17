@@ -93,8 +93,9 @@ test('拖窗口改大小：底图 viewBox 与覆盖层（标记/玩家）必须�
   // 底图刚按新 viewBox 画完、覆盖层要是等下一帧，中间会有一帧"图"和"标记"错位
   // （验收里就是玩家标记停在上一个中心）。所以这里要求 handleResize 调的是
   // #renderOverlayNow()（同步），不是 #renderOverlay()（排队）。
-  assert.match(mv, /handleResize\(\)\s*\{[\s\S]{0,900}?#renderTransform\(\)[\s\S]{0,300}?#renderOverlayNow\(\)/,
-    'handleResize 必须同步重算 viewBox（#renderTransform）与覆盖层（#renderOverlayNow）');
+  assert.match(mv, /handleResize\(\)\s*\{\s*this\.#requestRender\(\)/, '调整尺寸须复用渲染队列');
+  assert.match(mv, /#requestRender\(\) \{[\s\S]{0,500}?#renderTransform\(\)[\s\S]{0,200}?#renderOverlayNow\(\)/,
+    '底图与覆盖层须在同一帧更新');
   assert.match(mv, /new ResizeObserver\(\(\) => this\.handleResize\(\)\)/, '缺少 ResizeObserver 兜底');
   assert.match(mv, /_resizeObserver\.observe\(this\.container\)/, 'ResizeObserver 要观察地图容器');
 

@@ -356,6 +356,7 @@ async function applyState(s, superseded) {
     // 图例里单独调的倍率，雷达上也跟着（主窗口和雷达是同一个 MapView 类）
     view.setMarkerGroupScales(s.config.markerGroupScales || null);
     view.setMapPreferences(s.config);
+    view.setPlayerMarkerPreferences(s.config);
     view.setMarkerSizeLimits(s.config.markerMinSize, s.config.markerMaxSize);
     view.setLabelScale(s.config.labelScale || 1);
     // 任务点：同一份勾选状态 + 同一套透明度（主地图上什么样，雷达上就什么样）。
@@ -369,7 +370,8 @@ async function applyState(s, superseded) {
       showKill: !!q.showKill,
       completedObjectives: new Set(progress.completedObjectives),
       hiddenObjectives: suppressedObjectives({ ...progress, hiddenObjectives: s.questSkipped || [] }),
-      peerPlans: (room?.peers || []).map(p => [p.id, p.plan?.hidden]),
+      peerPlans: (room?.peers || []).filter(p => p.plan?.hidden?.length)
+        .map(p => [p.id, [...p.plan.hidden].sort()]).sort(([a], [b]) => a.localeCompare(b)),
       peerQuests: (room && room.quests) || {},
     };
     view.setQuestOpacity(q.opacity ?? 0.25);
@@ -456,7 +458,7 @@ async function applyState(s, superseded) {
     } else {
       applyMiniRotation(); // 视野不动，但随朝向旋转仍要跟着转
     }
-  } else if (view.player) {
+  } else if (s.position === null && view.player) {
     // 新一局（进图日志已清空位置）：抹掉上一局的玩家点与轨迹，视野回退到"还没定位"的状态
     view.clearPlayer();
     panOffset.x = 0;
@@ -474,7 +476,7 @@ async function applyState(s, superseded) {
   const peerAnnos = room && Array.isArray((room.annos || {})[detail.id])
     ? room.annos[detail.id].filter((a) => a && a.owner !== myId)
     : [];
-  view.setPeers(room?.peers, { memberColor: s.config?.memberColor, raidExtracts: s.raidExtracts });
+  view.setPeers(room?.peers?.filter(peer => peer.id !== myId), { memberColor: s.config?.memberColor, raidExtracts: s.raidExtracts });
 
   view.setPeerAnnos(filterAnnosForMini('all', [], peerAnnos).peers);
   loadMyAnnotations(detail.id, s.annosAt);

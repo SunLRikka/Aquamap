@@ -112,9 +112,10 @@ test('拖动只做 GPU 平移：不每帧重建覆盖层（2026-11-23 卡死修�
   const src = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'common', 'map-view.js'), 'utf8');
   const at = src.indexOf("window.addEventListener('mousemove'");
   assert.ok(at > 0, '找不到拖动处理');
-  const block = src.slice(at, at + 1200);
+  const block = src.slice(at, src.indexOf("window.addEventListener('mouseup'", at));
   // 平移已回退到 2.6.5 的 CSS translate3d 实现（用户 2026-11-26）
-  assert.match(block, /this\.#panPreview\(dx, dy, scx, scy\);/, '拖动时没走平移预览');
+  assert.match(block, /requestAnimationFrame\(\(\) => \{[\s\S]*?this\.#panPreview\(this\._dragDx, this\._dragDy, scx, scy\);/,
+    '拖动需要在动画帧里使用最近的平移坐标');
   assert.ok(!/#requestRender\(\)/.test(block), '拖动时还在每帧重画覆盖层');
   // 松手才提交真实视图
   const up = src.slice(src.indexOf("window.addEventListener('mouseup'"), src.indexOf("window.addEventListener('mouseup'") + 1400);

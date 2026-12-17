@@ -52,6 +52,11 @@ export const RIGHT_PIN_CLEAR_RADIUS = 10;
 export const RIGHT_PIN_MAX = 200;
 export const PLAYER_ARROW_SCALE = 1.5;
 
+export function selfMarkerSize(mini, relativeZoom, scale) {
+  const multiplier = Number.isFinite(scale) ? Math.max(0.4, Math.min(3, scale)) : 1;
+  return mini ? 6 * PLAYER_ARROW_SCALE : Math.min(22, positionMarkerSize(10.5, relativeZoom, multiplier));
+}
+
 /** 右键路径的指纹：主窗口/雷达/主进程用它判断"点集有没有变" */
 export function rightPinSignature(pin) {
   if (!pin) return '';
@@ -881,6 +886,16 @@ export class MapView {
       this._resizeObserver = new ResizeObserver(() => this.handleResize());
       this._resizeObserver.observe(this.container);
     }
+    this.#watchPixelRatio();
+  }
+
+  #watchPixelRatio() {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    query.addEventListener('change', () => {
+      this.#watchPixelRatio();
+      this.handleResize();
+    }, { once: true });
   }
 
   // ------------------------------------------------------------------ DOM
@@ -955,7 +970,12 @@ export class MapView {
         // 现在只给舞台挂一个 translate3d，合成器直接挪，松手时再提交一次真实视图。
         this._dragDx = dx;
         this._dragDy = dy;
-        this.#panPreview(dx, dy, scx, scy);
+        if (!this._panPreviewFrame) {
+          this._panPreviewFrame = requestAnimationFrame(() => {
+            this._panPreviewFrame = 0;
+            this.#panPreview(this._dragDx, this._dragDy, scx, scy);
+          });
+        }
       });
       window.addEventListener('mouseup', (e) => {
         if (this.drawMode && !midDrag) {
@@ -972,6 +992,8 @@ export class MapView {
         const pdy = Number(this._dragDy) || 0;
         this._dragDx = 0;
         this._dragDy = 0;
+        cancelAnimationFrame(this._panPreviewFrame);
+        this._panPreviewFrame = 0;
         this.#clearPanPreview();
         if (pdx || pdy) {
           const next = panCenterAfterDrag(scx, scy, this.view.scale, this.view.rot, pdx, pdy);
@@ -1016,7 +1038,7 @@ export class MapView {
         }
         if (!this.proj) return;
         const rect = this.el.getBoundingClientRect();
-        const p = this.#screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+        const p = this.#screenToWorld(e.clientX - rect.left, e.clientY - rect.top, rect);
         const wp = p ? this.proj.unproject(p.px, p.py) : null;
         if (!wp) return;
         rightHold = {
@@ -1126,8 +1148,9 @@ export class MapView {
     if (this._raf) return;
     this._raf = requestAnimationFrame(() => {
       this._raf = null;
+      if (!this.svg) return;
       this.#renderTransform();
-      this.#renderOverlay();
+      this.#renderOverlayNow();
     });
   }
 
@@ -1147,7 +1170,7 @@ export class MapView {
       return;
     }
     const rect = this.el.getBoundingClientRect();
-    const p = this.#screenToWorld(clientX - rect.left, clientY - rect.top);
+    const p = this.#screenToWorld(clientX - rect.left, clientY - rect.top, rect);
     if (!p) return;
     if (this.measureMode) {
       const wp = this.proj ? this.proj.unproject(p.px, p.py) : null;
@@ -1244,8 +1267,7 @@ export class MapView {
     this.#requestRender();
   }
 
-  #screenToWorld(sx, sy) {
-    const r = this.el.getBoundingClientRect();
+  #screenToWorld(sx, sy, r = this.el.getBoundingClientRect()) {
     const dx = sx - r.width / 2, dy = sy - r.height / 2;
     const cos = Math.cos(-this.view.rot), sin = Math.sin(-this.view.rot);
     const ux = (dx * cos - dy * sin) / this.view.scale;
@@ -1265,12 +1287,10 @@ export class MapView {
   }
 
   #retarget(sx, sy, px, py) {
-    const r = this.el.getBoundingClientRect();
-    const nx = this.#worldToScreen(px, py);
-    this.view.cx += (sx - nx.x) / this.view.scale;
-    this.view.cy += (sy - nx.y) / this.view.scale;
-    this.#renderTransform();
-    this.#renderOverlay(); // 标记覆盖层必须随视图一起重算
+    const anchored = this.#screenToWorld(sx, sy);
+    this.view.cx += px - anchored.px;
+    this.view.cy += py - anchored.py;
+    this.#requestRender();
   }
 
   // ------------------------------------------------------------------ Map
@@ -1788,7 +1808,7 @@ export class MapView {
   #clientToWorld(clientX, clientY) {
     if (!this.proj) return null;
     const rect = this.el.getBoundingClientRect();
-    const p = this.#screenToWorld(clientX - rect.left, clientY - rect.top);
+    const p = this.#screenToWorld(clientX - rect.left, clientY - rect.top, rect);
     if (!p) return null;
     const w = this.proj.unproject(p.px, p.py);
     return w && Number.isFinite(w.x) && Number.isFinite(w.z) ? { x: w.x, z: w.z } : null;
@@ -2471,6 +2491,20 @@ export class MapView {
     this.#renderOverlay();
   }
 
+  setPlayerMarkerPreferences(config) {
+    const style = config.miniPlayerStyle === 'avatar' ? 'avatar' : 'arrow';
+    const onTop = config.miniPlayerOnTop !== false;
+    const avatar = /^data:image\/webp;base64,[\w+/=]+$/.test(config.playerAvatar || '')
+      ? config.playerAvatar : './guide.png';
+    if (this.playerMarkerScale === config.playerMarkerScale && this.miniPlayerStyle === style
+        && this.miniPlayerOnTop === onTop && this.playerAvatar === avatar) return;
+    this.playerMarkerScale = config.playerMarkerScale;
+    this.miniPlayerStyle = style;
+    this.miniPlayerOnTop = onTop;
+    this.playerAvatar = avatar;
+    this.#renderOverlay();
+  }
+
   setMapPreferences(config) {
     const costumes = config.mascotBossUnlocked === true && config.mascotBoss === true;
     const normal = config.sniperScavNormal === true;
@@ -2767,7 +2801,10 @@ export class MapView {
   // ------------------------------------------------------------------ Render
   #renderTransform() {
     const r = this.el.getBoundingClientRect();
-    this.svg.setAttribute('viewBox', `0 0 ${r.width || 100} ${r.height || 100}`);
+    // 底图和覆盖层共享 CSS 像素坐标，SVG 由 Chromium 按当前屏幕 DPR 栅格化。
+    const box = `0 0 ${r.width || 100} ${r.height || 100}`;
+    if (this.svg.getAttribute('viewBox') !== box) this.svg.setAttribute('viewBox', box);
+    if (this.overlaySvg.getAttribute('viewBox') !== box) this.overlaySvg.setAttribute('viewBox', box);
     const t = `translate(${r.width / 2} ${r.height / 2}) rotate(${(this.view.rot * 180) / Math.PI}) scale(${this.view.scale}) translate(${-this.view.cx} ${-this.view.cy})`;
     this.worldG.setAttribute('transform', t);
   }
@@ -2829,10 +2866,6 @@ export class MapView {
    * 60ms 内 rAF 没跑就用定时器补一次，两者只画一次（先到的那个会取消另一个）。
    */
   #renderOverlay() {
-    // 雷达不走合帧：它窗口小、只画圆盘里几十个节点，重绘本来就便宜；而它是
-    // setFocusable(false) 的后台小窗，Chromium 会把它的 rAF 节流到 1fps
-    // （实测：任务区域/标注在雷达上要等一秒才出现，验收直接判 0 个）。
-    if (this.mini) { this.#renderOverlayNow(); return; }
     if (this._overlayRaf || this._overlayTimer) return;
     const run = () => this.#renderOverlayNow();
     this._overlayRaf = requestAnimationFrame(run);
@@ -2876,18 +2909,27 @@ export class MapView {
     this.#renderRoute();
     // 玩家
     if (this.playerEl) {
-      if (this.player && this.proj && !this.#off('player')) {
+      if (this.player && this.proj && (this.mini || !this.#off('player'))) {
         const p = this.proj.project(this.player.x, this.player.z);
         const s = this.#worldToScreen(p.x, p.y);
-        const size = this.#positionMarkerSize(this.mini ? 6 * PLAYER_ARROW_SCALE : 23, 'player');
+        const size = selfMarkerSize(this.mini, this.view.scale / this.refScale,
+          this.playerMarkerScale ?? this.markerGroupScale('player'));
+        const color = this.memberColor || SELF_MEMBER_COLOR;
+        const avatarSize = this.mini ? Math.min(size * 2, 24) : size * 2;
+        const avatar = this.mini ? this.miniPlayerStyle === 'avatar' : this.playerAvatar && this.playerAvatar !== './guide.png';
         const rot = this.heading ? this.heading.screenAngleDeg : 0;
         this.playerEl.innerHTML = `
           <g transform="translate(${s.x} ${s.y})">
             <circle r="${size * 0.7}" fill="${this.memberColor || SELF_MEMBER_COLOR}" fill-opacity="0.25" class="player-pulse"></circle>
+            ${avatar ? `
+              <image href="${this.playerAvatar || './guide.png'}" x="${-avatarSize / 2}" y="${-avatarSize / 2}"
+                     width="${avatarSize}" height="${avatarSize}" preserveAspectRatio="xMidYMid slice"
+                     style="clip-path:circle(50%)"></image>
+              <circle r="${avatarSize / 2}" fill="none" stroke="${color}" stroke-width="1.5"></circle>` : `
             <g transform="rotate(${rot})">
               <path d="M${size} 0 L${-size * 0.6} ${-size * 0.6} L${-size * 0.3} 0 L${-size * 0.6} ${size * 0.6} Z"
-                    fill="${this.memberColor || SELF_MEMBER_COLOR}" stroke="#0b0e13" stroke-width="1.5"></path>
-            </g>
+                    fill="${color}" stroke="${this.mini ? '#fff' : '#0b0e13'}" stroke-width="1.5" paint-order="stroke"></path>
+            </g>`}
           </g>`;
         // 轨迹
         const pts = this.trail.map((t) => {
@@ -3171,6 +3213,11 @@ export class MapView {
     this.#renderStoryPin();
     this.#renderMeasure();
     this.#renderRightPin();
+    if (this.mini && this.miniPlayerOnTop !== false && this.playerEl !== this.overlaySvg.lastElementChild) {
+      this.overlaySvg.appendChild(this.playerEl);
+    } else if (this.mini && this.miniPlayerOnTop === false && this.playerEl.nextSibling !== this.peerLayer) {
+      this.overlaySvg.insertBefore(this.playerEl, this.peerLayer);
+    }
   }
 
   /**
@@ -4438,15 +4485,7 @@ export class MapView {
    * 于是"地图背景与图例/标记错位"。连续 resize（拖边框）用 rAF 合并：一个尺寸只重画一次。
    */
   handleResize() {
-    if (this._resizeRaf) return;
-    this._resizeRaf = requestAnimationFrame(() => {
-      this._resizeRaf = 0;
-      if (!this.svg) return;
-      this.#renderTransform();
-      // 尺寸变化必须**立刻**重画：底图刚按新尺寸写完 viewBox，覆盖层要是等下一帧，
-      // 中间会有一帧"底图已缩放、标记还在旧坐标"的错位（验收里表现为玩家标记偏在旧中心）。
-      this.#renderOverlayNow();
-    });
+    this.#requestRender();
   }
 
   #emitView() {

@@ -1,3 +1,6 @@
+import { setCarryOnly, carryDetailGroups, renderCarryDetails } from './common/quest-carry-view.js';
+import { roomQuestRenderSignature, questListRenderSignature } from './common/quest-render-state.js';
+import { initGameInputUI } from './common/game-input-ui.js';
 import { ITEM_SEARCH_KEYS, queryTokens, matchFields } from './common/item-search.js';
 import { bindUpdateMirrors } from './common/update-mirrors-ui.js';
 import { zoneLabel } from './common/zone-names.js';
@@ -7,7 +10,7 @@ import { appendBossDetails, bossWikiMediaUrl, findBossDetails, loadBossDetails }
 'use strict';
 
 import { MapView, MARKER_GROUPS, makeProjection, isNewLocation, rightPinSignature, bossGroupKey } from './common/map-view.js';
-import { questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, questsFingerprint, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
+import { questNumbers, roomQuestNumbers, roomQuestNumberQuery, compactObjectiveModel, questLocationGroups, questPanelWidth, filterTasks, groupTasks, taskLocation, taskSummary, typeLabel, otherMapsWithLocation, formatBringKeys, peerQuestIndex, checkedCountByMap as questCountsByMap } from './common/quest-filter.js';
 import { peersSignature, peerInitial, sortPeers, roomHint as roomHintFor, pruneRoomToOnline } from './common/room.js';
 import { LIVE_FIELDS, liveEventFor, readLiveValue, patchFor, setPath, fieldOf, paintBackpackSettings, showSettingsPage } from './common/settings-live.js';
 import { chanceSpotsText } from './common/key-chance.js';
@@ -179,6 +182,36 @@ try {
 // ---------------------------------------------------------------------------
 // 初始化
 // ---------------------------------------------------------------------------
+function initGameInputSettings() {
+  const input = initGameInputUI({ api, openSettings, openDir, autoSetup: !BIGMAP });
+  const avatarStatus = $('#player-avatar-status');
+  async function saveAvatar(playerAvatar) {
+    const config = await api.setConfig({ playerAvatar });
+    state.cfg.playerAvatar = config.playerAvatar;
+    view.setPlayerMarkerPreferences(state.cfg);
+    avatarStatus.textContent = config.playerAvatar ? '已保存头像' : '已恢复默认头像';
+  }
+  $('#set-player-avatar').onchange = async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    let bitmap;
+    try {
+      if (file.size > 12 * 1024 * 1024) throw new Error('图片请小于 12 MB');
+      bitmap = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 96;
+      const crop = Math.min(bitmap.width, bitmap.height);
+      canvas.getContext('2d').drawImage(bitmap, (bitmap.width - crop) / 2, (bitmap.height - crop) / 2,
+        crop, crop, 0, 0, 96, 96);
+      await saveAvatar(canvas.toDataURL('image/webp', 0.85));
+    } catch (error) { avatarStatus.textContent = error.message || '头像无法读取'; }
+    finally { bitmap?.close(); event.target.value = ''; }
+  };
+  $('#set-player-avatar-reset').onclick = () => saveAvatar('').catch(error => { avatarStatus.textContent = error.message; });
+  return input;
+}
+
+let gameInputUI;
 async function init() {
   state.maps = await api.listMaps();
   state.cfg = await api.getConfig();
@@ -270,6 +303,7 @@ async function init() {
     syncModeButtons();
   });
   $('#btn-settings').addEventListener('click', openSettings);
+  gameInputUI = initGameInputSettings();
   if (!BIGMAP) api.onEditBackpackPrice(async ({ mode, itemId }) => {
     const dialog = $('#settings-dialog');
     if (!dialog.open) openSettings();
@@ -527,6 +561,7 @@ async function init() {
     }
   });
 
+  view.setPlayerMarkerPreferences(state.cfg);
   // 应用初始配置到视图
   syncMascots();
   view.setMapPreferences(activeMapPreferences());
@@ -1295,6 +1330,9 @@ function openSettings() {
   if ($('#set-mini-size-keys')) $('#set-mini-size-keys').checked = c.miniSizeHotkeys === true;
   renderMiniHotkey();
   $('#set-marker-scale').value = c.markerScale ?? 1;
+  $('#set-player-marker-size').value = c.playerMarkerScale ?? c.markerGroupScales?.player ?? 1;
+  $('#set-mini-player-style').value = c.miniPlayerStyle === 'avatar' ? 'avatar' : 'arrow';
+  $('#set-mini-player-top').checked = c.miniPlayerOnTop !== false;
   $('#set-marker-min').value = c.markerMinSize ?? 9;
   $('#set-marker-max').value = c.markerMaxSize ?? 22;
   $('#set-library-font-size').value = c.libraryFontSize ?? 14;
@@ -1327,7 +1365,8 @@ function openSettings() {
   syncRangeVals();
   const dialog = $('#settings-dialog');
   showSettingsPage(dialog, 'general');
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
+  gameInputUI?.openSettings(c);
 }
 
 /**
@@ -1629,6 +1668,9 @@ function applyPatchToViews(patch) {
   }
   if ('autoZoom' in patch) applyAutoZoom(patch.autoZoom !== false);
   if ('mapOpacity' in patch) view.setMapOpacity(patch.mapOpacity);
+  if (['playerMarkerScale', 'playerAvatar', 'miniPlayerStyle', 'miniPlayerOnTop'].some(key => key in patch)) {
+    view.setPlayerMarkerPreferences(state.cfg);
+  }
   if ('markerScale' in patch) view.setMarkerScale(patch.markerScale);
   if ('markerGroupScales' in patch) view.setMarkerGroupScales(patch.markerGroupScales);
   if ('markerMinSize' in patch || 'markerMaxSize' in patch) {
@@ -2392,6 +2434,7 @@ async function applyMainState(s) {
   }
   const recentChanged = s.recentBackpack && JSON.stringify(lastMainState?.recentBackpack) !== JSON.stringify(s.recentBackpack);
   lastMainState = s;
+  gameInputUI?.update(s.gameInputHealth);
   if (recentChanged && $('#price-filter').checked) renderManualPrices();
   if (Object.hasOwn(s, 'raidExtracts')) state.raidExtracts = s.raidExtracts;
   if (hasConfig) {
@@ -2631,7 +2674,7 @@ async function applyMainState(s) {
         }
       }
     }
-  } else if (view.player) {
+  } else if (s.position === null && view.player) {
     // 新一局（进图日志清空了位置）：抹掉上一局的玩家点与轨迹，撤离指引也复位
     view.clearPlayer();
     $('#st-exfil').textContent = '最近撤离: -';
@@ -2667,6 +2710,7 @@ async function applyMainState(s) {
   // 游戏模式要落进 state：设置里"当前生效"那行、任务卡"需求物资市值"（按 OFF 偏移取价）
   // 读的都是 state.gameMode。以前只在这里用参数 s.gameMode 画状态栏、没回写，
   // 结果那两处永远是 undefined —— 设置里那行是空的，任务卡的市值一律按 PVP 价算。
+  const modeChanged = s.gameMode !== undefined && normMode(state.gameMode) !== normMode(s.gameMode);
   if (s.gameMode !== undefined) {
     const prevMode = state.gameMode;
     state.gameMode = s.gameMode;
@@ -2697,7 +2741,7 @@ async function applyMainState(s) {
     if (!BIGMAP) publishQuestPlan();
   }
   syncPreflight(s);
-  if (hasConfig || s.gameMode !== undefined) refreshQuestRequirementPanels();
+  if (hasConfig || modeChanged) refreshQuestRequirementPanels();
   if (modeEl) {
     const mode = s.gameMode || 'pve';
     const srcTxt = s.gameModeSource === 'logs' ? '日志' : s.gameModeSource === 'config' ? '锁定' : '默认';
@@ -4192,9 +4236,9 @@ const QUEST_UI_DEFAULT = {
   showFailed: false,
   groupByTrader: true,    // 按商人分组显示（关掉 = 一张平铺的列表）
   trader: '', levelMax: 0, query: '', opacity: 0.25,
+  carryOnly: false,
   carryOpen: true,        // 底栏「本图要带」是否展开
 };
-const MAX_DRAWN_TASKS = 40; // 一张图上同时画太多任务会糊成一片，超出只在列表里提示
 
 /** 已经处理过的转生提示（key = 模式@切点时间戳），避免每次刷新都弹 */
 
@@ -4571,6 +4615,24 @@ function initQuests() {
   $('#qcarry-private').onclick = event => event.stopPropagation();
   $('#qcarry-private input').onchange = renderQuestCarry;
   $('#qcarry-member').addEventListener('change', renderQuestCarry);
+  const carryOnly = $('#qcarry-only');
+  const applyCarryOnly = () => setCarryOnly(panel, carryOnly, quest.ui.carryOnly === true);
+  applyCarryOnly();
+  const toggleCarryOnly = event => {
+    event.stopPropagation();
+    quest.ui.carryOnly = !quest.ui.carryOnly;
+    if (quest.ui.carryOnly) quest.ui.carryOpen = true;
+    applyCarryOnly();
+    renderQuestCarry();
+    saveQuestCfg();
+  };
+  carryOnly.addEventListener('click', toggleCarryOnly);
+  $('#quest-carry-only-open').addEventListener('click', toggleCarryOnly);
+  $('#qcarry-details-open').addEventListener('click', event => {
+    event.stopPropagation();
+    $('#qcarry-details').showModal();
+    renderQuestCarry();
+  });
   const carryHead = $('#qcarry-head');
   if (carryHead) {
     carryHead.addEventListener('click', () => {
@@ -8109,6 +8171,7 @@ function saveQuestCfg(immediate = false) {
         opacity: Number(quest.ui.opacity) || 0.18,
         // 底栏「本图要带」的收起/展开（记住上次的选择）
         carryOpen: quest.ui.carryOpen !== false,
+        carryOnly: quest.ui.carryOnly === true,
         // 任务线：展开的线 + 视图偏好（进度在 byMode 里，见上）
         showIgnored: Boolean(quest.ui.showIgnored),
         showFailed: Boolean(quest.ui.showFailed),
@@ -8422,7 +8485,6 @@ function syncQuestLayer() {
       items.push({ id: task.id, label: `${task.name}${tr ? ` · ${tr.name}` : ''}`, zones, spots,
         mine: owners.has(''), peers, ownersText: questOwnersText(owners) });
     }
-    if (drawn.size >= MAX_DRAWN_TASKS) break;
   }
   quest.taskColors = new Map();
   quest.colorCoded = quest.ui.taskColors === true && drawn.size >= 2;
@@ -8573,6 +8635,8 @@ function reviewLegacyObjectives() {
   dialog.showModal();
 }
 
+let lastQuestListRender = null;
+
 function refreshQuests({ listOnly = false } = {}) {
   refreshQuestRequirementPanels('#info-card .quest-requirements');
   const panel = $('#quest-panel');
@@ -8595,8 +8659,21 @@ function refreshQuests({ listOnly = false } = {}) {
   reviewLegacyObjectives();
   const progress = quest.byMode?.[quest.progressMode];
   if (progress && quest.conflicts && reconcileQuestConflicts(progress, quest.conflicts, quest.tasksById)) saveQuestCfg();
+  const { query, trader, mapOnly, locationOnly, checkedOnly, peerCheckedOnly,
+    levelMax, showKill, showDone, showFailed, showIgnored, groupByTrader, taskColors } = quest.ui;
+  const signature = questListRenderSignature([
+    nextMapId, quest.progressMode, state.questEpoch, state.roomQuestsSig, state.roomMembersSig,
+    quest.requirementTier, state.cfg.communityNames, state.cfg.nameSchemes, state.cfg.showTrader,
+  ], [query, trader, mapOnly, locationOnly, checkedOnly, peerCheckedOnly, levelMax,
+    showKill, showDone, showFailed, showIgnored, groupByTrader, taskColors],
+  quest.checked, questLine.done, questLine.failed, questLine.ignored, quest.completedObjectives,
+  quest.hiddenObjectives, quest.carried, quest.expanded, quest.collapsedTraders, quest.openedMapGroups);
+  if (lastQuestListRender?.signature === signature && lastQuestListRender.dump === quest.dump
+      && lastQuestListRender.guides === quest.guides && (listOnly || lastQuestListRender.syncedMap)) return;
+  lastQuestListRender = { signature, dump: quest.dump, guides: quest.guides, syncedMap: !listOnly || quest.lastDrawn == null };
+
   const tasks = quest.dump.tasks || [];
-  const mapId = currentMapId();
+  const mapId = nextMapId;
   // 队友勾选的任务（房间共享）：筛选「队友勾选」用 ids，列表角标/展开明细用 byTask
   quest.visiblePeerQuests = visiblePeerQuests();
   const peerIdx = peerQuestIndex(quest.visiblePeerQuests);
@@ -9886,10 +9963,25 @@ function renderQuestCarry() {
   const scoped = !privateView.hidden && privateView.querySelector('input').checked;
   const bring = memberCarryForMap(mapId ? quest.dump?.tasks || [] : [], mapId,
     scoped ? members.filter(m => m.id === picker.value) : members, { itemName: questItemName });
+  if ($('#qcarry-details').open) {
+    const teamBring = scoped ? memberCarryForMap(quest.dump?.tasks || [], mapId, members, { itemName: questItemName }) : bring;
+    const carriedBy = new Map([['self', quest.carried]]);
+    for (const peer of state.room?.peers || []) {
+      if (peer.plan?.map === mapId && (peer.pos?.map || peer.map) === mapId) {
+        carriedBy.set(`peer:${peer.id}`, new Set(peer.plan.carried));
+      }
+    }
+    $('#qcarry-details-map').textContent = mapId ? mapNameOf(mapId) : '等待识别地图';
+    renderCarryDetails($('#qcarry-details-body'), carryDetailGroups(teamBring, carriedBy));
+  }
   if (!scoped && !bring.keys.length && bring.members.every(member => !member.bring.items.length)) {
-    box.classList.add('hidden');
-    body.replaceChildren();
+    box.classList.toggle('hidden', !quest.ui.carryOnly);
+    const empty = document.createElement('div');
+    empty.className = 'qcarry-note';
+    empty.textContent = '当前地图没有已知要带物品。';
+    body.replaceChildren(empty);
     count.textContent = '';
+    applyCarryCollapsed();
     return;
   }
   box.classList.remove('hidden');
@@ -10109,10 +10201,7 @@ function applyRoomView(roomState) {
   const membersChanged = memberSig !== state.roomMembersSig;
   state.roomMembersSig = memberSig;
   // 队友的勾选任务变了：任务图层要重算（合并显示 + 图例里的「XX勾选的任务」）
-  const quests = (roomState && roomState.quests) || {};
-  const qSig = questsFingerprint(quests) + JSON.stringify([
-    roomState?.status, roomState?.caps, roomState?.selfQuests, peers.map(p => [p.id, p.plan]),
-  ]);
+  const qSig = roomQuestRenderSignature(roomState, peers);
   const questsChanged = qSig !== state.roomQuestsSig;
   if (questsChanged || membersChanged) {
     state.roomQuestsSig = qSig;
