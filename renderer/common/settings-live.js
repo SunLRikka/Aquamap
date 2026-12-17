@@ -131,10 +131,10 @@ export const LIVE_ACTIONS = [
   '#set-library-font-size', // 超过推荐值时由设置页确认后保存。
   '#name-entry-add', '#name-scheme-save', '#name-scheme-import', '#name-scheme-export', '#name-scheme-delete',
   '#set-logs-pick', '#set-logs-open', '#set-shots-pick', '#set-shots-open',
-  '#set-game-shot-key', '#set-confirm-shot-key', '#set-check-game-input', '#set-open-game-setup',
+  '#set-game-shot-key', '#set-game-shot-key-capture', '#set-confirm-shot-key', '#set-check-game-input', '#set-open-game-setup',
   '#set-experimental-shot', '#set-experimental-shot-min', '#set-experimental-shot-max',
   '#set-player-avatar', '#set-player-avatar-reset',
-  '#set-ocr-capture', '#quest-reset', '#story-reset',
+  '#set-ocr-capture', '#quest-reset', '#story-reset', '#collection-reset',
   '#set-mini-hotkey-capture',
   '#settings-about', '#price-clear', '#price-search', '#price-filter', '#price-mode', '#price-add', '#price-value', '#price-save', '#show-trader',
   '#settings-player-status', '#settings-hideout-scan', '#settings-hideout-reset', '#settings-close',
