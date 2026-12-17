@@ -1906,8 +1906,9 @@ function adjustOcrInventory(e, request) {
   return changed;
 }
 
-function refreshOcrInventory({ mode, itemId }) {
+function refreshOcrInventory({ mode, itemId, reset }) {
   const payload = ocrPricePayload;
+  if (reset) itemId = payload?.itemId;
   if (!payload || payload.mode !== mode || mode !== currentGameMode() || payload.itemId !== itemId ||
       !ocrPriceWin || ocrPriceWin.isDestroyed() || !ocrPriceWin.isVisible()) return;
   try { showOcrPriceWin({ ...payload, needs: needsOfItem(itemId, mode) }); }
@@ -2301,6 +2302,8 @@ function questShotStart(mode) {
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { appLog(`[quest-shot] 建临时目录失败：${e.message}`); }
   const m = ['trader', 'traders', 'hideout', 'stash', 'story'].includes(mode) ? mode : 'character';
   questShot = { id, dir, mode: m, gameMode: currentGameMode(), originalDir: settings.screenshotsPath, files: [], importedOriginals: new Set() };
+  screenshotTrigger.sync();
+  void checkGameInputHealth();
   appLog(`[quest-shot] 开始收集截图（${m}，不限张数）dir=${dir}`);
   return questShotSnapshot();
 }
@@ -2325,8 +2328,7 @@ function questShotStop() {
 
 /**
  * 新截图进来（ScreenshotWatcher 的"任意新 PNG"回调）。
- * 注意：这里必须先复制文件再返回 —— 设置里开了"自动删除截图"时，
- * applyPosition 会在同一轮事件里把原图删掉。
+ * 收图期间跳过定位回调，原图由采集会话在结束后统一清理。
  */
 const importedScreenshotOriginals = new Set();
 
@@ -2348,7 +2350,7 @@ async function importQuestShots(event) {
   for (const file of filePaths) {
     if (session !== questShot) return;
     const name = path.basename(file);
-    const accepted = /\.(png|jpe?g|bmp)$/i.test(name) && questShotTakeFile(name, file);
+    const accepted = /\.(png|jpe?g|bmp)$/i.test(name) && await questShotTakeFile(name, file);
     if (!accepted) failed++;
     appLog(`[shots] ${accepted ? '导入截图' : '导入失败'} ${JSON.stringify(name)}`);
     await new Promise(resolve => setImmediate(resolve));
@@ -2356,21 +2358,27 @@ async function importQuestShots(event) {
   return { failed };
 }
 
-function questShotTakeFile(fileName, importedPath) {
-  if (!questShot) return;
-  const src = importedPath || path.join(settings.screenshotsPath, fileName);
-  const idx = questShot.nextIndex = (questShot.nextIndex || 0) + 1;
+async function questShotTakeFile(fileName, importedPath) {
+  const capture = questShot;
+  if (!capture) return false;
+  const src = importedPath || path.join(capture.originalDir, fileName);
+  const idx = capture.nextIndex = (capture.nextIndex || 0) + 1;
   if (importedPath) fileName = `import-${idx}${path.extname(fileName).toLowerCase()}`;
-  const dst = path.join(questShot.dir, `${String(idx).padStart(2, '0')}-${fileName}`);
+  const dst = path.join(capture.dir, `${String(idx).padStart(2, '0')}-${fileName}`);
   try {
-    fs.copyFileSync(src, dst);
+    await fs.promises.copyFile(src, dst);
   } catch (e) {
     appLog(`[quest-shot] 复制截图失败：${fileName} ${e.message}`);
-    return;
+    return false;
+  }
+  if (capture !== questShot) {
+    await fs.promises.unlink(dst).catch(() => {});
+    return false;
   }
   let w = 0, h = 0, thumb = '';
   try {
-    const img = readNativeImage(dst);
+    let img = await readScanImage(dst);
+    if (importedPath && img.isEmpty()) img = nativeImage.createFromPath(dst);
     if (!img.isEmpty()) {
       const size = img.getSize();
       w = size.width; h = size.height;
@@ -2380,14 +2388,14 @@ function questShotTakeFile(fileName, importedPath) {
   } catch (e) {
     appLog(`[quest-shot] 生成缩略图失败：${e.message}`);
   }
-  if (importedPath && !thumb) {
-    try { fs.unlinkSync(dst); } catch {}
+  if (capture !== questShot || (importedPath && !thumb)) {
+    await fs.promises.unlink(dst).catch(() => {});
     return false;
   }
-  const entry = { name: fileName, thumb, w, h, at: Date.now(), token: `${questShot.id}:${idx}` };
-  questShot.files.push({ ...entry, imported: !!importedPath, path: dst, gameMode: currentGameMode() });
+  const entry = { name: fileName, thumb, w, h, at: Date.now(), token: `${capture.id}:${idx}` };
+  capture.files.push({ ...entry, imported: !!importedPath, path: dst, gameMode: capture.gameMode });
   appLog(`[quest-shot] 收到第 ${idx} 张：${fileName} (${w}x${h})`);
-  if (questShot.mode === 'stash') {
+  if (capture.mode === 'stash') {
     try { if (stashShotOwner && !stashShotOwner.isDestroyed()) stashShotOwner.send('stash-shot:file', entry); } catch {}
   } else if (mainWin && !mainWin.isDestroyed()) {
     try { mainWin.webContents.send('quest-shot:file', entry); } catch {}
@@ -4471,7 +4479,7 @@ function applyRaidLogEvent(ev) {
 }
 
 function applyPosition(pos) {
-  const detail = state.mapId ? mapsData.getById(state.mapId) : null;
+  const start = performance.now();
   const headingDeg = pos.quaternion ? require('./src/projection').quaternionToEuler(pos.quaternion)[0] : null;
   const trail = [...state.trail, { x: pos.x, z: pos.z, at: pos.at, file: pos.file }].slice(-200);
   broadcast({
@@ -4483,6 +4491,8 @@ function applyPosition(pos) {
     lastFile: pos.file,
   });
   pushPosition(); // 房间里的队友也要看到这次定位（截图定位是事件式的，有就发）
+  const elapsed = Math.round(performance.now() - start);
+  if (elapsed >= 30) appLog(`[slow] 截图定位广播 ${elapsed}ms`);
   // 自动删除截图文件（读取后删除）。
   // 只删局内用于定位的截图：局外/藏身处截的图不该被后台顺手清掉。
   if (settings.autoDeleteScreenshots && pos.file && inRaidNow()) {
@@ -8386,29 +8396,34 @@ function setupIpc() {
     if (action === 'reset-resources' && (!previous.prestigeLevel || request.confirmLevel !== previous.prestigeLevel)) {
       return { ok: false, error: '转生档位已变更，请重新确认。' };
     }
+    const clearCollected = action === 'clear-collected';
+    if (clearCollected && mode !== currentGameMode()) return { ok: false, error: '游戏模式已改变，请重新确认。' };
     let change;
     try {
-      change = action === 'reset-resources' ? { next: previous } : updatePrestige(previous, { ...request, id: action === 'create' ? randomUUID() : request.id }, Date.now());
+      change = action === 'reset-resources' || clearCollected ? { next: previous }
+        : updatePrestige(previous, { ...request, id: action === 'create' ? randomUUID() : request.id }, Date.now());
     } catch (error) {
       return { ok: false, error: error.message };
     }
     const { next, resetQuests, resetStory } = change;
     const resources = request.resources || {};
-    if (action === 'reset-resources' || (action === 'create' && next.prestigeLevel > previous.prestigeLevel)) {
+    const newPrestige = action === 'create' && next.prestigeLevel > previous.prestigeLevel;
+    if (action === 'reset-resources' || newPrestige || clearCollected) {
       try {
-        if (resources.inventory === true) {
+        if (newPrestige || clearCollected || resources.inventory === true) {
           questInventoryStore.reset(mode);
           if (stashPreview?.mode === mode) stashPreview = null;
           stashResetEpochs[mode] = (stashResetEpochs[mode] || 0) + 1;
-          settings.stashBalancesByMode = { ...settings.stashBalancesByMode, [mode]: null };
+          if (!clearCollected) settings.stashBalancesByMode = { ...settings.stashBalancesByMode, [mode]: null };
+          notifyInventoryChanged({ mode, reset: true });
+        }
+        if (newPrestige || clearCollected || resources.collection === true) {
+          settings.collectionResetByMode = { ...settings.collectionResetByMode, [mode]: randomUUID() };
         }
         if (resources.hideout === true) hideoutLevelStore.reset(mode, resources.keepStash === true, settings.hideoutLevelsByMode);
         if (resources.player === true) {
           const traders = Object.fromEntries(Object.values(TRADER_IDS).map(id => [id, { level: 1, standing: 0 }]));
           settings.playerStatusByMode = { ...settings.playerStatusByMode, [mode]: { pmcLevel: 1, traders } };
-        }
-        if (resources.collection === true) {
-          settings.collectionResetByMode = { ...settings.collectionResetByMode, [mode]: randomUUID() };
         }
       } catch (error) {
         saveSettings();
@@ -8645,23 +8660,23 @@ const screenshotTrigger = createScreenshotTrigger({
     if (shots?.path !== settings.screenshotsPath || logs?.path !== settings.logsPath
         || shots?.status !== 'ok' || logs?.status !== 'ok') return null;
     return { key: settings.gameScreenshotKey, min: settings.experimentalScreenshotMin,
-      max: settings.experimentalScreenshotMax, raid: raidSeenAt, session: raidSession, directory: shots.path };
+      max: settings.experimentalScreenshotMax, raid: raidSeenAt, session: raidSession, directory: path.resolve(shots.path) };
   },
 });
 
-function observeGameInput(info) {
+function observeGameInput(info, position) {
   const { shots, logs } = state.gameInputHealth || {};
   const now = Date.now();
   const raidId = inRaidNow() && state.raidMapId ? raidSeenAt : null;
   const healthy = shots?.path === settings.screenshotsPath && shots?.status === 'ok'
     && logs?.path === settings.logsPath && logs?.status === 'ok';
   if (!healthy || (inputActivityNotice?.issue === 'no-shots' && (info || !raidId))
-      || (inputActivityNotice?.issue === 'no-raid' && raidId) || inputActivityNotice?.expiresAt <= now) {
+      || (inputActivityNotice?.issue === 'no-raid' && (raidId || questShot)) || inputActivityNotice?.expiresAt <= now) {
     inputActivityNotice = null;
   }
   const issue = gameInputActivity.observe({
     now, raidId, sourceId: JSON.stringify([settings.logsPath, settings.screenshotsPath]), healthy,
-    shotAt: info ? now : 0, coordinate: Boolean(info && parseScreenshotFilename(info.file)),
+    shotAt: info ? now : 0, coordinate: Boolean(position), recognizing: Boolean(questShot),
   });
   if (issue) inputActivityNotice = { issue, expiresAt: now + 90_000 };
 }
@@ -8685,6 +8700,35 @@ async function checkGameInputHealth() {
   });
   pendingInputHealth = { paths, promise };
   return promise;
+}
+
+function handleWatchedScreenshot(info, position) {
+  const automatic = screenshotTrigger.takeAutomaticShot(info);
+  observeGameInput(info, automatic ? null : position);
+  const screenshot = JSON.stringify(info.file);
+  if (automatic) {
+    appLog(`[shots] 自动定位 ${screenshot}`);
+    return;
+  }
+  appLog(`[shots] 收到截图 ${screenshot}`);
+  if (questShot) {
+    if (questShot.originalDir && info.dir === path.resolve(questShot.originalDir)) void questShotTakeFile(info.file);
+    return false;
+  }
+  raidExtractCapture.queueScreenshot(info);
+  const context = { mode: currentGameMode(), map: state.mapId, session: raidSession, startedAt: raidSeenAt,
+    directory: info.dir, threshold: settings.backpackValueThreshold, hudRevision: backpackHud.revision(),
+    gridRevision: backpackHud.gridRevision(), fileCreatedAt: info.fileCreatedAt,
+    excludedEquipment: settings.excludedEquipment,
+    protectFirNeeds: settings.protectFirNeeds, protectNonFirNeeds: settings.protectNonFirNeeds,
+    shotRevision: backpackShotRevision };
+  const skipReason = backpackSkipReason(context);
+  if (!skipReason) {
+    context.shotRevision = ++backpackShotRevision;
+    raidScreenshotJob.enqueue(context.directory, info.file, context);
+  } else if (raidSeen) {
+    appLog(`[backpack] 跳过：${skipReason} · 截图 ${screenshot}`);
+  }
 }
 
 async function initializeGameInputHealth() {
@@ -8773,28 +8817,7 @@ function startWatchers() {
   });
   shotWatcher = new ScreenshotWatcher(settings.screenshotsPath, (pos) => applyPosition(pos), (s) => {
     broadcast({ shotWatcherStatus: s });
-  }, (info) => {
-    // 任意新截图（不管带不带坐标）：正在收集"截图添加任务"就收下
-    observeGameInput(info);
-    const screenshot = JSON.stringify(info.file);
-    appLog(`[shots] 收到截图 ${screenshot}`);
-    const collecting = !!questShot;
-    questShotTakeFile(info.file);
-    if (!collecting) raidExtractCapture.queueScreenshot(info);
-    const context = { mode: currentGameMode(), map: state.mapId, session: raidSession, startedAt: raidSeenAt,
-      directory: info.dir, threshold: settings.backpackValueThreshold, hudRevision: backpackHud.revision(),
-      gridRevision: backpackHud.gridRevision(), fileCreatedAt: info.fileCreatedAt,
-      excludedEquipment: settings.excludedEquipment,
-      protectFirNeeds: settings.protectFirNeeds, protectNonFirNeeds: settings.protectNonFirNeeds,
-      shotRevision: backpackShotRevision };
-    const skipReason = backpackSkipReason(context);
-    if (!skipReason) {
-      context.shotRevision = ++backpackShotRevision;
-      raidScreenshotJob.enqueue(context.directory, info.file, context);
-    } else if (raidSeen || collecting) {
-      appLog(`[backpack] 跳过：${skipReason} · 截图 ${screenshot}`);
-    }
-  });
+  }, handleWatchedScreenshot);
   logWatcher.start();
   shotWatcher.start();
   void initializeGameInputHealth();

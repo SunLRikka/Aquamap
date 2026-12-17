@@ -36,22 +36,23 @@ function tmpShots() {
   return dir;
 }
 
-test('截图监听：新截图（不管有没有坐标）都要通知，且通知在定位解析之前', () => {
+test('截图监听先通知识别管线，局外或主动采集截图不分发定位', async t => {
   const dir = tmpShots();
   const order = [];
   const positions = [];
+  let collecting = false;
   const w = new ScreenshotWatcher(dir, (pos) => { order.push('pos'); positions.push(pos.file); }, () => {},
-    (info) => { order.push('any'); });
+    (_info, position) => { order.push('any'); return !collecting || !position; });
+  t.after(() => { w.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
   // start() 里的第一次 rescan 是 initial=true（只记已存在的文件，不回调）
-  w.start();
-  w.stop();
+  await w.start();
   assert.deepStrictEqual(order, [], '启动时的存量截图不该触发任何回调');
 
   // 再写一张新的，手动 rescan(false)（不依赖 fs.watch 的时序）
   const fresh = '2026-11-02[14-00]_10.00, 2.00, 30.00_0, 0, 0, 1_1.0.png';
   fs.writeFileSync(path.join(dir, fresh), Buffer.from([1, 2, 3]));
   order.length = 0;
-  w.rescan(false);
+  await w.rescan(false);
   assert.deepStrictEqual(order, ['any', 'pos'], '必须先 onAny 再 onPosition（否则自动删除会先删掉原图）');
   assert.deepStrictEqual(positions, [fresh]);
 
@@ -59,10 +60,14 @@ test('截图监听：新截图（不管有没有坐标）都要通知，且通�
   fs.writeFileSync(path.join(dir, '2026-11-02[14-01]_menu.png'), Buffer.from([1]));
   order.length = 0;
   positions.length = 0;
-  w.rescan(false);
+  await w.rescan(false);
   assert.deepStrictEqual(order, ['any'], '没有坐标的截图也要能被收集');
   assert.deepStrictEqual(positions, [], '没有坐标的截图不能改定位');
-  fs.rmSync(dir, { recursive: true, force: true });
+  collecting = true;
+  order.length = 0;
+  fs.writeFileSync(path.join(dir, fresh.replace('14-00', '14-02')), Buffer.from([1]));
+  await w.rescan(false);
+  assert.deepStrictEqual(order, ['any']);
 });
 
 test('主进程：收图、两种模式识别、不限张数、退出清理都接上了', () => {
@@ -76,7 +81,7 @@ test('主进程：收图、两种模式识别、不限张数、退出清理都�
   assert.match(main, /const QUEST_SHOT_TMP_ROOT/, '没有 ASCII 临时目录常量');
   assert.match(main, /return path\.join\(QUEST_SHOT_TMP_ROOT/, '临时目录没走 ASCII 根目录');
   // 必须复制到临时目录再识别：原图可能被"自动删除截图"删掉
-  assert.match(main, /fs\.copyFileSync\(src, dst\)/, '没有把截图复制到临时目录');
+  assert.match(main, /await fs\.promises\.copyFile\(src, dst\)/, '没有异步复制截图到临时目录');
   assert.match(main, /function questShotRecognize\(/, '没有识别函数');
   // 角色页整块 OCR（老行为不动）；商人页按像素切行、逐行 OCR + 右上角徽标
   assert.match(main, /questListBox\(f\.w, f\.h\)/, '角色页没有按任务列表区域裁剪识别范围');

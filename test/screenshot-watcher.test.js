@@ -19,20 +19,21 @@ test('Electron documents redirection and explicit screenshot setting have determ
   assert.equal(resolveScreenshotDir({ screenshotsPath: 'future/custom-shots' }, documents), path.resolve('future/custom-shots'));
 });
 
-test('onAny and onPosition bind to the same screenshot even when the listener switches directories', () => {
+test('onAny and onPosition bind to the same screenshot even when the listener switches directories', async () => {
   const oldDir = fs.mkdtempSync(path.join(__dirname, 'tmp-shots-old-'));
   const newDir = fs.mkdtempSync(path.join(__dirname, 'tmp-shots-new-'));
   const oldFile = path.join(oldDir, screenshot);
   const newFile = path.join(newDir, screenshot);
   const events = [];
+  let switched;
   const watch = new ScreenshotWatcher(oldDir, info => events.push(info), null, info => {
     events.push(info);
-    if (info.dir === oldDir) watch.setDir(newDir);
+    if (info.dir === oldDir) switched = watch.setDir(newDir);
   });
   try {
-    watch.start();
+    await watch.start();
     fs.writeFileSync(oldFile, 'fake PNG sufficient for file discovery');
-    watch.rescan(false);
+    await watch.rescan(false);
     assert.equal(events.length, 2);
     assert.equal(events[0].fileCreatedAt, fs.statSync(oldFile).birthtimeMs);
     for (const event of events) {
@@ -41,12 +42,13 @@ test('onAny and onPosition bind to the same screenshot even when the listener sw
       assert.equal(event.path, oldFile);
       assert.equal(event.at, events[0].at);
     }
-    assert.equal(watch.latest(), null);
+    await switched;
+    assert.equal(await watch.latest(), null);
     fs.writeFileSync(newFile, 'second screenshot');
-    watch.rescan(false);
+    await watch.rescan(false);
     assert.equal(events[2].path, newFile);
     assert.equal(events[3].path, newFile);
-    assert.equal(watch.latest().path, newFile);
+    assert.equal((await watch.latest()).path, newFile);
   } finally {
     watch.stop();
     for (const file of [oldFile, newFile]) if (fs.existsSync(file)) fs.unlinkSync(file);

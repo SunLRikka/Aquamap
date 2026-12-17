@@ -319,7 +319,10 @@
       <label>截图目录 <input id="setup-shots" type="text" readonly /></label>
       <div class="hint" id="setup-shots-status"></div>
       <button id="setup-shots-pick" type="button">选择截图目录…</button>
-      <label>游戏内截图键 <input id="setup-shot-key" type="text" placeholder="PrintScreen" /></label>
+      <div class="row">
+        <label>游戏内截图键 <input id="setup-shot-key" type="text" placeholder="PrintScreen" readonly /></label>
+        <button type="button" id="setup-shot-key-capture">捕获</button>
+      </div>
       <div class="hint">单击输入框后按下游戏内绑定的按键，或输入键名，例如 PrintScreen、F8。</div>
       <p class="hint warn" id="setup-error" role="status"></p>
       <div class="row">
@@ -390,7 +393,10 @@
               <button type="button" id="set-shots-open" title="在资源管理器里打开这个目录">打开文件夹</button>
             </div>
             <div class="hint">日志用于识别战局和任务。手动截图后，从文件名读取坐标。</div>
-            <label>游戏内截图键 <input id="set-game-shot-key" type="text" placeholder="PrintScreen" /></label>
+            <div class="row">
+              <label>游戏内截图键 <input id="set-game-shot-key" type="text" placeholder="PrintScreen" readonly /></label>
+              <button type="button" id="set-game-shot-key-capture">捕获</button>
+            </div>
             <div class="row">
               <button id="set-confirm-shot-key" type="button">确认截图键</button>
               <button id="set-check-game-input" type="button">检查目录和键位</button>
@@ -692,6 +698,10 @@
             <div><h4>剧情</h4><p>移除已勾选步骤和剧情路线选择。</p></div>
             <button type="button" id="story-reset">清空剧情进度</button>
           </div>
+          <div class="danger-row">
+            <div><h4>已收集物品</h4><p>清空已记录的物品数量、战局中发现数量和资料库收集勾选。</p></div>
+            <button type="button" id="collection-reset">清空已收集物品</button>
+          </div>
           <div id="settings-reset-status" role="status" aria-live="polite"></div>
         </section>
       </div>
@@ -859,6 +869,7 @@
     <p id="prestige-detected" hidden></p>
     <fieldset id="prestige-resources">
       <legend>转生重置范围</legend>
+      <p class="hint">记录更高档位时会清空该模式的仓库库存、货币余额和资料库收集勾选。</p>
       <label><input type="checkbox" id="prestige-reset-inventory" checked>仓库库存与货币余额</label>
       <label><input type="checkbox" id="prestige-reset-hideout" checked>藏身处设施等级</label>
       <label class="prestige-keep-stash"><input type="checkbox" id="prestige-keep-stash">保留仓库（Stash）设施等级</label>

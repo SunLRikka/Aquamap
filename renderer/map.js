@@ -347,6 +347,21 @@ async function init() {
     $('#settings-dialog').close();
     api.openLibrary({ tab: 'player-status' });
   });
+  $('#collection-reset').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    const status = $('#settings-reset-status');
+    const mode = state.gameMode;
+    if (!mode || !confirm(`清空 ${modeLabel(mode)} 的已收集物品数量和资料库收集勾选？此操作无法撤销。`)) return;
+    button.disabled = true;
+    try {
+      const result = await api.managePrestige({ mode, action: 'clear-collected' });
+      status.textContent = result?.ok ? `已清空 ${modeLabel(mode)} 的已收集物品。` : result?.error || '清空失败。';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
   // OCR 查价快捷键的捕获：点按钮 -> 按下想用的组合键（记 Ctrl/Alt/Shift/Super + 主键）。
   wireAccelCapture('#set-ocr-capture', '#set-ocr-hotkey');
   // 小地图开关快捷键（默认 F6）

@@ -136,9 +136,10 @@ test('五个截图分页均可无监听目录导入，停止与提交后仅清�
     fs, path, settings, setImmediate, QUEST_SHOT_TMP_ROOT: scratch, appLog() {}, stashOwnerDestroyed: null,
     stashShotOwner: sender, mainWin: { webContents: sender, isDestroyed: () => false },
     currentGameMode: () => 'pve',
+    screenshotTrigger: { sync() {} }, checkGameInputHealth() {},
     dialog: { showOpenDialog: async (_owner, opts) => ({ canceled: !picks.length,
       filePaths: opts.properties.includes('multiSelections') ? picks : picks.slice(0, 1) }) },
-    readNativeImage: () => ({
+    readScanImage: async () => ({
       isEmpty: () => false, getSize: () => ({ width: 1280, height: 720 }),
       resize: () => ({ toJPEG: () => Buffer.from('preview') }),
     }),
@@ -161,7 +162,7 @@ test('五个截图分页均可无监听目录导入，停止与提交后仅清�
   settings.screenshotsPath = path.dirname(sources[0]);
   for (const dispose of [false, true]) {
     context.questShotStart('story');
-    context.questShotTakeFile('same.jpg');
+    await context.questShotTakeFile('same.jpg');
     await context.importQuestShots(event);
     picks = [];
     await context.importQuestShots(event);

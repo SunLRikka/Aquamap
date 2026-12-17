@@ -32,14 +32,21 @@ function createInputActivity() {
   let lastNotice = -Infinity;
 
   return {
-    observe({ now, raidId, sourceId, healthy, shotAt = 0, coordinate = false }) {
+    observe({ now, raidId, sourceId, healthy, shotAt = 0, coordinate = false, recognizing = false }) {
       if (sources !== sourceId || raid !== raidId) {
         sources = sourceId;
         raid = raidId;
         since = now;
         lastShot = firstCoordinate = lastCoordinate = coordinateCount = 0;
       }
-      if (shotAt >= since) {
+      if (recognizing || (lastCoordinate && now - lastCoordinate >= OBSERVATION_MS)) {
+        firstCoordinate = lastCoordinate = coordinateCount = 0;
+      }
+      if (recognizing) {
+        since = now;
+        return null;
+      }
+      if (shotAt && shotAt >= since) {
         lastShot = Math.max(lastShot, shotAt);
         if (coordinate && shotAt > lastCoordinate) {
           firstCoordinate ||= shotAt;

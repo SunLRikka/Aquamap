@@ -109,6 +109,9 @@ export function createPrestigePanel($, api, currentMode) {
     if (request.action === 'rebuild-story' && !confirm(`按当前切点重算 ${modeNames[mode]} 剧情？剧情勾选和分支选择会重置。`)) return;
     if (request.action === 'create' || request.action === 'reset-resources') {
       const resources = selectedResources();
+      if (request.action === 'create' && request.level > (state?.prestigeLevel || 0)) {
+        resources.inventory = resources.collection = true;
+      }
       const names = [resources.inventory && '仓库库存与货币余额',
         resources.hideout && (resources.keepStash ? '藏身处设施（保留仓库等级）' : '藏身处设施'),
         resources.player && '角色与商人', resources.collection && '资料库收集勾选'].filter(Boolean);

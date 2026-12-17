@@ -5,6 +5,8 @@
  * 用法: node tools/simulate.js
  */
 const path = require('path');
+const fs = require('node:fs');
+const os = require('node:os');
 
 const REPO = path.join(__dirname, '..');
 const mapsData = require('../src/maps-data');
@@ -32,22 +34,23 @@ const log = new LogWatcher(LOGS, (ev) => {
 
 log.start();
 
-const shot = new ScreenshotWatcher(SHOTS, (pos) => {
+const incoming = fs.mkdtempSync(path.join(os.tmpdir(), 'sunmap-sim-shots-'));
+const shot = new ScreenshotWatcher(incoming, (pos) => {
   console.log('[screenshot]', pos.file, '->', pos.x, pos.y, pos.z, 'quat=', pos.quaternion.map((v) => v.toFixed(4)).join(','));
   detectedPos = pos;
 }, (info) => console.log('[shot-status]', JSON.stringify(info)));
 
-shot.start();
-
-// 模拟"新截图"（真实 fs.watch 不会对初始目录触发，这里先清空 seen 再触发一次）
-setTimeout(() => {
-  shot.seen.clear();
-  shot.rescan(false);
-}, 500);
+void shot.start().then(async () => {
+  for (const name of await fs.promises.readdir(SHOTS)) {
+    if (/\.png$/i.test(name)) await fs.promises.copyFile(path.join(SHOTS, name), path.join(incoming, name));
+  }
+});
 
 setTimeout(() => {
   log.stop();
   shot.stop();
+  for (const name of fs.readdirSync(incoming)) fs.unlinkSync(path.join(incoming, name));
+  fs.rmdirSync(incoming);
   console.log('\n===== 验证结果 =====');
   const okMap = detectedMap && detectedMap.key === 'factory';
   console.log('地图识别:', detectedMap ? `${detectedMap.name} (${detectedMap.key})` : '失败', okMap ? '✔' : '✘');

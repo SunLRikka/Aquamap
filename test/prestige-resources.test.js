@@ -9,7 +9,7 @@ const { createQuestInventoryStore } = require('../src/quest-inventory');
 const { createHideoutLevelStore } = require('../src/hideout-level-store');
 const { TRADER_IDS } = require('../renderer/common/player-state');
 const { completedPrestigeIds, withPrestigeDone } = require('../renderer/common/prestige-tasks');
-const { resetPrestigeProgress } = require('../src/prestige-state');
+const { resetPrestigeProgress, updatePrestige } = require('../src/prestige-state');
 const { builtAreaEvidence, hasCompleteBuiltArea, completeHideoutReview } = require('../src/hideout-shot');
 const { parseStashBalances, validStashBalances, stashUnitValue, stashSubtotal } = require('../src/stash-assets');
 const { needsStackQuantity, isRelevant } = require('../src/stash-shot');
@@ -24,15 +24,17 @@ test('转生快捷重置按选项清除当前档案，保留 Stash、另一档�
     inventory.setCounts({ mode, rows: [{ itemId: 'ammo', total: 60, fir: 30, expected: { total: 0, fir: 0 } }] });
     hideout.update(mode, { stash: 4, medstation: 3 });
   }
-  const pve = { prestigeLevel: 2, cutoffTime: 1000 };
+  const pve = { prestigeLevel: 2, cutoffTime: 1000, history: [] };
   const character = { pmcLevel: 42, traders: {} };
   const balances = { rub: 1000, usd: 10, eur: 2 };
   const settings = { prestigeByMode: { pve, regular: {} }, playerStatusByMode: { pve: character, regular: character },
     stashBalancesByMode: { pve: balances, regular: balances }, collectionResetByMode: {},
-    screenshotsPath: 'test-path', homeMap: 'test-map' };
+    screenshotsPath: 'test-path', homeMap: 'test-map', quests: {} };
   const sender = { mainFrame: {} };
   const handlers = {};
   const ctx = vm.createContext({ settings, isMode: mode => ['regular', 'pve'].includes(mode), TRADER_IDS,
+    currentGameMode: () => 'pve', updatePrestige, resetPrestigeProgress, state: { prestigeEpochs: {} },
+    notifyInventoryChanged() {}, resetQuestPlan() {}, scanQuestLogHistory() {}, rebuildQuestLogProgress() {},
     randomUUID: () => 'collection-reset', saveSettings() {}, broadcast() {}, notifyLibraryCollectionChanged() {},
     mainWin: { webContents: sender }, bigmapWin: null, questInventoryStore: inventory, hideoutLevelStore: hideout,
     stashPreview: { mode: 'pve' }, stashResetEpochs: {}, ocrPricePayload: null,
@@ -61,6 +63,17 @@ test('转生快捷重置按选项清除当前档案，保留 Stash、另一档�
   assert.equal(settings.prestigeByMode.pve, pve);
   assert.equal(settings.homeMap, 'test-map');
   assert.equal(ctx.stashPreview, null);
+  inventory.applyDelta({ mode: 'pve', itemId: 'hose', delta: 8, basis: 'fir' });
+  settings.stashBalancesByMode.pve = balances;
+  assert.equal(invoke({ action: 'clear-collected', mode: 'regular' }).ok, false);
+  assert.equal(invoke({ action: 'clear-collected' }).ok, true);
+  assert.deepEqual(inventory.read().byMode.pve, {});
+  assert.equal(settings.stashBalancesByMode.pve, balances);
+  inventory.applyDelta({ mode: 'pve', itemId: 'hose', delta: 5, basis: 'total' });
+  assert.equal(invoke({ action: 'create', level: 3, cutoffTime: 2000, resources: { inventory: false, collection: false } }).ok, true);
+  assert.deepEqual(inventory.read().byMode.pve, {});
+  assert.equal(settings.stashBalancesByMode.pve, null);
+  assert.equal(settings.prestigeByMode.pve.prestigeLevel, 3);
 });
 
 test('藏身处跨图首尾有重叠后才归零，易碎墙优先采用直接识别', () => {

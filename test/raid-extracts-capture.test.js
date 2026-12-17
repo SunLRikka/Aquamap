@@ -85,7 +85,7 @@ test('OO hotkey and watcher accept a late complete screenshot while the live fal
   await until(() => !!resumeLive);
   const file = path.join(f.directory, 'new.png');
   await fs.writeFile(file, shotPng.subarray(0, 40));
-  f.rescan();
+  await f.rescan();
   await fs.appendFile(file, shotPng.subarray(40));
   await f.controller.waitForRead(file);
   await until(() => f.published.length === 1);
@@ -179,7 +179,7 @@ test('OO associates a late game PNG after two blank live frames', async t => {
   f.advance(2090);
   const file = path.join(f.directory, 'late.png');
   await fs.writeFile(file, shotPng);
-  f.rescan();
+  await f.rescan();
   await until(() => f.published.length === 1);
   assert.deepEqual(f.published, [gate]);
 });

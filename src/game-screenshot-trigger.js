@@ -40,6 +40,7 @@ public static class SunMapScreenshot {
     if (GetForegroundWindow() != hwnd || DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() > expiresAt) return;
     if ((GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0) return;
     if ((GetAsyncKeyState(key) & 0x8000) != 0) return;
+    Console.WriteLine("sent " + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
     keybd_event(key, scan, flags, UIntPtr.Zero);
     keybd_event(key, scan, flags | 2u, UIntPtr.Zero);
   }
@@ -53,7 +54,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
 }
 `;
 
-function startKeyWorker() {
+function startKeyWorker(onSent) {
   const command = Buffer.from(WORKER, 'utf16le').toString('base64');
   const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', command], {
     windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
@@ -66,7 +67,10 @@ function startKeyWorker() {
     buffer += chunk;
     let newline;
     while ((newline = buffer.indexOf('\n')) !== -1) {
-      ready = buffer.slice(0, newline).trim() === 'ready';
+      const line = buffer.slice(0, newline).trim();
+      if (line === 'ready') ready = true;
+      const sent = /^sent (\d+)$/.exec(line);
+      if (sent) onSent(Number(sent[1]));
       buffer = buffer.slice(newline + 1);
     }
   });
@@ -84,11 +88,14 @@ function startKeyWorker() {
   };
 }
 
+const SCREENSHOT_WRITE_MS = 8_000;
+
 function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, random = Math.random,
   now = Date.now, schedule = setTimeout, cancel = clearTimeout }) {
   let worker;
   let timer;
   let signature;
+  let sent;
   function stop() {
     if (timer != null) cancel(timer);
     timer = null;
@@ -104,15 +111,28 @@ function createScreenshotTrigger({ getContext, makeWorker = startKeyWorker, rand
     if (!next || timer != null) return;
     signature = next;
     const [min, max] = screenshotInterval(context.min, context.max);
-    if (!worker || worker.closed) worker = makeWorker();
+    if (!worker || worker.closed) {
+      worker = makeWorker(at => { sent = { at, directory: context.directory }; });
+    }
     timer = schedule(() => {
       timer = null;
-      if (JSON.stringify(getContext()) === next) worker?.press(vk, now() + 350);
+      const time = now();
+      if (JSON.stringify(getContext()) === next && (!sent || time - sent.at >= SCREENSHOT_WRITE_MS)) {
+        worker?.press(vk, time + 350);
+      }
       sync();
     }, Math.round((min + random() * (max - min)) * 1000));
     timer?.unref?.();
   }
-  return { sync, stop };
+  function takeAutomaticShot({ dir, fileCreatedAt }) {
+    // The game writes identical names for manual and synthetic key presses.
+    // Only a confirmed injection can claim the first file created after it.
+    if (!sent || dir !== sent.directory || fileCreatedAt < sent.at
+        || fileCreatedAt >= sent.at + SCREENSHOT_WRITE_MS) return false;
+    sent = null;
+    return true;
+  }
+  return { sync, stop, takeAutomaticShot };
 }
 
 module.exports = { createScreenshotTrigger, screenshotInterval, virtualKey };

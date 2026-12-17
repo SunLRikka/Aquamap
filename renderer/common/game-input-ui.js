@@ -1,3 +1,5 @@
+import { beginKeyCapture } from './keyboard-input.js';
+
 const $ = id => document.getElementById(id);
 const DEFAULT_KEY = 'PrintScreen';
 const statusText = {
@@ -7,11 +9,25 @@ const statusText = {
   unreadable: '目录无法读取，请检查权限或重新选择',
 };
 
-function bindKeyInput(input) {
-  input.addEventListener('keydown', event => {
-    if (!/^(?:PrintScreen|F(?:[1-9]|1[0-2]))$/.test(event.code)) return;
-    event.preventDefault();
-    input.value = event.code;
+function keyLabel(code) {
+  return (code || '').replace(/^(?:Key|Digit)/, '').replace(/^Numpad/, '小键盘 ');
+}
+
+function showKey(input, code) {
+  input.dataset.code = code || '';
+  input.value = keyLabel(code);
+}
+
+function bindKeyInput(input, button, save) {
+  button.onclick = () => beginKeyCapture(input, button, {
+    singleKey: true,
+    isModifier: () => false,
+    convert: event => !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
+      && /^(?:PrintScreen|F(?:[1-9]|1[0-2])|Key[A-Z]|Digit[0-9]|Numpad[0-9])$/.test(event.code) ? event.code : null,
+    onCaptured(code) {
+      showKey(input, code);
+      if (save) void save();
+    },
   });
 }
 
@@ -26,8 +42,9 @@ export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }
   let health, healthSignature, dismissed, noticeSignature;
   let setupOffered = false;
 
-  bindKeyInput(key);
-  bindKeyInput($('setup-shot-key'));
+  const setupKey = $('setup-shot-key');
+  bindKeyInput(key, $('set-game-shot-key-capture'), saveKey);
+  bindKeyInput(setupKey, $('setup-shot-key-capture'));
   function applySetup(snapshot) {
     for (const name of ['logs', 'shots']) {
       const value = snapshot?.[name];
@@ -36,7 +53,7 @@ export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }
       status.textContent = statusText[value?.status || 'unset'];
       status.classList.toggle('warn', value?.status !== 'ok');
     }
-    $('setup-shot-key').value = snapshot?.key || '';
+    showKey(setupKey, snapshot?.key);
   }
 
   function showSetup(snapshot) {
@@ -55,7 +72,7 @@ export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }
     $('set-game-input-status').textContent = [
       `日志目录 ${statusText[next.logs.status]}`,
       `截图目录 ${statusText[next.shots.status]}`,
-      next.key ? `截图键 ${next.key}` : '截图键待确认（默认 PrintScreen）',
+      next.key ? `截图键 ${keyLabel(next.key)}` : '截图键待确认（默认 PrintScreen）',
     ].join(' · ');
 
     const invalid = [];
@@ -89,9 +106,9 @@ export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }
         if (!picked?.path) return;
         await api.setConfig({ [name === 'logs' ? 'logsPath' : 'screenshotsPath']: picked.path });
         await check();
-        const savedKey = $('setup-shot-key').value;
+        const savedKey = setupKey.dataset.code;
         applySetup(health);
-        $('setup-shot-key').value = savedKey;
+        showKey(setupKey, savedKey);
         error.textContent = '';
       } catch (problem) { error.textContent = problem.message; }
     };
@@ -100,10 +117,10 @@ export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }
   async function closeSetup(confirm) {
     try {
       const patch = { gameInputSetupDone: true };
-      if (confirm) patch.gameScreenshotKey = $('setup-shot-key').value.trim() || DEFAULT_KEY;
+      if (confirm) patch.gameScreenshotKey = setupKey.dataset.code || DEFAULT_KEY;
       const result = await api.setConfig(patch);
       if (confirm && !result.gameScreenshotKey) {
-        error.textContent = '请输入有效键名，例如 PrintScreen、F8、KeyP、Digit1。';
+        error.textContent = '请捕获有效截图键，例如 PrintScreen、F8、P 或 1。';
         return;
       }
       setup.close();
@@ -143,15 +160,16 @@ export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }
       showSetup(health);
     } catch (problem) { status.textContent = problem.message; }
   };
-  $('set-confirm-shot-key').onclick = async () => {
+  async function saveKey() {
     const status = $('set-game-input-status');
     try {
-      const result = await api.setConfig({ gameScreenshotKey: key.value.trim() || DEFAULT_KEY });
+      const result = await api.setConfig({ gameScreenshotKey: key.dataset.code || DEFAULT_KEY });
       await check();
-      if (!result.gameScreenshotKey) status.textContent = '请输入有效键名，例如 PrintScreen、F8、KeyP、Digit1。';
-      else key.value = result.gameScreenshotKey;
+      if (!result.gameScreenshotKey) status.textContent = '请捕获有效截图键，例如 PrintScreen、F8、P 或 1。';
+      else showKey(key, result.gameScreenshotKey);
     } catch (problem) { status.textContent = problem.message; }
-  };
+  }
+  $('set-confirm-shot-key').onclick = saveKey;
   $('set-experimental-shot').onchange = async () => {
     const status = $('set-experimental-shot-status');
     enabled.disabled = true;
@@ -177,7 +195,7 @@ export function initGameInputUI({ api, openSettings, openDir, autoSetup = true }
     openSettings(config) {
       // The setup dialog and the experimental switch can save directly via IPC.
       api.getConfig().catch(() => config).then(current => {
-        key.value = current.gameScreenshotKey || '';
+        showKey(key, current.gameScreenshotKey);
         enabled.checked = current.experimentalScreenshot === true;
         min.value = current.experimentalScreenshotMin ?? 6;
         max.value = current.experimentalScreenshotMax ?? 10;

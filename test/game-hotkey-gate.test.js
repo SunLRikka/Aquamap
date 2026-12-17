@@ -145,6 +145,12 @@ test('录入器在 Escape、窗口失焦、输入框失焦及弹窗关闭时移�
   }
   start(); input.emit('keydown',event('Escape')); assert.equal(input.listeners.size,0); assert.deepEqual(values,['=']);
   assert.equal(button.textContent,'捕获');
+  beginKeyCapture(input, button, {
+    singleKey: true, convert: e => e.code, isModifier: () => false, onCaptured: v => values.push(v),
+  });
+  input.emit('keyup', { ...event('PrintScreen'), code: 'PrintScreen' });
+  assert.deepEqual(values, ['=', 'PrintScreen']);
+  assert.equal(input.listeners.size, 0);
 });
 
 test('禁用 F7 后释放所有变体，历史失败重试不再注册也不再记录失败', t => {

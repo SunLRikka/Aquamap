@@ -377,6 +377,12 @@ export function createQuestInventory(doc, api, { canSubmit, setSubmitted } = {})
 
   // changed 和 adjust 应答都可能到达。以最新查询为准，旧应答不会倒灌持有量。
   function changed(message) {
+    if (message?.mode === mode && message.reset) {
+      generation++;
+      writes.clear();
+      refresh();
+      return;
+    }
     if (!message || message.mode !== mode || typeof message.itemId !== 'string' || !isStock(message)) return;
     panelsForItem(message.itemId).forEach(readSoon);
   }
