@@ -50,6 +50,7 @@ export function createPrestigePanel($, api, currentMode) {
     $('#prestige-cutoff').textContent = cutoff ? `生效切点 ${timeLabel(cutoff)}` : '当前无日志切点';
     $('#prestige-purge').disabled = !cutoff;
     $('#prestige-deactivate').hidden = !cutoff;
+    $('#prestige-reset-resources').hidden = !state?.prestigeLevel;
     $('#prestige-rebuild-story').hidden = !state?.storyNeedsRebuild;
     const notice = $('#prestige-detected');
     notice.hidden = !detected || Boolean(cutoff && (!suggested || suggested <= cutoff));
@@ -89,6 +90,12 @@ export function createPrestigePanel($, api, currentMode) {
     }
   }
 
+  function selectedResources() {
+    return { inventory: $('#prestige-reset-inventory').checked, hideout: $('#prestige-reset-hideout').checked,
+      keepStash: $('#prestige-keep-stash').checked, player: $('#prestige-reset-player').checked,
+      collection: $('#prestige-reset-collection').checked };
+  }
+
   async function submit(request) {
     if (busy) return;
     const state = records[mode];
@@ -100,6 +107,18 @@ export function createPrestigePanel($, api, currentMode) {
       request.action === 'remove' && record?.id === state?.activeId;
     if (changesCutoff && !confirm(`更改 ${modeNames[mode]} 生效切点？该模式的任务和剧情会按日志重算，手动进度会清空。`)) return;
     if (request.action === 'rebuild-story' && !confirm(`按当前切点重算 ${modeNames[mode]} 剧情？剧情勾选和分支选择会重置。`)) return;
+    if (request.action === 'create' || request.action === 'reset-resources') {
+      const resources = selectedResources();
+      const names = [resources.inventory && '仓库库存与货币余额',
+        resources.hideout && (resources.keepStash ? '藏身处设施（保留仓库等级）' : '藏身处设施'),
+        resources.player && '角色与商人', resources.collection && '资料库收集勾选'].filter(Boolean);
+      if (request.action === 'reset-resources' && !names.length) {
+        feedback.textContent = '请勾选至少一项重置范围。';
+        return;
+      }
+      if (names.length && !confirm(`确认重置 ${modeNames[mode]} 的${names.join('、')}？`)) return;
+      request.resources = resources;
+    }
     busy = true;
     feedback.textContent = '正在保存…';
     try {
@@ -142,6 +161,11 @@ export function createPrestigePanel($, api, currentMode) {
   $('#set-log-prestige').addEventListener('click', () => open());
   $('#prestige-close').addEventListener('click', () => { if (!busy) dialog.close(); });
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  $('#prestige-reset-hideout').addEventListener('change', event => {
+    $('#prestige-keep-stash').disabled = !event.target.checked;
+  });
+  $('#prestige-reset-resources').addEventListener('click', () =>
+    submit({ action: 'reset-resources', confirmLevel: records[mode]?.prestigeLevel }));
   $('#prestige-new').addEventListener('click', () => { if (!busy) startEdit(null); });
   $('#prestige-edit-cancel').addEventListener('click', () => { if (!busy) editor.hidden = true; });
   $('#prestige-deactivate').addEventListener('click', () => submit({ action: 'activate', id: null }));
@@ -163,6 +187,7 @@ export function createPrestigePanel($, api, currentMode) {
   });
 
   return {
+    open,
     setRecords(next) {
       if (!next) return;
       const changed = dialog.open && JSON.stringify(next[mode]) !== JSON.stringify(records[mode]);

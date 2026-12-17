@@ -72,6 +72,7 @@ const SUITES = [
     id: 'prestige', title: '转生管理、历史回滚与剧情进度',
     script: 'verify-prestige.js', kind: 'spawn', group: 'ui', port: 9421, timeoutMs: 120000,
   },
+  { id: 'prestige-resources', title: '角色与设施及剧情顶栏', script: 'verify-prestige-resources.js', kind: 'spawn', group: 'ui', port: 9439, timeoutMs: 90000 },
   {
     id: 'quest-share', title: '队友共享勾选任务 + 进图要带',
     script: 'verify-quest-share.js', kind: 'spawn', group: 'dev', port: 9334, timeoutMs: 240000,

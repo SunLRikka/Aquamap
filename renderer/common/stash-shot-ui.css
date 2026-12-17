@@ -40,3 +40,7 @@
 
 .stash-shot-edits { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 12px; }
 .stash-shot-edits .stash-shot-edit input { width: min(92px, 100%); }
+
+.stash-cash-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.stash-cash-preview:empty { display: none; }
+.stash-cash-preview input { width: 100px; }

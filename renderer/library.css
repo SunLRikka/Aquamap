@@ -329,3 +329,10 @@ code { background: var(--panel2); border: 1px solid var(--line); border-radius: 
 .inventory-controls button { min-width: 22px; padding: 1px 5px; }
 .inventory-controls button:disabled, .collection-tools button:disabled, .mode-switch button:disabled { cursor: default; opacity: .55; }
 .mode-switch button.active:disabled { opacity: 1; }
+
+.library-stash-assets { padding: 4px 8px; flex-basis: 100%; }
+.library-cash-fields { display: flex; flex-wrap: wrap; gap: 6px; padding-block: 6px; }
+.library-cash-fields input { width: 105px; }
+.library-stash-assets td, .library-stash-assets th { text-align: start; padding: 3px 8px; }
+
+.library-stash-assets [data-stack] { width: 76px; }

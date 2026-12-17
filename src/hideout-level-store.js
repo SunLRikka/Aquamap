@@ -49,6 +49,10 @@ function createHideoutLevelStore(dir) {
     } finally { try { fs.unlinkSync(temp); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
     return structuredClone(next.byMode[mode]);
   }
-  return { read, update };
+  function reset(mode, keepStash, legacy) {
+    return update(mode, Object.fromEntries(Object.keys(HIDEOUT_NAMES)
+      .filter(id => id !== 'stash' || !keepStash).map(id => [id, 0])), legacy);
+  }
+  return { read, update, reset };
 }
 module.exports = { createHideoutLevelStore, validLevel };

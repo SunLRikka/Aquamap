@@ -1283,11 +1283,12 @@ dialog::backdrop { background: rgba(0,0,0,0.5); }
 /* 数据来自 data/storylines.json（eftarkov 剧情页的离线快照，tools/fetch-storylines.js 生成） */
 #story-dialog { width: min(780px, 94vw); }
 .story-wrap { display: flex; flex-direction: column; min-height: 0; }
-.story-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-.story-head h2 { font-size: 15px; }
-.story-count { font-size: 12px; color: var(--muted); }
-.story-head button {
-  margin-left: auto; width: 24px; height: 24px; padding: 0; line-height: 1;
+.story-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.story-head h2 { font-size: 15px; margin: 0; white-space: nowrap; }
+.story-count { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.story-head-actions { display: flex; gap: 8px; margin-inline-start: auto; }
+.story-head-actions button {
+  min-height: 32px; min-width: 32px; padding: 4px 10px; white-space: nowrap;
   border-radius: 6px; cursor: pointer;
 }
 .story-list { display: grid; gap: 8px; overflow: auto; max-height: 66vh; }
@@ -2416,3 +2417,27 @@ body.quest-open .info-card:has(.boss-wiki-details) { width: min(440px, 100% - va
 #name-schemes textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 #name-entry-pick { min-width: 0; max-width: min(100%, 20rem); }
 #name-schemes .row { flex-wrap: wrap; }
+
+.settings-panel[data-settings-panel="levels"] .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 820px) {
+  .settings-panel[data-settings-panel="levels"] .settings-grid { grid-template-columns: 1fr; }
+}
+.player-toolbar, .facility-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.player-toolbar input, .compact-trader input { width: 62px; min-width: 0; padding: 4px 5px; color: var(--text); background: var(--bg); }
+.compact-traders { display: grid; gap: 4px; }
+.compact-trader { display: grid; grid-template-columns: 28px minmax(48px,1fr) auto 62px; align-items: center; gap: 6px; padding: 4px; background: var(--panel2); border-radius: 6px; }
+.compact-trader img { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; }
+.compact-trader .trader-loyalty { display: flex; gap: 2px; }
+.compact-trader button { min-width: 24px; padding: 3px; font-size: 11px; }
+.compact-trader button[aria-pressed="true"] { color: var(--accent, #76d5df); border-color: currentColor; }
+.compact-trader button[data-level="4"][aria-pressed="true"] { color: #f0ce79; }
+.hideout-levels { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
+.hideout-levels .hl-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 5px; padding: 6px; background: var(--panel2); border-radius: 6px; }
+.hl-row img { width: 24px; height: 24px; object-fit: contain; }
+.hl-stepper { grid-column: 1 / -1; display: grid; grid-template-columns: 26px 1fr 26px; align-items: center; text-align: center; }
+.hl-stepper button { padding: 2px; }
+.hl-row[data-status="unbuilt"] .hl-stepper span { color: var(--muted); }
+.hl-row[data-status="built"] .hl-stepper span { color: #8cced2; }
+.hl-row[data-status="max"] .hl-stepper span { color: #f0ce79; }
+#prestige-resources { display: grid; gap: 6px; margin: 10px 0; }
+.prestige-keep-stash { padding-inline-start: 18px; }

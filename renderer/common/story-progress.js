@@ -94,6 +94,44 @@ function storyShotChapter(group, sl, steps, checked, choices) {
   return group.candidates.length ? '' : '没有需要补记的前置步骤。';
 }
 
+function goalSignature(text) {
+  const value = storyShotText(text).replace(/^[回口](?=和|与|把)/, '');
+  const talk = value.match(/^(?:和|与)([a-z]+)(?:对话|交谈)$/);
+  if (talk) return 'talk:' + talk[1];
+  const cash = value.match(/^把现金交给([a-z]+)(?:\d+卢布)?$/);
+  if (cash) return 'cash:' + cash[1];
+  const exit = value.match(/^(?:以幸存状态撤离|幸存并从)(.+?)(?:撤离)?或(?:前往|进入)\1(\d+)次$/);
+  if (exit) return 'survive:' + exit[1] + ':' + exit[2];
+  return 'text:' + value;
+}
+
+function explicitStoryShotChapter(group, sl, steps, checked) {
+  const suggestions = new Map();
+  const protectedSteps = new Set();
+  const matchable = row => {
+    const signature = goalSignature(row.text);
+    return row.text ? steps.flatMap((step, i) => goalSignature(step.title) === signature
+      ? [{ number: i + 1, title: step.title }] : []) : [];
+  };
+  for (const row of group.rows) {
+    row.matches = matchable(row);
+    if (row.type !== 'main' || row.status !== 'checked') {
+      for (const match of row.matches) protectedSteps.add(match.number);
+      continue;
+    }
+    if (row.matches.length !== 1) continue;
+    const { number, title } = row.matches[0];
+    const step = steps[number - 1];
+    const key = `${sl.id}:${step.objId}`;
+    if (step.kind === 'choice' || step.kind === 'optional' || step.optional ||
+        !/^[a-f0-9]{24}$/i.test(step.objId) || checked.has(key)) continue;
+    suggestions.set(number, { number, title, key });
+  }
+  group.candidates = [...suggestions.values()].filter(row => !protectedSteps.has(row.number))
+    .sort((a, b) => a.number - b.number);
+  return group.candidates.length ? '' : '没有需要补记的已勾选主要目标。';
+}
+
 /** 由调用方传入与剧情页完全相同的可见步骤。跨图只合并同章证据，绝不借用另一张图的章名。 */
 export function buildStoryShotPlan(shots, { storylines, visibleSteps, checked, choices, mode }) {
   const chapters = new Map(), skipped = [];
@@ -105,12 +143,21 @@ export function buildStoryShotPlan(shots, { storylines, visibleSteps, checked, c
     const sl = matches[0];
     if (!chapters.has(sl)) chapters.set(sl, { name: sl.name, main: [], optional: [] });
     const group = chapters.get(sl);
+    if (Array.isArray(shot.rows)) {
+      group.rows ||= [];
+      for (const row of shot.rows) {
+        if (!group.rows.some(existing => existing.type === row.type && existing.status === row.status &&
+            existing.text === row.text)) group.rows.push({ ...row });
+      }
+    }
     for (const type of ['main', 'optional']) {
       for (const text of shot[type]) if (!group[type].includes(text)) group[type].push(text);
     }
   }
   for (const [sl, group] of chapters) {
-    group.reason = storyShotChapter(group, sl, visibleSteps(sl), checked, choices);
+    const steps = visibleSteps(sl);
+    group.reason = group.rows ? explicitStoryShotChapter(group, sl, steps, checked)
+      : storyShotChapter(group, sl, steps, checked, choices);
   }
   return { mode, groups: [...chapters.values()], skipped, choices: { ...choices }, checked: new Set(checked) };
 }

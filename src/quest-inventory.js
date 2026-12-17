@@ -306,7 +306,14 @@ function createQuestInventoryStore(userDataDir) {
     return results.flatMap(result => result.changes);
   }
   function reconcileDone(request) { return reconcileDoneBatch([request]); }
-  return { prepare, read, adjust, applyDelta, reconcileDone, reconcileDoneBatch, setCounts };
+  function reset(mode) {
+    checkMode(mode);
+    const next = read();
+    next.byMode[mode] = {};
+    if (next.completed) next.completed[mode] = {};
+    atomicWriteInventory(dir, next);
+  }
+  return { prepare, read, adjust, applyDelta, reconcileDone, reconcileDoneBatch, setCounts, reset };
 }
 
 function taskName(name) {

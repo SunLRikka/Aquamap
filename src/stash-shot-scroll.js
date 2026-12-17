@@ -109,6 +109,7 @@ function mergeStashResults(results) {
   function add(map, occurrence) {
     const row = map.get(occurrence.itemId) || { ...occurrence, count: 0, foundInRaidCount: 0, labels: [] };
     row.count += occurrence.count;
+    if (occurrence.stackCount != null) row.stackCount = row.count;
     row.foundInRaidCount += occurrence.foundInRaid === true ? occurrence.count : (occurrence.foundInRaidCount || 0);
     row.labels.push(...(occurrence.labels || []));
     if (occurrence.quantityUncertain) row.quantityUncertain = true;

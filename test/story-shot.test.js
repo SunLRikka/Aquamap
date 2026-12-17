@@ -139,3 +139,45 @@ test('剧情补记保存与撤销仅影响本轮勾选项，保存失败、分�
   await undoStoryShot(change, state, save);
   assert.deepEqual([...state.checked], [key(1)]);
 });
+
+test('实拍塔科夫之旅按像素判定七个框，只补记第 1 至 4 步', async () => {
+  const { inflateSync } = require('node:zlib');
+  const { recognizeStoryImage } = require('../src/story-shot');
+  const fixture = require('./fixtures/story-journey-checkboxes.json');
+  const width = 2560, height = 1440;
+  const pixels = Buffer.alloc(width * height * 4);
+  const [left, top] = fixture.origin;
+  const [w, h] = fixture.size;
+  const gray = inflateSync(Buffer.from(fixture.grayDeflate, 'base64'));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const offset = ((top + y) * width + left + x) * 4;
+      pixels.fill(gray[y * w + x], offset, offset + 3);
+    }
+  }
+  const textByY = new Map([
+    [0, ['章节', '塔科夫之旅']], [1332, ['1.3.5.1.49322 | PvE']], [300, ['主要目标']],
+    [546, ['以"幸存"状态撤离立交桥,或前往立交桥3次']], [590, ['和Ragman 交谈']],
+    [633, ['和Therapist 交谈']], [677, ['把现金交给', 'Therapist', '250', '000/250', '000']],
+    [721, ['逃离中心区']], [756, ['可选目标']], [839, ['前往立交桥', '0/3']],
+    [882, ['搜集足够数量的卢布', '250 000/250 000']],
+  ]);
+  const shot = await recognizeStoryImage({ width, height, pixels, ocr: async box => {
+    if (box.x > left) assert.ok(box.x >= 285);
+    assert.ok(textByY.has(box.y), '未收录的截图裁剪位置 ' + box.y);
+    return JSON.stringify({ lines: textByY.get(box.y).map(text => ({ text })) });
+  }});
+  assert.equal(shot.mode, 'pve');
+  assert.deepEqual(shot.rows.map(r => r.status), ['unchecked', 'checked', 'checked', 'checked', 'checked', 'unchecked', 'checked']);
+  assert.ok(shot.rows.every(r => !r.text.includes('回和')));
+  const { buildStoryShotPlan, applyStoryShot } = await logic;
+  const ctx = context();
+  const plan = buildStoryShotPlan([shot], ctx);
+  assert.deepEqual(plan.groups[0].rows.map(row => row.matches.map(match => match.number)), [[6], [4], [2], [3], [1], [], []]);
+  assert.equal(plan.groups[0].reason, '');
+  const selected = new Set(plan.groups[0].candidates.map(row => row.key));
+  const state = { progressMode: 'pve', checked: new Set(), choices: {} };
+  const changes = await applyStoryShot(plan, selected, state, async () => {});
+  assert.deepEqual(changes.keys, [1, 2, 3, 4].map(key));
+  assert.equal(state.checked.has(key(6)), false);
+});

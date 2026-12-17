@@ -95,9 +95,55 @@ function mergeHideoutCards(cards) {
   });
 }
 
+function builtAreaEvidence(observations, width, height) {
+  const scale = height / 1440;
+  const isBuilt = row => row.cards.length === 1 && ['built', 'upgrading', 'building'].includes(row.cards[0].status) &&
+    row.cards[0].level > 0;
+  const first = observations.findIndex(isBuilt);
+  const built = first < 0 ? [] : observations.slice(first);
+  if (!built.length || !built.every((row, index) => isBuilt(row) &&
+      (!index || row.center - built[index - 1].center < 320 * scale))) return null;
+  return {
+    ids: built.map(row => row.cards[0].id),
+    left: first > 0 && observations[first - 1].cards.some(card => card.status === 'locked') &&
+      built[0].center - observations[first - 1].center < 320 * scale,
+    right: width - built.at(-1).center <= 305 * scale,
+  };
+}
+
+function hasCompleteBuiltArea(frames) {
+  const pending = frames.filter(Boolean);
+  const reach = new Set(pending.filter(frame => frame.left).map(frame => frame.ids.at(-1)));
+  for (let i = 0; i < pending.length; i++) {
+    for (const frame of pending) {
+      if (!frame.left && !frame.ids.some(id => reach.has(id))) continue;
+      if (frame.right) return true;
+      reach.add(frame.ids.at(-1));
+    }
+  }
+  return false;
+}
+
+const WALL = 'defective-wall';
+const BEHIND_WALL = ['gym', 'hall-of-fame', 'gear-rack'];
+
+function completeHideoutReview(cards, completeBuiltArea) {
+  const reviewed = new Map(mergeHideoutCards(cards).map(card => [card.id, card]));
+  const infer = (id, level, status) => reviewed.set(id, { id, name: HIDEOUT_NAMES[id], level, status });
+  if (!reviewed.has(WALL) && BEHIND_WALL.some(id => reviewed.has(id))) infer(WALL, 6, 'inferred-wall');
+  if (completeBuiltArea) {
+    for (const id of Object.keys(HIDEOUT_NAMES)) {
+      if (!reviewed.has(id)) infer(id, 0, 'inferred-zero');
+    }
+  }
+  return [...reviewed.values()];
+}
+
 async function recognizeHideoutBar(width, height, bitmap, ocr) {
   const result = [];
-  for (const box of hideoutCardBoxes(width, height, bitmap)) {
+  const boxes = hideoutCardBoxes(width, height, bitmap);
+  const observations = [];
+  for (const box of boxes) {
     const text = await ocr(box);
     let cards = parseHideoutRegion(text, box);
     // Only retry isolated badges on a uniquely identified card. The timer,
@@ -117,9 +163,11 @@ async function recognizeHideoutBar(width, height, bitmap, ocr) {
       }
       if (level != null) cards = parseHideoutRegion(text, { ...box, badge: level });
     }
+    observations.push({ center: box.center, cards });
     result.push(...cards);
   }
+  result.builtArea = builtAreaEvidence(observations, width, height);
   return result;
 }
 
-module.exports = { hideoutCardBoxes, parseHideoutCard, parseHideoutRegion, mergeHideoutCards, recognizeHideoutBar };
+module.exports = { builtAreaEvidence, hasCompleteBuiltArea, completeHideoutReview, hideoutCardBoxes, parseHideoutCard, parseHideoutRegion, mergeHideoutCards, recognizeHideoutBar };

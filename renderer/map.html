@@ -407,9 +407,13 @@
             <div id="settings-player-inline"></div>
             <button type="button" id="settings-player-status">在资料库打开</button>
           </section>
-          <section class="settings-card" data-collapsed>
+          <section class="settings-card">
             <h3>藏身处设施等级</h3>
-            <div class="hint">填写已建等级，未建填 0。材料需求会随等级更新。</div>
+            <div class="facility-toolbar">
+              <button type="button" id="settings-hideout-scan">藏身处截图识别</button>
+              <button type="button" id="settings-hideout-reset">全部归零</button>
+              <label><input type="checkbox" id="settings-hideout-keep">保留仓库等级</label>
+            </div>
             <div id="set-hideout-levels" class="hideout-levels">正在载入…</div>
           </section>
         </div>
@@ -771,6 +775,13 @@
 
 
 
+  <dialog id="prestige-task-notice" class="qls-dialog">
+    <p id="prestige-task-message"></p>
+    <form method="dialog" class="prestige-actions">
+      <button value="cancel">取消</button>
+      <button value="open">前往转生档案</button>
+    </form>
+  </dialog>
   <dialog id="prestige-dialog" class="qls-dialog prestige-dialog" aria-labelledby="prestige-title">
     <header class="prestige-header">
       <h2 id="prestige-title">转生管理</h2>
@@ -781,6 +792,15 @@
       <button type="button" id="prestige-new" class="primary">记录新转生</button>
     </div>
     <p id="prestige-detected" hidden></p>
+    <fieldset id="prestige-resources">
+      <legend>转生重置范围</legend>
+      <label><input type="checkbox" id="prestige-reset-inventory" checked>仓库库存与货币余额</label>
+      <label><input type="checkbox" id="prestige-reset-hideout" checked>藏身处设施等级</label>
+      <label class="prestige-keep-stash"><input type="checkbox" id="prestige-keep-stash">保留仓库（Stash）设施等级</label>
+      <label><input type="checkbox" id="prestige-reset-player" checked>角色与商人状态</label>
+      <label><input type="checkbox" id="prestige-reset-collection" checked>资料库「收集」手动勾选</label>
+    </fieldset>
+    <button type="button" id="prestige-reset-resources" hidden>重置所选转生数据</button>
     <form id="prestige-editor" hidden>
       <strong id="prestige-editor-title"></strong>
       <div class="prestige-fields">
@@ -921,9 +941,11 @@
     <div class="story-wrap">
       <div class="story-head">
         <h2><img class="guide-avatar" src="./guides/story.png" alt="" draggable="false">剧情</h2>
-        <button type="button" id="story-scan">截图识别</button>
         <span id="story-count" class="story-count"></span>
-        <button type="button" id="story-close" title="关闭">×</button>
+        <div class="story-head-actions">
+          <button type="button" id="story-scan">截图识别</button>
+          <button type="button" id="story-close" aria-label="关闭剧情" title="关闭">×</button>
+        </div>
       </div>
       <div id="story-list" class="story-list"></div>
       <div id="story-detail" class="story-detail hidden">

@@ -4,14 +4,15 @@ const { stashScrollEvidence, mergeStashResults } = require('./stash-shot-scroll'
 const { matchStashItemIcon, isFlashDrivePair, resolveFlashDrivePair } = require('./stash-shot-icons');
 
 const CURRENCY = new Set(['Roubles', 'Dollars', 'Euros']);
-const isCurrency = item => CURRENCY.has(item.nameEn) || ['卢布', '美元', '欧元'].includes(item.name);
+const isCurrency = item => ['5449016a4bdc2d6f028b456f', '5696686a4bdc2da3298b456a', '569668774bdc2da2298b4568'].includes(item.id)
+  || CURRENCY.has(item.nameEn) || ['卢布', '美元', '欧元'].includes(item.name);
 // The requested pantry/gunpowder inventory includes craft ingredients which
 // are absent from the quest/hideout-upgrade lookup in the current dump.
 const extraInventory = new Set(['Gunpowder "Kite"', 'Gunpowder "Eagle"', 'Gunpowder "Hawk"', 'Can of beef stew (Large)', 'Can of beef stew (Small)', 'Can of humpback salmon']);
 const isQuestItem = item => item.questItem === true || item.isQuestItem === true || item.taskItem === true
   || item.types?.some(type => /^(?:quest|task)(?:[-_ ]?item)?$/i.test(type));
 const isRelevant = (item, taskItems) => !isCurrency(item) && !isQuestItem(item)
-  && (Object.hasOwn(taskItems, item.id) || extraInventory.has(item.nameEn));
+  && (Object.hasOwn(taskItems, item.id) || extraInventory.has(item.nameEn) || needsStackQuantity(item) || item.id === '5d235b4d86f7742e017bc88a' || item.types?.includes('ammoBox'));
 
 // In-game short names sometimes differ from the localized economy dump. Only
 // explicit, observed aliases are added; no fuzzy matching of arbitrary tags.
@@ -57,7 +58,7 @@ function recognizeStashText(text, byText, taskItems) {
   }
   return { matched: [...matched.values()], unresolved };
 }
-module.exports = { recognizeStashText, itemsForLabel, slotBackground, beefCan, needsStackQuantity, isRelevant, resolveSlotItem };
+module.exports = { recognizeStashText, itemsForLabel, slotBackground, beefCan, needsStackQuantity, isCurrency, isRelevant, resolveSlotItem };
 
 const { detectStashRegions, detectStashSlots, detectFoundInRaid } = require('./stash-shot-roi');
 
@@ -120,7 +121,7 @@ function medicationDistance(a, b) {
 }
 
 function needsStackQuantity(item) {
-  return item.types?.includes('ammo') && !item.types?.includes('grenade');
+  return item.types?.includes('ammo') && !item.types.some(type => ['grenade', 'ammoBox', 'container'].includes(type));
 }
 
 // A package and its loose contents can have the same label AND footprint.
@@ -205,7 +206,10 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
         if (explicitCount) return count;
         if (stackCount !== undefined) return stackCount;
         const h = Math.round(region.cell * .22);
-        const text = await readLabel({ x: slot.x + inset, y: slot.y + slot.h - h - inset, w: slot.w - inset * 2, h });
+        const crop = { x: slot.x + inset, y: slot.y + slot.h - h - inset, w: slot.w - inset * 2, h };
+        const result = await ocrBox(crop, true);
+        const text = Array.isArray(result) ? result.filter(line => line.confidence >= .86).map(line => line.text).join(' ')
+          : String(result || '').trim();
         stackCount = /^[1-9]\d{0,8}$/.test(text) ? Number(text) : null;
         return stackCount;
       };
@@ -217,19 +221,28 @@ async function recognizeStashImage({ width, height, pixels, roiMode = 'auto', by
       }
       if (!isRelevant(item, taskItems)) continue;
       const stack = needsStackQuantity(item);
-      if (!explicitCount && stack) {
+      let quantityUncertain = false;
+      if (stack) {
         count = await readStack();
-        if (!count) { notes(text, '堆叠数量未确认', slot); continue; }
+        quantityUncertain = !count;
+        if (quantityUncertain) {
+          count = 1;
+          notes(text, '堆叠数量未确认', slot);
+        }
+      } else if (item.types?.includes('ammoBox')) {
+        count = 1;
       }
       const iconUrl = typeof item.icon === 'string' && /^[a-zA-Z0-9_-]+\.webp$/.test(item.icon)
         ? 'app://data/item-icons/' + item.icon : undefined;
-      const entry = matched.get(item.id) || { itemId: item.id, name: item.name || item.id, count: 0, foundInRaidCount: 0, labels: [], iconUrl, ...(stack ? { quantityUncertain: true } : {}) };
+      const entry = matched.get(item.id) || { itemId: item.id, name: item.name || item.id, count: 0, foundInRaidCount: 0, labels: [], iconUrl, ...(stack ? { stackCount: count, quantityUncertain } : {}) };
       const foundInRaid = detectFoundInRaid(image, slot, region.cell);
+      if (quantityUncertain) entry.quantityUncertain = true;
       entry.count += count;
+      if (stack) entry.stackCount = entry.count;
       if (foundInRaid) entry.foundInRaidCount += count;
       entry.labels.push(text);
       matched.set(item.id, entry);
-      occurrences.push({ itemId: item.id, name: entry.name, count, foundInRaid, labels: [text], iconUrl, ...(stack ? { quantityUncertain: true } : {}), box: { ...slot } });
+      occurrences.push({ itemId: item.id, name: entry.name, count, foundInRaid, labels: [text], iconUrl, ...(stack ? { stackCount: count, quantityUncertain } : {}), box: { ...slot } });
     }
   }
   // The one-character medication label can be lost by PaddleOCR. A tile

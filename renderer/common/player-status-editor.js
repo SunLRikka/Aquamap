@@ -11,6 +11,65 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':
 
 export { mergePlayerStatusReview };
 
+function mountCompactEditor(container, { mode, context, api, traderName, onSaved, onScan }) {
+  let draft = normalizePlayerStatus(context.playerStatus);
+  let saveQueue = Promise.resolve();
+  const section = container.ownerDocument.createElement('div');
+  section.className = 'compact-player';
+  section.innerHTML = `<div class="player-toolbar"><label>PMC 等级 ${numberInput('pmc', 'PMC 等级', draft.pmcLevel)}</label>
+    <strong>${labels[mode] || ''}</strong>
+    <button type="button" data-scan>识别 PMC 等级</button><button type="button" data-scan>识别商人等级与声望</button></div>
+    <div class="compact-traders">${Object.entries(TRADER_IDS).map(([key, id]) => `
+      <div class="compact-trader" data-trader="${id}">
+        <img src="app://data/trader-portraits/${key}.webp" alt="">
+        <strong>${escapeHtml(traderName(id))}</strong>
+        <div class="trader-loyalty" role="group" aria-label="${escapeHtml(traderName(id))} 信任度">
+          ${[1, 2, 3, 4].map(level => `<button type="button" data-level="${level}" aria-label="LL ${formatTraderLevel(level)}"
+            aria-pressed="${draft.traders[id]?.level === level}">${formatTraderLevel(level)}</button>`).join('')}
+        </div>
+        ${numberInput(id, traderName(id) + ' 声望', draft.traders[id]?.standing, true)}
+      </div>`).join('')}</div>
+    <div role="status" class="player-status-message"></div>`;
+  const message = section.querySelector('[role=status]');
+  function save() {
+    const status = normalizePlayerStatus(draft);
+    saveQueue = saveQueue.then(async () => {
+      try {
+        const saved = await api.setPlayerStatus(mode, status);
+        if (!saved?.playerStatus) throw Error('角色状态保存失败');
+        message.textContent = '已保存';
+        onSaved?.(saved);
+      } catch (error) {
+        message.textContent = error.message;
+      }
+    });
+  }
+  const pmc = section.querySelector('[name=pmc]');
+  pmc.onchange = () => {
+    if (!pmc.reportValidity()) return;
+    draft.pmcLevel = valueOf(pmc);
+    save();
+  };
+  for (const row of section.querySelectorAll('[data-trader]')) {
+    const id = row.dataset.trader;
+    const buttons = [...row.querySelectorAll('[data-level]')];
+    const standing = row.querySelector('input');
+    for (const button of buttons) button.onclick = () => {
+      draft.traders[id] = { ...draft.traders[id], level: Number(button.dataset.level) };
+      for (const other of buttons) other.setAttribute('aria-pressed', String(other === button));
+      save();
+    };
+    standing.onchange = () => {
+      if (!standing.reportValidity()) return;
+      draft.traders[id] = { ...draft.traders[id], standing: valueOf(standing) };
+      save();
+    };
+  }
+  for (const button of section.querySelectorAll('[data-scan]')) button.onclick = onScan;
+  container.replaceChildren(section);
+  return section;
+}
+
 function levelSelect(name, label, value, extra = '') {
   return '<select name="' + name + '" aria-label="' + escapeHtml(label) + '" ' + extra + '>' +
     '<option value="">未知</option>' + [1, 2, 3, 4].map(level =>
@@ -27,7 +86,8 @@ const valueOf = input => input.value === '' ? null : Number(input.value);
 
 // The host supplies mode and context so the same editor can be mounted from
 // another renderer without reading library state or switching the game mode.
-export function mountPlayerStatusEditor(container, { mode, context, api, traderName = id => id, onSaved, onScan }) {
+export function mountPlayerStatusEditor(container, { mode, context, api, traderName = id => id, onSaved, onScan, compact = false }) {
+  if (compact) return mountCompactEditor(container, { mode, context, api, traderName, onSaved, onScan });
   const status = normalizePlayerStatus(context.playerStatus);
   const section = container.ownerDocument.createElement('section');
   section.className = 'player-status';

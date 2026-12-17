@@ -312,6 +312,21 @@ function loadCollect() {
   try { state.collect = JSON.parse(lsGet(LS_COLLECT, '{}')) || {}; } catch (e) { state.collect = {}; }
 }
 function saveCollect() { lsSet(LS_COLLECT, JSON.stringify(state.collect)); }
+function applyCollectionResets(epochs) {
+  const key = LS_COLLECT + '-reset';
+  const applied = JSON.parse(lsGet(key, '{}')) || {};
+  let changed = false;
+  for (const mode of ['regular', 'pve', 'pvps']) {
+    if (!epochs?.[mode] || epochs[mode] === applied[mode]) continue;
+    delete state.collect[mode];
+    applied[mode] = epochs[mode];
+    changed = true;
+  }
+  if (changed) {
+    saveCollect();
+    lsSet(key, JSON.stringify(applied));
+  }
+}
 const OFFER_TABS = ['craft', 'barter', 'resale'];
 let taskNamesById = null;
 let mountedPlayerEditor = null;
@@ -1887,6 +1902,57 @@ function inventoryControls(e, basis) {
     '<span>' + countText(n) + '</span><button type="button"' + attrs + ' data-delta="1"' + disabledPlus + ' title="' + basisLabel + ' 增加 1">+</button></span>';
 }
 
+let stashAssetsOpen = false;
+function stashAssetsHtml() {
+  const rows = state.collection.stashRows || [];
+  const balance = state.collection.stashBalances;
+  const fields = [['rub', '卢布 ₽'], ['usd', '美元 $'], ['eur', '欧元 €']];
+  return '<details class="library-stash-assets"' + (stashAssetsOpen ? ' open' : '') + '><summary>仓库总资产 · 物资估值 ' +
+    rub(rows.reduce((total, row) => total + row.subtotal, 0)) + ' · ' +
+    (balance ? fields.map(([key, label]) => label + ' ' + num(balance[key])).join(' / ') : '暂无货币余额快照') +
+    '</summary><div class="library-cash-fields">' + fields.map(([key, label]) =>
+      '<label>' + label + ' <input name="' + key + '" type="number" min="0" step="1" value="' +
+      (balance?.[key] ?? '') + '"></label>').join(' ') +
+    ' <button type="button" data-cash="save">保存余额</button> <button type="button" data-cash="clear">清空余额</button>' +
+    '<span role="status"></span></div><table><thead><tr><th>库存物资</th><th>数量</th><th>单价</th><th>小计</th></tr></thead><tbody>' +
+    rows.map(row => '<tr><td>' + escapeHtml(row.name) + '</td><td>' +
+      (row.stackCount == null ? num(row.total) : '<label>堆叠 <input type="number" min="0" step="1" aria-label="' +
+        escapeHtml(row.name) + '堆叠数量" data-stack="' + escapeHtml(row.id) + '" value="' + row.stackCount + '"></label>') + '</td><td>' +
+      rub(row.unitPrice) + '</td><td>' + rub(row.subtotal) + '</td></tr>').join('') + '</tbody></table></details>';
+}
+
+function wireStashAssets() {
+  const box = $('#list-host .library-stash-assets');
+  if (!box) return;
+  const mode = state.collection.mode;
+  box.ontoggle = () => { if (box.isConnected) stashAssetsOpen = box.open; };
+  const status = box.querySelector('[role=status]');
+  const stashRows = new Map((state.collection.stashRows || []).map(row => [row.id, row]));
+  for (const input of box.querySelectorAll('[data-stack]')) input.onchange = async () => {
+    const row = stashRows.get(input.dataset.stack);
+    if (input.value === '' || !input.reportValidity()) { input.value = row.total; return; }
+    input.disabled = true;
+    try {
+      await api.librarySetStashStack({ mode, itemId: row.id, total: input.valueAsNumber,
+        expected: { total: row.total, fir: row.fir } });
+    } catch (error) {
+      input.value = row.total;
+      status.textContent = error.message;
+    } finally { input.disabled = false; }
+  };
+  for (const button of box.querySelectorAll('[data-cash]')) button.onclick = async () => {
+    const inputs = [...box.querySelectorAll('.library-cash-fields input')];
+    const clear = button.dataset.cash === 'clear';
+    if (!clear && inputs.some(input => input.value === '' || !input.reportValidity())) {
+      status.textContent = '请填写三种货币的非负整数余额。';
+      return;
+    }
+    try {
+      await api.setStashBalances(mode, clear ? null : Object.fromEntries(inputs.map(input => [input.name, input.valueAsNumber])));
+    } catch (error) { status.textContent = error.message; }
+  };
+}
+
 function renderCollect() {
   const q = queryTokens(state.q);
   const rows = [];
@@ -1921,9 +1987,10 @@ function renderCollect() {
   const summary = '涉及物品 ' + num(rows.length) + ' 种 · 总价值 ' + rub(allValue) + ' · 已勾选 ' + done + '/' + rows.length +
     ' · 缺口价值 ' + rub(leftValue) + ' · ' + escapeHtml(modeLabel(state.collection.mode));
   renderList({ tabId: 'collect', columns, rows, defaultSort: { key: 'remainingValue', dir: 'desc' },
-    tools: collectionTools('stash', 'FIR 库存优先满足 FIR 需求 · 手动勾选不改变实际缺口'),
+    tools: collectionTools('stash', 'FIR 库存优先满足 FIR 需求 · 手动勾选不改变实际缺口') + stashAssetsHtml(),
     keyOf: r => r.key, selectedKey: state.sel.collect, summary, emptyText: '没有匹配的收集物品。',
     onSelect: r => { state.sel.collect = r.key; showCollectDetail(r.key); } });
+  wireStashAssets();
   if (state.sel.collect) showCollectDetail(state.sel.collect);
 }
 
@@ -2647,6 +2714,7 @@ async function render() {
       if (!snapshot || !['regular', 'pve', 'pvps'].includes(snapshot.mode) || !snapshot.inventory || !snapshot.hideoutLevels || !snapshot.taskNeeds) {
         throw new Error('Invalid collection snapshot');
       }
+      applyCollectionResets(snapshot.collectionResetByMode);
       state.collection = snapshot;
       state.collectionDirty = false;
       paintMode();

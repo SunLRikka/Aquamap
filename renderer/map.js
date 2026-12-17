@@ -32,6 +32,7 @@ import { bindMapCallouts } from './common/map-callout-ui.js';
 import { buildQuestLines, lineProgress, inferDoneFromActive, lineMatchesQuery, stepsAfter, nextStepOf, activeShiftOnDone } from './common/quest-lines.js';
 import { buildQuestGraph, graphIdsFor, layoutQuestGraph, edgePath, inferDoneFromGraph, successorClosure, prereqClosure, isolatedIds, NODE_W, NODE_H, TITLE_W } from './common/quest-graph.js';
 import { burstFireworks, centerOf } from './common/fireworks.js';
+import './common/prestige-tasks.js';
 import { createPrestigePanel } from './common/prestige-panel.js';
 import { QUEST_MODES, normMode, loadProgressByMode, serializeByMode, reconcileQuestConflicts, objectiveCount, saveObjectiveCount } from './common/quest-progress.js';
 import { blockedQuestObjectives, pendingQuestItemPickups, questItemPickupMaps } from './common/quest-item-dependencies.mjs';
@@ -296,6 +297,17 @@ async function init() {
     }
     try { await api.setConfig({ libraryFontSize: size }); }
     catch (error) { input.value = previous; alert(error.message); }
+  });
+  $('#settings-hideout-scan').addEventListener('click', () => {
+    $('#settings-dialog').close();
+    void qsOpen('hideout');
+  });
+  $('#settings-hideout-reset').addEventListener('click', async () => {
+    const mode = hideoutMode();
+    const keep = $('#settings-hideout-keep').checked;
+    if (!confirm(`将 ${modeLabel(mode)} 藏身处设施等级全部归零${keep ? '（保留仓库等级）' : ''}？`)) return;
+    try { await api.resetHideoutLevels(mode, keep); await renderHideoutLevels(); }
+    catch (error) { alert(error.message); }
   });
   $('#settings-player-status').addEventListener('click', () => {
     $('#settings-dialog').close();
@@ -1744,8 +1756,7 @@ function hideoutMode() {
   return normMode(quest.progressMode || state.gameMode);
 }
 
-async function saveHideoutLevel(key, level) {
-  const mode = hideoutMode();
+async function saveHideoutLevel(mode, key, level) {
   try { await api.updateHideoutLevels(mode, { [key]: level }); }
   catch (error) { alert(`藏身处等级保存失败：${error.message}`); }
   await renderHideoutLevels();
@@ -1755,7 +1766,7 @@ function renderPlayerSettings() {
   const mode = hideoutMode();
   const launch = () => { $('#settings-dialog').close(); return qsOpen('traders', mode); };
   mountPlayerStatusEditor($('#settings-player-inline'), {
-    mode, context: { playerStatus: state.cfg.playerStatusByMode?.[mode] },
+    mode, compact: true, context: { playerStatus: state.cfg.playerStatusByMode?.[mode] },
     traderName: id => globalThis.AquaDisplayNames.traderName(id, '', state.cfg?.communityNames !== false),
     api: { setPlayerStatus: api.setPlayerStatus }, onScan: launch,
     onSaved: saved => { state.cfg.playerStatusByMode = { ...state.cfg.playerStatusByMode, [mode]: saved.playerStatus }; },
@@ -1770,29 +1781,43 @@ async function renderHideoutLevels() {
       + '等几秒再打开一次设置页（价格刷新会在后台重抓）；一直这样就把软件目录下 data 文件夹里的 market-dump.json 补回来。';
     return;
   }
+  const mode = hideoutMode();
   let cfg;
-  try { cfg = (await api.getHideoutLevels())[hideoutMode()] || {}; }
+  try { cfg = (await api.getHideoutLevels())[mode] || {}; }
   catch (error) { box.textContent = `藏身处等级读取失败：${error.message}`; return; }
-  box.innerHTML = '';
+  if (mode !== hideoutMode()) return;
+  box.replaceChildren();
   for (const f of list) {
-    const row = document.createElement('label');
+    const row = document.createElement('div');
     row.className = 'hl-row';
-    const name = document.createElement('span');
+    const level = Math.min(f.maxLevel, Math.max(0, Number(cfg[f.key]) || 0));
+    row.dataset.status = level === 0 ? 'unbuilt' : level === f.maxLevel ? 'max' : 'built';
+    row.dataset.hideout = f.key;
+    const icon = document.createElement('img');
+    icon.alt = '';
+    if (f.icon) icon.src = f.icon;
+    const name = document.createElement('strong');
     name.className = 'hl-name';
     name.textContent = f.name;
-    name.title = `${f.key} · 最高 Lv${f.maxLevel}`;
-    const sel = document.createElement('select');
-    sel.dataset.hideout = f.key;
-    sel.title = `${f.name}：现在建到第几级（未建 = 那一级的材料照常提示）`;
-    for (let lv = 0; lv <= f.maxLevel; lv++) {
-      const o = document.createElement('option');
-      o.value = String(lv);
-      o.textContent = lv ? `Lv${lv}` : '未建';
-      sel.appendChild(o);
-    }
-    sel.value = String(Math.min(f.maxLevel, Math.max(0, Number(cfg[f.key]) || 0)));
-    sel.addEventListener('change', () => saveHideoutLevel(f.key, Number(sel.value) || 0));
-    row.append(name, sel);
+    name.title = f.name;
+    const value = document.createElement('span');
+    value.textContent = level ? `Lv ${level}` : '未建';
+    const controls = document.createElement('div');
+    controls.className = 'hl-stepper';
+    const step = (text, delta) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = text;
+      button.disabled = level + delta < 0 || level + delta > f.maxLevel;
+      button.setAttribute('aria-label', f.name + (delta > 0 ? '增加一级' : '降低一级'));
+      button.onclick = async () => {
+        for (const b of controls.querySelectorAll('button')) b.disabled = true;
+        await saveHideoutLevel(mode, f.key, level + delta);
+      };
+      return button;
+    };
+    controls.append(step('−', -1), value, step('+', 1));
+    row.append(icon, name, controls);
     box.appendChild(row);
   }
 }
@@ -2086,6 +2111,37 @@ function showSandboxTroubleBanner(trouble) {
 // ---------------------------------------------------------------------------
 const prestigePanel = createPrestigePanel($, api, () => normMode(state.gameMode ?? state.applyState?.gameMode));
 let prestigeEpochs = {};
+let prestigeProfiles;
+let prestigeDone = new Set();
+const { completedPrestigeIds, withPrestigeDone } = globalThis.AquaPrestigeTasks;
+function updatePrestigeDone() {
+  const mode = normMode(quest.progressMode || state.gameMode);
+  const next = completedPrestigeIds(quest.dump?.tasks || [], mode, prestigeProfiles);
+  const changed = next.size !== prestigeDone.size || [...next].some(id => !prestigeDone.has(id));
+  if (changed) prestigeDone = next;
+  return changed;
+}
+
+function blockPrestigeTask(id) {
+  if (!prestigeDone.has(id)) return false;
+  const mode = quest.progressMode;
+  const dialog = $('#prestige-task-notice');
+  $('#prestige-task-message').textContent = `当前档案为 ${modeLabel(mode)} · ${prestigeProfiles[mode].prestigeLevel} 转，该任务默认已完成；如需更改，请前往转生档案调整转生档位。`;
+  if (!dialog.open) {
+    dialog.returnValue = '';
+    dialog.addEventListener('close', () => {
+      if (dialog.returnValue !== 'open') return;
+      openSettings();
+      showSettingsPage($('#settings-dialog'), 'general');
+      const button = $('#set-log-prestige');
+      button.scrollIntoView({ block: 'center' });
+      button.focus();
+      prestigePanel.open();
+    }, { once: true });
+    dialog.showModal();
+  }
+  return true;
+}
 
 const UPDATE_ERROR_TEXT = {
   'no-history': '没有可回退的正式版本',
@@ -2295,12 +2351,17 @@ async function onUpdateDownloadClick() {
 
 async function applyMainState(s) {
   if (!s) return;
+  let prestigeDoneChanged = false;
   const priorEpochs = prestigeEpochs;
   const incomingEpochs = s.prestigeEpochs || {};
   const currentSnapshot = () => QUEST_MODES.every(mode => (incomingEpochs[mode] || 0) >= (prestigeEpochs[mode] || 0));
   if (currentSnapshot()) {
     prestigeEpochs = incomingEpochs;
     prestigePanel.setRecords(s.config?.prestigeByMode);
+    if (s.config?.prestigeByMode) {
+      prestigeProfiles = s.config.prestigeByMode;
+      prestigeDoneChanged = updatePrestigeDone();
+    }
     if (s.questLogProgress !== undefined) state.questLogProgress = s.questLogProgress;
   }
   const questReset = s.questReset;
@@ -2628,7 +2689,7 @@ async function applyMainState(s) {
     applyQuestLogProgress(s.questLogProgress);
     if (!BIGMAP && quest.ui?.logSync !== false) prestigePanel.suggest(s.questLogProgress);
   }
-  if (resetCurrentQuests) {
+  if (resetCurrentQuests || prestigeDoneChanged) {
     refreshQuests();
     refreshQuestCardForMap(true);
     questInventory.refresh();
@@ -4185,7 +4246,7 @@ window.__quest = quest; // 可视化自检用（tools/verify-quests.js）
  */
 function setQuestChecked(taskId, on) {
   const id = String(taskId == null ? '' : taskId);
-  if (!id) return false;
+  if (!id || blockPrestigeTask(id)) return false;
   const want = Boolean(on);
   if (quest.checked.has(id) === want) return false;
   if (want) {
@@ -4247,7 +4308,7 @@ function applyQuestProgress(mode) {
   }
   quest.completedObjectives = p.completedObjectives;
   quest.objectiveSubmittedCounts = p.objectiveSubmittedCounts;
-  questLine.done = p.done;
+  questLine.done = withPrestigeDone(p.done, () => prestigeDone);
   questLine.skip = p.doneSkip;
   questLine.ignored = p.ignored;
   questLine.failed = p.failed;
@@ -4641,6 +4702,7 @@ function selectQuestCatalog(mode) {
     return { ...task, name: names.taskName(task), nameEn: names.taskOriginal(task), sourceName: task.name };
   });
   quest.tasksById = new Map(quest.dump.tasks.map(task => [task.id, task]));
+  updatePrestigeDone();
   questLine.lines = questLine.graph = null;
   renderQuestTraderOptions();
 }
@@ -5181,7 +5243,7 @@ async function qsRenderStoryPreview(job) {
   const selected = new Set();
   questShot.storyPreview = { plan, selected };
   $('#qs-grid').replaceChildren();
-  qsSetStatus(`${modeLabel(job.mode)} · ${job.result.images} 张截图。仅补记勾选的前置步骤，保留当前目标、可选目标和已有进度。`);
+  qsSetStatus(`${modeLabel(job.mode)} · ${job.result.images} 张截图。补记已勾选并唯一匹配的主要目标。`);
   const add = (parent, tag, text, cls) => {
     const el = document.createElement(tag);
     if (text) el.textContent = text;
@@ -5198,16 +5260,26 @@ async function qsRenderStoryPreview(job) {
     section.dataset.change = !g.reason ? 'new' : /已有进度|没有需要补记/.test(g.reason) ? 'same' : 'skip';
     sections.push(section);
     add(section, 'strong', g.name);
+    if (g.rows) {
+      const labels = { checked: '已勾选', unchecked: '未勾选', unknown: '状态不明' };
+      for (const { type, status, text, matches } of g.rows) {
+        const target = matches.length === 1 ? `第 ${matches[0].number} 步`
+          : matches.length ? '候选 ' + matches.map(m => `第 ${m.number} 步「${m.title}」`).join('、') : '未匹配';
+        add(section, 'div', `${type === 'main' ? '主要目标' : '可选目标'} · ${labels[status]} · ${text || '文字未识别'}（${target}）`,
+          status === 'unknown' || matches.length !== 1 && type === 'main' ? 'warn' : '');
+      }
+    } else {
     g.main.forEach((text, i) => add(section, 'div',
       `主要目标 · ${text}（${g.targets[i] ? `第 ${g.targets[i]} 步` : '未唯一匹配'}）`, g.targets[i] ? '' : 'warn'));
     for (const text of g.optional) add(section, 'div', `可选目标 · ${text}`);
+    }
     if (g.reason) { add(section, 'div', g.reason, 'warn'); continue; }
     const details = add(section, 'details');
     details.open = true;
     const summary = add(details, 'summary');
     const update = () => {
       const count = g.candidates.filter(c => selected.has(c.key)).length;
-      summary.textContent = `已选 ${count} / ${g.candidates.length} 个推断前置，可逐项调整`;
+      summary.textContent = `已选 ${count} / ${g.candidates.length} 步，可逐项调整`;
       $('#qs-ok').textContent = selected.size ? `确认补记 ${selected.size} 步` : '关闭';
     };
     for (const c of g.candidates) {
@@ -5236,7 +5308,7 @@ async function qsApplyStory(job) {
   questShot.changes = changes;
   questShot.stage = 'done';
   qsTabStatus();
-  qsSetStatus(`${modeLabel(job.mode)} 剧情已补记 ${changes.keys.length} 个前置步骤。`, 'ok');
+  qsSetStatus(`${modeLabel(job.mode)} 剧情已补记 ${changes.keys.length} 步。`, 'ok');
   $('#qs-ok').textContent = '完成';
   $('#qs-cancel').textContent = '撤销';
   refreshStoryReview();
@@ -5253,13 +5325,19 @@ async function qsRenderHideoutPreview(res) {
   const facilities = await ensureHideoutFacilities();
   const current = (await api.getHideoutLevels())[questShot.hideoutMode] || {};
   const list = new Map(facilities.map(f => [f.key, f]));
-  const status = { locked: '锁定中', building: '建造中', upgrading: '升级中', built: '已建', conflict: '多图冲突', unknown: '等级待确认' };
+  const status = { locked: '锁定中', building: '建造中', upgrading: '升级中', built: '已建', conflict: '多图冲突', unknown: '等级待确认', 'inferred-wall': '墙后设施已出现', 'inferred-zero': '已建区未出现 · 归零' };
   const el = $('#qs-status');
   el.className = 'qs-status';
   el.replaceChildren();
   const head = document.createElement('div');
   head.textContent = `识别 ${res.images} 张 · ${res.matched.length} 个设施 · 存入 ${questShot.hideoutMode} 模式。未确认的等级会跳过。`;
   el.appendChild(head);
+  const zeroed = res.matched.filter(hit => hit.level === 0 && (current[hit.id] || 0) > 0);
+  if (zeroed.length) {
+    const summary = document.createElement('p');
+    summary.textContent = '拟归零：' + zeroed.map(hit => hit.name).join('、');
+    el.appendChild(summary);
+  }
   const preview = [];
   const grid = document.createElement("div");
   grid.className = "qs-hideout-grid";
@@ -5730,6 +5808,7 @@ function qlDownstreamIds(taskId) {
  * @returns {boolean} 值有没有真的变
  */
 function qlSetTaskIgnored(taskId, ignored) {
+  if (blockPrestigeTask(taskId)) return false;
   const hit = qlStepOf(taskId);
   const ids = hit ? hit.ids : [String(taskId || '')];
   if (!ids[0]) return false;
@@ -5799,6 +5878,7 @@ function qgHoldFresh(ids) {
 }
 
 function qlSetTaskDone(taskId, done, { silent = false, at = null, cascade = true, advance = false } = {}) {
+  if (prestigeDone.has(taskId)) { if (!silent) blockPrestigeTask(taskId); return false; }
   const hit = qlStepOf(taskId);
   const ids = hit ? hit.ids : [String(taskId || '')];
   if (!ids[0]) return false;
@@ -8047,6 +8127,7 @@ let questItemSubmission = Promise.resolve();
 
 // 收集面板只允许已接任务上交。目标详情也能为尚未勾选的任务手记进度。
 function setQuestItemSubmitted(questId, objectiveId, value, manual = false) {
+  if (manual && blockPrestigeTask(questId)) return Promise.resolve();
   const progress = quest.byMode[quest.progressMode];
   const epoch = state.questEpoch;
   const operation = questItemSubmission.then(async () => {
@@ -8754,6 +8835,7 @@ function questRow(task, mapId, opts = {}) {
   box.type = 'checkbox';
   box.checked = checked;
   box.addEventListener('change', () => {
+    if (prestigeDone.has(task.id)) { box.checked = checked; blockPrestigeTask(task.id); return; }
     setQuestChecked(task.id, box.checked);
     row.classList.toggle('checked', box.checked);
     if (quest.ui.checkedOnly || quest.ui.showIgnored || quest.ui.showFailed) {
@@ -9492,6 +9574,7 @@ function questDetail(task, mapId) {
   failBtn.title = conflictFailed ? '当前角色已完成互斥任务' : failed ? '恢复本任务，可重新接取' : '仅标记本任务失败，不影响后续任务';
   failBtn.addEventListener('click', e => {
     e.stopPropagation();
+    if (blockPrestigeTask(task.id)) return;
     if (failed) questLine.failed.delete(task.id);
     else {
       quest.checked.delete(task.id);

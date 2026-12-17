@@ -137,6 +137,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('backpack-value:edit-target', handler);
     return () => ipcRenderer.removeListener('backpack-value:edit-target', handler);
   },
+  librarySetStashStack: request => ipcRenderer.invoke('library:stash-stack', request),
   libraryCollectionAdjust: (request) => ipcRenderer.invoke('library:collection-adjust', request),
   onLibraryCollectionChanged: (cb) => {
     const h = (_event, playerStatusMode) => cb(playerStatusMode);
@@ -185,6 +186,7 @@ contextBridge.exposeInMainWorld('api', {
   questShotState: () => ipcRenderer.invoke('quest-shot:state'),
   questShotRemove: (name) => ipcRenderer.invoke('quest-shot:remove', name),
   questShotOcr: ({ entry, requestId }) => ipcRenderer.invoke('quest-shot:ocr', { entry, requestId }),
+  resetHideoutLevels: (mode, keepStash) => ipcRenderer.invoke('hideout-levels:reset', { mode, keepStash }),
   getHideoutLevels: () => ipcRenderer.invoke('hideout-levels:get'),
   updateHideoutLevels: (mode, levels) => ipcRenderer.invoke('hideout-levels:update', { mode, levels }),
   // 日志识别任务：按钮点击时立刻重扫；自动监听结果走 state.questLogProgress
@@ -208,6 +210,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('stash-shot:file', h);
     return () => ipcRenderer.removeListener('stash-shot:file', h);
   },
+  setStashBalances: (mode, balances) => ipcRenderer.invoke('quest-inventory:stash-balances', { mode, balances }),
   questInventoryStashConfirm: ({ mode, rows }) => ipcRenderer.invoke('quest-inventory:stash-confirm', { mode, rows }),
   questInventoryAdjust: ({ mode, itemId, delta, basis }) => ipcRenderer.invoke('quest-inventory:adjust', { mode, itemId, delta, ...(basis !== undefined ? { basis } : {}) }),
   onQuestInventoryChanged: (cb) => {

@@ -73,6 +73,7 @@
     }
     function setAll(value) { for (const card of cards) card.checked.checked = value; updateButtons(); }
     function clearPreview() {
+      cash.replaceChildren();
       result = null; cards = []; rows.replaceChildren(); compare.hidden = true; unresolved.hidden = true;
       unresolved.querySelector('pre').textContent = ''; updateButtons();
     }
@@ -112,8 +113,38 @@
       if (!active || !file || typeof file.name !== 'string' || files.some(existing => existing.name === file.name)) return;
       files.push(file); selectedFiles.add(file.name); renderFiles();
     }
+    const cash = make('div', 'stash-cash-preview');
+    status.after(cash);
+    function renderCash(data) {
+      cash.replaceChildren();
+      const mode = data.mode;
+      const source = data.balances || data.previousBalances;
+      cash.append(make('strong', '', data.balances ? '识别到右上角货币' : '未识别到右上角货币'));
+      const inputs = [['rub', '₽'], ['usd', '$'], ['eur', '€']].map(([key, symbol]) => {
+        const label = make('label', '', symbol + ' ');
+        const input = make('input');
+        input.type = 'number'; input.min = '0'; input.step = '1';
+        input.name = key; input.value = source?.[key] ?? '';
+        label.append(input); cash.append(label);
+        return input;
+      });
+      const message = make('small');
+      const store = async clear => {
+        if (!clear && inputs.some(input => input.value === '' || !input.reportValidity())) {
+          message.textContent = '请填齐三种货币的非负整数余额。';
+          return;
+        }
+        try {
+          await api.setStashBalances(mode, clear ? null : Object.fromEntries(inputs.map(input => [input.name, input.valueAsNumber])));
+          if (clear) inputs.forEach(input => { input.value = ''; });
+          message.textContent = clear ? '余额已清空' : '余额已保存';
+        } catch (error) { message.textContent = error.message; }
+      };
+      cash.append(button('保存余额', () => store(false)), button('清空余额', () => store(true)), message);
+    }
     function showPreview(data) {
       clearPreview(); result = data;
+      renderCash(data);
       for (const row of data.rows || []) {
         const node = make('div', 'stash-shot-card');
         const checked = make('input'); checked.type = 'checkbox';
@@ -142,7 +173,13 @@
         const delta = make('span', 'stash-shot-delta');
         const firDelta = make('span', 'stash-shot-delta');
         const edits = make('div', 'stash-shot-edits'); edits.append(edit, delta, firEdit, firDelta);
-        if (row.quantityUncertain) description.append(make('small', 'stash-shot-quantity-note', '堆叠数量请核对'));
+        if (row.stackCount != null) description.append(make('small', '', '识别堆叠总数 ' + row.stackCount));
+        if (row.quantityUncertain) description.append(make('small', 'stash-shot-quantity-note', '有堆叠按 1 计入，请核对并修改同步总数'));
+        const estimate = make('small');
+        const showEstimate = () => { estimate.textContent = '物资小计 ₽ ' + ((Number(row.unitPrice) || 0) * (Number(input.value) || 0)).toLocaleString(); };
+        input.addEventListener('input', showEstimate);
+        showEstimate();
+        description.append(estimate);
         numbers.append(recognized, held, edits); node.append(checked, image, description, numbers); rows.append(node);
         checked.addEventListener('change', updateButtons);
         input.addEventListener('input', updateButtons);

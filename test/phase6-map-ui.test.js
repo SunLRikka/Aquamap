@@ -251,7 +251,7 @@ async function objectiveHarness(guide = null) {
     createQuestRequirementPanel, normMode: mode => mode || 'regular',
     quest: { dump: { tasks: [task] }, tradersById: new Map(), checked: new Set(), hiddenObjectives: new Set(), completedObjectives: new Set(), guides: {}, priceIndex: {} },
     questLine: { ignored: new Set(), failed: new Set(), done: new Set() },
-    compactObjectiveModel, objectiveCount, saveObjectiveCount,
+    compactObjectiveModel, objectiveCount, saveObjectiveCount, blockPrestigeTask: () => false,
     ...await import('../renderer/common/quest-item-dependencies.mjs'),
     api: { gotoMap: sel => calls.push(['goto', sel.id, sel.x, sel.z]), selectMap: sel => calls.push(['select', sel.id]), openLibrary: sel => calls.push(['library', sel.tab, sel.id]) },
     view,

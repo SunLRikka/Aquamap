@@ -101,7 +101,7 @@ function fixture(t) {
   const stat = file => ['fixture.png', 'other.png'].includes(file) ? { mtimeMs: file === 'fixture.png' ? 1 : 2 } : fs.statSync(file);
   store.applyDelta({ mode: 'pve', itemId: 'a', delta: 1 });
   store.applyDelta({ mode: 'regular', itemId: 'b', delta: 10 });
-  const context = vm.createContext({ URL, mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null, INVENTORY_MODES: ['pve', 'pvps', 'regular'], currentGameMode: () => context.mode,
+  const context = vm.createContext({ ...require('../src/stash-assets'), URL, mainWin: { isDestroyed: () => false, webContents: sender }, bigmapWin: null, INVENTORY_MODES: ['pve', 'pvps', 'regular'], currentGameMode: () => context.mode,
     mode: 'pve', settings: { quests: {} }, ocrScanEntries: new Set(), questShot: null, appLog() {}, scanProgressReporter: () => () => {},
     detachQuestShot: () => { const shot = context.questShot; context.questShot = null; return { shot }; }, disposeScanCapture: async () => {}, dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: ['fixture.png'] }) }, ensureNeedsIndex() {}, ensureEconIndex: () => true, recipeMode,
     reqDump: { modes: { pve: table, regular: table } }, econByText: byText, econById: new Map([[a.id, a], [b.id, b], [c.id, c]]), hideoutNeedIndex: new Map(),
@@ -348,7 +348,7 @@ test('堆叠计数须从自身格读取，拒绝耐久格式，匹配行保留�
       if (box.y > image.y + 40) return cellX === 0 ? '1000000' : '3/3';
       return '弹药';
     } });
-  assert.deepEqual(result.matched.map(row => [row.itemId, row.count, row.quantityUncertain, row.iconUrl]), [['ammo', 1000000, true, 'app://data/item-icons/ammo-icon.webp']]);
+  assert.deepEqual(result.matched.map(row => [row.itemId, row.count, row.quantityUncertain, row.iconUrl]), [['ammo', 1000001, true, 'app://data/item-icons/ammo-icon.webp']]);
   assert.ok(result.unresolved.some(row => row.reason === '堆叠数量未确认'));
 });
 

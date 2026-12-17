@@ -22,7 +22,9 @@ function fixture() {
   const playerStatusByMode = { pve: { pmcLevel: 20, traders: { [TRADER_IDS.mechanic]: { level: 2, standing: 0.2 } } } };
   const saves = [];
   const settings = { quests, playerStatusByMode };
-  const ctx = vm.createContext({ library, settings, currentGameMode: () => 'pve',
+  const ctx = vm.createContext({ library, settings, ensureEconIndex() {}, econById: null,
+    ...require('../src/stash-assets'), isCurrency: require('../src/stash-shot').isCurrency,
+    needsStackQuantity: require('../src/stash-shot').needsStackQuantity, currentGameMode: () => 'pve',
     mainWin: { isDestroyed: () => false, webContents: map }, bigmapWin: null, focusMainWindow: () => true,
     mergePlayerStatusReview, saveSettings: () => saves.push(settings.playerStatusByMode), broadcast() {},
     questInventoryStore: { read: () => inventory, adjust: request => { adjust.push(request); return request; } },

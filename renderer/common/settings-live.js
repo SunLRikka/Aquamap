@@ -131,7 +131,7 @@ export const LIVE_ACTIONS = [
   '#set-ocr-capture', '#quest-reset', '#story-reset',
   '#set-mini-hotkey-capture',
   '#settings-about', '#price-clear', '#price-search', '#price-filter', '#price-mode', '#price-add', '#price-value', '#price-save', '#show-trader',
-  '#settings-player-status', '#settings-close',
+  '#settings-player-status', '#settings-hideout-scan', '#settings-hideout-reset', '#settings-close',
   '#room-test', '#room-connect', '#room-disconnect',
   // 成员颜色与动态队友列表共用 map.js 的校验和即时预览。
   '#set-member-color', '#set-member-color-reset',

@@ -173,7 +173,7 @@ test('接线：渲染层切模式会换集合并重画（列表/任务线/藏身
   const js = read('renderer/map.js');
   assert.match(js, /function applyQuestProgress\(mode\)/, '没有 applyQuestProgress');
   assert.match(js, /quest\.checked = p\.checked;/, 'applyQuestProgress 没换 checked');
-  assert.match(js, /questLine\.done = p\.done;/, 'applyQuestProgress 没换 done');
+  assert.match(js, /questLine\.done = withPrestigeDone\(p\.done,/, 'applyQuestProgress 没换 done');
   assert.match(js, /questLine\.skip = p\.doneSkip;/, 'applyQuestProgress 没换 doneSkip');
   assert.match(js, /questLine\.ignored = p\.ignored;/, 'applyQuestProgress 没换 ignored');
   // 切模式要把地图上的任务点/图例/底栏一起重画 —— 只换集合的话界面还停在旧模式

@@ -49,4 +49,84 @@ function storyShotEvidence(raw, width, height) {
   return result;
 }
 
-module.exports = { storyShotEvidence };
+// The story panel uses one checkbox column. Work in UI-scaled pixels so the
+// checkbox border can be verified independently of OCR and of row text colour.
+function storyCheckboxes(width, height, pixels) {
+  const scale = height / 1440;
+  const size = Math.round(26 * scale);
+  if (size < 12) return [];
+  const pixel = (x, y) => {
+    const i = (y * width + x) * 4;
+    return (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+  };
+  const samples = [0.15, 0.32, 0.5, 0.68, 0.85];
+  const groups = new Map();
+  const inset = Math.max(2, Math.round(4 * scale));
+  for (let x = Math.round(235 * scale); x <= Math.round(275 * scale); x++) {
+    const rows = [];
+    for (let y = Math.round(height * 0.24); y < height * 0.92 - size; y++) {
+      const points = samples.map(p => Math.round(p * size));
+      const border = points.flatMap(d => [pixel(x + d, y), pixel(x + d, y + size - 2),
+        pixel(x + 1, y + d), pixel(x + size - 2, y + d)]);
+      const light = border.reduce((total, value) => total + value, 0) / border.length;
+      if (light < 57 || border.filter(value => value > light * .69).length < 18) continue;
+      let marks = 0, area = 0;
+      const bands = new Set();
+      for (let dy = inset; dy < size - inset; dy++) {
+        for (let dx = inset; dx < size - inset; dx++) {
+          area++;
+          if (pixel(x + dx, y + dy) > Math.max(39, light * .42)) {
+            marks++;
+            bands.add(Math.min(2, Math.floor(dx / size * 3)));
+          }
+        }
+      }
+      if (marks / area > .42) continue;
+      const status = light > 130 && marks / area < .045 ? 'unchecked'
+        : light < 125 && marks / area > .08 && bands.size === 3 ? 'checked' : 'unknown';
+      rows.push({ x, y, size, status, light });
+      y += size - 3;
+    }
+    if (rows.length) groups.set(x, rows);
+  }
+  return [...groups.values()].sort((a, b) => b.length - a.length ||
+    b.reduce((sum, row) => sum + row.light, 0) - a.reduce((sum, row) => sum + row.light, 0))[0] || [];
+}
+
+async function recognizeStoryImage({ width, height, pixels, ocr }) {
+  const boxes = storyCheckboxes(width, height, pixels);
+  const parse = raw => {
+    try { return JSON.parse(raw)?.lines?.map(line => line.text) || []; }
+    catch { return String(raw || '').split(/\r?\n/); }
+  };
+  const scale = height / 1440;
+  const header = await ocr({ x: 0, y: 0, w: Math.round(width * .65), h: Math.round(340 * scale) });
+  const result = storyShotEvidence(parse(header).join('\n'));
+  const footer = await ocr({ x: 0, y: Math.floor(height * .925), w: Math.round(width * .35), h: Math.ceil(height * .075) });
+  result.mode = storyShotEvidence(parse(footer).join('\n')).mode;
+  result.rows = [];
+  let type = null;
+  let previous = Math.round(300 * scale);
+  for (const box of boxes) {
+    if (box.y - previous > Math.round(18 * scale)) {
+      const heading = parse(await ocr({ x: Math.round(170 * scale), y: previous,
+        w: Math.round(185 * scale), h: box.y - previous })).join('').replace(/\s/g, '');
+      if (/可选目标|次要目标/.test(heading)) type = 'optional';
+      else if (/主要目标|主线目标/.test(heading)) type = 'main';
+      else if (box.y - previous > 64 * scale) type = null;
+    }
+    const x = box.x + box.size + Math.round(4 * scale);
+    const y = box.y - Math.round(5 * scale);
+    previous = box.y + box.size + Math.round(4 * scale);
+    if (!type) continue;
+    const text = parse(await ocr({ x, y, w: Math.round(width * .64) - x, h: previous - y }))
+      .map(value => value.trim()).filter(value => value && !/^[\d\s,./]+$/.test(value)).join(' ')
+      .replace(/^\s*[回口□☐☑✔✓](?=\s*(?:和|与|把|向|在|前往|逃离))/, '')
+      .replace(/\s*\d[\d\s,.]*\/\d[\d\s,.]*$/, '').trim();
+    result.rows.push({ type, text, status: box.status });
+    if (text) result[type].push(text);
+  }
+  return result;
+}
+
+module.exports = { storyShotEvidence, storyCheckboxes, recognizeStoryImage };
