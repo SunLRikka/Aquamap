@@ -62,6 +62,17 @@ test('installation root aliases work while a nested link outside the root is rej
   const alias = path.join(path.dirname(f.root), 'installation-link');
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
   fs.symlinkSync(f.root, alias, linkType);
+  // Some local Windows runtimes create the junction but deny traversing it.
+  // Check the fixture before invoking restoreZip. GitHub Actions must exercise both assertions.
+  if (process.platform === 'win32' && !process.env.GITHUB_ACTIONS) {
+    try {
+      await fs.promises.realpath(alias);
+    } catch (error) {
+      if (error.code !== 'UNKNOWN') throw error;
+      t.skip('Windows runtime cannot traverse the newly created directory junction');
+      return;
+    }
+  }
   await restoreZip({ ...f, root: alias });
   assert.deepEqual(fs.readFileSync(f.dest), f.zip);
   const outside = path.join(path.dirname(f.root), 'outside');
