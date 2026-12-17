@@ -174,7 +174,9 @@ room.example.com {
 }
 ```
 
-反代时记得给服务端加 `TRUST_PROXY=1`，否则限流会按反代的 IP 算成一个人。
+使用宿主机上的 HTTPS 反代时，将 Compose 端口映射改为 `127.0.0.1:8787:8787`，让房间容器使用项目独立的 Compose 网络，并设置 `PUBLIC_STATUS=0` 关闭匿名状态页。仅当客户端必须经过受信任的反代、且反代会覆盖客户端传入的 `X-Forwarded-For` 时，才设置 `TRUST_PROXY=1`，让服务端按实际来源 IP 限流。
+
+房间镜像以非 root 用户运行。公网部署可在 Compose 中启用 `read_only: true`、`cap_drop: [ALL]` 和 `security_opt: [no-new-privileges:true]`。启用标注持久化时，给 `/data` 单独挂载可写数据卷。选定版本或镜像摘要后再升级，避免自动跟随 `latest` 替换正在运行的修补镜像。
 
 ## 协议速查（v2）
 
